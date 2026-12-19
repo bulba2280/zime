@@ -585,16 +585,21 @@ static void gen_decl(Gen *g, Decl *decl) {
 
 
 static void emit_preamble(Gen *g) {
+    fputs("#define _POSIX_C_SOURCE 200809L\n\n", g->out);
     fputs("#include <stdio.h>\n", g->out);
     fputs("#include <stdint.h>\n", g->out);
     fputs("#include <stdbool.h>\n", g->out);
     fputs("#include <stddef.h>\n\n", g->out);
 
     fputs("typedef int32_t i32;\n", g->out);
+    fputs("typedef int64_t i64;\n", g->out);
+    fputs("typedef uint32_t u32;\n", g->out);
+    fputs("typedef uint64_t u64;\n", g->out);
     fputs("typedef uint8_t u8;\n", g->out);
     fputs("typedef float f32;\n", g->out);
     fputs("typedef double f64;\n", g->out);
-    fputs("typedef const char* str;\n\n", g->out);
+    fputs("typedef const char* str;\n", g->out);
+    fputs("typedef size_t usize;\n\n", g->out);
 
     g->line_start = true;
 }

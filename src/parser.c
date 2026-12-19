@@ -3,6 +3,7 @@
 #include "parser.h"
 #include "lexer.h"
 #include "flib.h"
+#include "paths.h"
 
 #include <limits.h>
 #include <setjmp.h>
@@ -1245,8 +1246,14 @@ static bool resolve_import_path(const char *importer, const char *name,
     if (try_import_candidate(dir, name, out, out_size))
         return true;
 
-    if (strcmp(dir, ".") != 0)
-        return try_import_candidate(".", name, out, out_size);
+    if (strcmp(dir, ".") != 0 && try_import_candidate(".", name, out, out_size))
+        return true;
+
+    char home[4096];
+    if (zime_home(home, sizeof(home)) == 0 &&
+        try_import_candidate(home, name, out, out_size))
+        return true;
+
     return false;
 }
 

@@ -33,8 +33,8 @@ fi
 
 mkdir -p "$INSTALL_DIR" "$BIN_DIR"
 cp -R "$src"/. "$INSTALL_DIR"/
-chmod +x "$INSTALL_DIR/zime"
-ln -sf "$INSTALL_DIR/zime" "$BIN_DIR/zime"
+chmod +x "$INSTALL_DIR/bin/zime"
+ln -sf "$INSTALL_DIR/bin/zime" "$BIN_DIR/zime"
 
 echo "zime установлен: $INSTALL_DIR"
 case ":$PATH:" in

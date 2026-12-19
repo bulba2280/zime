@@ -1,0 +1,144 @@
+cimport "flib.h"
+cimport "sys/stat.h"
+cimport "stdlib.h"
+cimport "string.h"
+
+fn fs_exists(path: str) -> bool {
+    if path == nil {
+        return false
+    }
+    return file_Exists(path) != 0
+}
+
+fn fs_is_file(path: str) -> bool {
+    if path == nil {
+        return false
+    }
+    local st: struct stat
+    if stat(path, &st) != 0 {
+        return false
+    }
+    return S_ISREG(st.st_mode)
+}
+
+fn fs_is_dir(path: str) -> bool {
+    if path == nil {
+        return false
+    }
+    local st: struct stat
+    if stat(path, &st) != 0 {
+        return false
+    }
+    return S_ISDIR(st.st_mode)
+}
+
+fn fs_size(path: str) -> i64 {
+    if path == nil {
+        return -1
+    }
+    local st: struct stat
+    if stat(path, &st) != 0 {
+        return -1
+    }
+    return (i64)st.st_size
+}
+
+fn fs_read(path: str) -> str {
+    if path == nil {
+        return nil
+    }
+    return read_File(path)
+}
+
+fn fs_write(path: str, text: str) -> bool {
+    if path == nil || text == nil {
+        return false
+    }
+    return write_File(path, text, strlen(text)) == 0
+}
+
+fn fs_append(path: str, text: str) -> bool {
+    if path == nil || text == nil {
+        return false
+    }
+    return append_File(path, text, strlen(text)) == 0
+}
+
+fn fs_remove(path: str) -> bool {
+    if path == nil {
+        return false
+    }
+    return remove_File(path) == 0
+}
+
+fn fs_remove_dir(path: str) -> bool {
+    if path == nil {
+        return false
+    }
+    return remove_Dir(path) == 0
+}
+
+fn fs_mkdir(path: str) -> bool {
+    if path == nil {
+        return false
+    }
+    return make_Dir(path) == 0
+}
+
+fn fs_mkdir_p(path: str) -> bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    local len: i32 = (i32)strlen(path)
+    local buf: char* = (char*)malloc((usize)(len + 1))
+    if buf == nil {
+        return false
+    }
+    strcpy(buf, path)
+
+    local i: i32 = 1
+    while i < len {
+        if buf[i] == '/' {
+            buf[i] = 0
+            if buf[0] != 0 {
+                make_Dir(buf)
+            }
+            buf[i] = '/'
+        }
+        i++
+    }
+    make_Dir(buf)
+    free(buf)
+    return fs_is_dir(path)
+}
+
+fn fs_copy(src: str, dst: str) -> bool {
+    if src == nil || dst == nil {
+        return false
+    }
+    return copy_File(src, dst) == 0
+}
+
+fn fs_move(src: str, dst: str) -> bool {
+    if src == nil || dst == nil {
+        return false
+    }
+    return move_File(src, dst) == 0
+}
+
+fn fs_list(path: str) -> str {
+    if path == nil {
+        return nil
+    }
+    return read_DirText(path)
+}
+
+fn fs_error() -> str {
+    return flib_LastError()
+}
+
+fn fs_free(text: str) {
+    if text != nil {
+        free((void*)text)
+    }
+}

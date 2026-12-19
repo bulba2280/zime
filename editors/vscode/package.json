@@ -49,7 +49,7 @@
         "zime.executablePath": {
           "type": "string",
           "default": "zime",
-          "description": "Путь к исполняемому файлу zime. Если оставить \"zime\", используется бинарник из PATH или ./zime в корне проекта."
+          "description": "Путь к исполняемому файлу zime. Если оставить \"zime\", используется бинарник из PATH, ./bin/zime или ./zime в корне проекта."
         },
         "zime.enableDiagnostics": {
           "type": "boolean",

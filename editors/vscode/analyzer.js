@@ -11,7 +11,7 @@ const KEYWORDS = [
 ];
 
 const BUILTIN_TYPES = [
-    'i32', 'u8', 'f32', 'f64', 'str', 'bool', 'void',
+    'i32', 'i64', 'u32', 'u64', 'u8', 'f32', 'f64', 'str', 'bool', 'void', 'usize',
     'const', 'signed', 'unsigned', 'char', 'short', 'int', 'long',
     'float', 'double', 'size_t', 'int8_t', 'int16_t', 'int32_t',
     'int64_t', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t'
@@ -30,7 +30,12 @@ const BUILTIN_FUNCTIONS = [
     'remove_File', 'remove_Dir', 'make_Dir', 'info_File', 'print_File',
     'read_Dir', 'read_DirText', 'read_Dir_Free', 'read_Dir_Print',
     'info_File_Free', 'info_File_Print', 'file_Language',
-    'file_Type_Name', 'time_Format', 'flib_LastError'
+    'file_Type_Name', 'time_Format', 'flib_LastError',
+    'fork', 'execv', 'execvp', 'execl', 'waitpid', 'pipe', 'poll',
+    'read', 'write', 'close', 'open', 'dup', 'dup2', 'kill', 'raise',
+    'signal', 'uname', 'getcwd', 'chdir', 'setenv', 'unsetenv',
+    'getenv', 'getpid', 'getppid', 'getuid', 'geteuid', 'getgid',
+    'getegid', 'sysconf', 'isatty', 'strerror', 'errno', '_exit'
 ];
 
 const KEYWORD_SET = new Set(KEYWORDS);
@@ -503,17 +508,31 @@ function collectFunctions(tokens, source, analysis) {
     }
 }
 
-function resolveImportPath(importer, importName) {
+function resolveImportPath(importer, importName, options = {}) {
     if (!importer)
         return null;
 
-    const base = path.dirname(importer);
     const names = [importName];
     if (!importName.endsWith('.zime'))
         names.push(importName + '.zime');
 
-    for (const name of names) {
-        const candidate = path.isAbsolute(name) ? name : path.resolve(base, name);
+    const candidates = [];
+    if (path.isAbsolute(importName)) {
+        for (const name of names)
+            candidates.push(name);
+    } else {
+        const bases = [path.dirname(importer), process.cwd()];
+        if (Array.isArray(options.importDirs))
+            bases.push(...options.importDirs);
+        for (const base of bases) {
+            if (!base)
+                continue;
+            for (const name of names)
+                candidates.push(path.resolve(base, name));
+        }
+    }
+
+    for (const candidate of candidates) {
         try {
             if (fs.statSync(candidate).isFile()) {
                 let real = candidate;
@@ -556,7 +575,7 @@ function collectImports(source, tokens, options, analysis, state) {
             continue;
 
         const importName = pathToken.text.slice(1, -1);
-        const resolved = resolveImportPath(options.filename, importName);
+        const resolved = resolveImportPath(options.filename, importName, options);
         if (!resolved || state.seen.has(resolved.path))
             continue;
         state.seen.add(resolved.path);

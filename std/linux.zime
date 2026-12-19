@@ -1,0 +1,632 @@
+cimport "unistd.h"
+cimport "stdlib.h"
+cimport "string.h"
+cimport "errno.h"
+cimport "signal.h"
+cimport "fcntl.h"
+cimport "poll.h"
+cimport "sys/wait.h"
+cimport "sys/utsname.h"
+
+import "std/str"
+
+struct LinuxPipe {
+    read_fd: i32
+    write_fd: i32
+}
+
+struct LinuxRun {
+    exit_code: i32
+    stdout: str
+    stderr: str
+}
+
+struct LinuxUname {
+    sysname: str
+    hostname: str
+    release: str
+    version: str
+    machine: str
+}
+
+fn linux_free(text: str) {
+    if text != nil {
+        free((void*)text)
+    }
+}
+
+fn linux_errno() -> i32 {
+    return errno
+}
+
+fn linux_error() -> str {
+    return strerror(errno)
+}
+
+fn linux_pid() -> i32 {
+    return (i32)getpid()
+}
+
+fn linux_ppid() -> i32 {
+    return (i32)getppid()
+}
+
+fn linux_uid() -> i32 {
+    return (i32)getuid()
+}
+
+fn linux_euid() -> i32 {
+    return (i32)geteuid()
+}
+
+fn linux_gid() -> i32 {
+    return (i32)getgid()
+}
+
+fn linux_egid() -> i32 {
+    return (i32)getegid()
+}
+
+fn linux_cpu_count() -> i32 {
+    return (i32)sysconf(_SC_NPROCESSORS_ONLN)
+}
+
+fn linux_page_size() -> i32 {
+    return (i32)sysconf(_SC_PAGESIZE)
+}
+
+fn linux_isatty(fd: i32) -> bool {
+    return isatty(fd) != 0
+}
+
+fn linux_exit(code: i32) {
+    exit(code)
+}
+
+fn linux_getenv(name: str) -> str {
+    if name == nil {
+        return nil
+    }
+    return getenv(name)
+}
+
+fn linux_setenv(name: str, value: str) -> bool {
+    if name == nil || value == nil {
+        return false
+    }
+    return setenv(name, value, 1) == 0
+}
+
+fn linux_unsetenv(name: str) -> bool {
+    if name == nil {
+        return false
+    }
+    return unsetenv(name) == 0
+}
+
+fn linux_cwd() -> str {
+    local buf: char* = (char*)malloc(4096)
+    if buf == nil {
+        return nil
+    }
+    if getcwd(buf, 4096) == nil {
+        free(buf)
+        return nil
+    }
+    return (str)buf
+}
+
+fn linux_chdir(path: str) -> bool {
+    if path == nil {
+        return false
+    }
+    return chdir(path) == 0
+}
+
+fn linux_uname() -> LinuxUname {
+    local out: LinuxUname
+    out.sysname = nil
+    out.hostname = nil
+    out.release = nil
+    out.version = nil
+    out.machine = nil
+
+    local u: struct utsname
+    if uname(&u) != 0 {
+        return out
+    }
+
+    out.sysname = str_clone(u.sysname)
+    out.hostname = str_clone(u.nodename)
+    out.release = str_clone(u.release)
+    out.version = str_clone(u.version)
+    out.machine = str_clone(u.machine)
+    return out
+}
+
+fn linux_uname_free(u: LinuxUname*) {
+    if u == nil {
+        return
+    }
+    linux_free(u->sysname)
+    linux_free(u->hostname)
+    linux_free(u->release)
+    linux_free(u->version)
+    linux_free(u->machine)
+    u->sysname = nil
+    u->hostname = nil
+    u->release = nil
+    u->version = nil
+    u->machine = nil
+}
+
+fn linux_sigterm() -> i32 {
+    return SIGTERM
+}
+
+fn linux_sigkill() -> i32 {
+    return SIGKILL
+}
+
+fn linux_sigint() -> i32 {
+    return SIGINT
+}
+
+fn linux_sigpipe() -> i32 {
+    return SIGPIPE
+}
+
+fn linux_sighup() -> i32 {
+    return SIGHUP
+}
+
+fn linux_sigusr1() -> i32 {
+    return SIGUSR1
+}
+
+fn linux_sigusr2() -> i32 {
+    return SIGUSR2
+}
+
+fn linux_sigchld() -> i32 {
+    return SIGCHLD
+}
+
+fn linux_sigstop() -> i32 {
+    return SIGSTOP
+}
+
+fn linux_sigcont() -> i32 {
+    return SIGCONT
+}
+
+fn linux_signal_ignore(sig: i32) -> bool {
+    return signal(sig, SIG_IGN) != SIG_ERR
+}
+
+fn linux_signal_default(sig: i32) -> bool {
+    return signal(sig, SIG_DFL) != SIG_ERR
+}
+
+fn linux_kill(pid: i32, sig: i32) -> bool {
+    if pid <= 0 {
+        return false
+    }
+    return kill(pid, sig) == 0
+}
+
+fn linux_raise(sig: i32) -> bool {
+    return raise(sig) == 0
+}
+
+fn linux_pipe() -> LinuxPipe {
+    local p: LinuxPipe
+    p.read_fd = -1
+    p.write_fd = -1
+
+    local fds: i32[2]
+    if pipe(&fds[0]) != 0 {
+        return p
+    }
+    p.read_fd = fds[0]
+    p.write_fd = fds[1]
+    return p
+}
+
+fn linux_pipe_close(p: LinuxPipe*) {
+    if p == nil {
+        return
+    }
+    if p->read_fd >= 0 {
+        close(p->read_fd)
+        p->read_fd = -1
+    }
+    if p->write_fd >= 0 {
+        close(p->write_fd)
+        p->write_fd = -1
+    }
+}
+
+fn linux_open_read(path: str) -> i32 {
+    if path == nil {
+        return -1
+    }
+    return open(path, O_RDONLY)
+}
+
+fn linux_open_write(path: str) -> i32 {
+    if path == nil {
+        return -1
+    }
+    return open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644)
+}
+
+fn linux_open_append(path: str) -> i32 {
+    if path == nil {
+        return -1
+    }
+    return open(path, O_WRONLY | O_CREAT | O_APPEND, 0644)
+}
+
+fn linux_close(fd: i32) -> bool {
+    if fd < 0 {
+        return false
+    }
+    return close(fd) == 0
+}
+
+fn linux_dup(fd: i32) -> i32 {
+    if fd < 0 {
+        return -1
+    }
+    return dup(fd)
+}
+
+fn linux_dup2(old_fd: i32, new_fd: i32) -> bool {
+    if old_fd < 0 || new_fd < 0 {
+        return false
+    }
+    return dup2(old_fd, new_fd) >= 0
+}
+
+fn linux_fd_read(fd: i32, max_bytes: i32) -> str {
+    if fd < 0 || max_bytes <= 0 {
+        return nil
+    }
+    local buf: char* = (char*)malloc((usize)(max_bytes + 1))
+    if buf == nil {
+        return nil
+    }
+
+    local n: i32 = (i32)read(fd, buf, (usize)max_bytes)
+    while n < 0 && errno == EINTR {
+        n = (i32)read(fd, buf, (usize)max_bytes)
+    }
+    if n < 0 {
+        free(buf)
+        return nil
+    }
+    buf[n] = 0
+    return (str)buf
+}
+
+fn linux_fd_read_all(fd: i32) -> str {
+    if fd < 0 {
+        return nil
+    }
+
+    local buf: StrBuf = strbuf_new()
+    local chunk: char[4096]
+    while true {
+        local n: i32 = (i32)read(fd, &chunk[0], 4096)
+        if n < 0 {
+            if errno == EINTR {
+                continue
+            }
+            strbuf_free(&buf)
+            return nil
+        }
+        if n == 0 {
+            break
+        }
+        strbuf_append_len(&buf, (str)&chunk[0], n)
+    }
+    return strbuf_finish(&buf)
+}
+
+fn linux_fd_write_len(fd: i32, data: str, length: i32) -> i32 {
+    if fd < 0 || data == nil || length < 0 {
+        return -1
+    }
+
+    local written: i32 = 0
+    while written < length {
+        local n: i32 = (i32)write(fd, data + written,
+                                  (usize)(length - written))
+        if n < 0 {
+            if errno == EINTR {
+                continue
+            }
+            return -1
+        }
+        if n == 0 {
+            break
+        }
+        written += n
+    }
+    return written
+}
+
+fn linux_fd_write(fd: i32, text: str) -> i32 {
+    if text == nil {
+        return -1
+    }
+    return linux_fd_write_len(fd, text, (i32)strlen(text))
+}
+
+fn linux_fd_readable(fd: i32, timeout_ms: i32) -> bool {
+    if fd < 0 {
+        return false
+    }
+    local p: struct pollfd
+    p.fd = fd
+    p.events = POLLIN
+    p.revents = 0
+    local r: i32 = poll(&p, 1, timeout_ms)
+    if r <= 0 {
+        return false
+    }
+    return (p.revents & (POLLIN | POLLHUP | POLLERR)) != 0
+}
+
+fn linux_status_code(status: i32) -> i32 {
+    if status < 0 {
+        return -1
+    }
+    if WIFEXITED(status) {
+        return WEXITSTATUS(status)
+    }
+    if WIFSIGNALED(status) {
+        return 128 + WTERMSIG(status)
+    }
+    return 1
+}
+
+fn linux_wait_pid(pid: i32) -> i32 {
+    if pid <= 0 {
+        return -1
+    }
+    local status: i32 = 0
+    local r: i32 = (i32)waitpid(pid, &status, 0)
+    while r < 0 && errno == EINTR {
+        r = (i32)waitpid(pid, &status, 0)
+    }
+    if r < 0 {
+        return -1
+    }
+    return linux_status_code(status)
+}
+
+fn linux_fork() -> i32 {
+    return (i32)fork()
+}
+
+fn linux_exec(path: str, argv: str*) -> bool {
+    if path == nil || argv == nil {
+        return false
+    }
+    execv(path, (char**)argv)
+    return false
+}
+
+fn linux_execp(file: str, argv: str*) -> bool {
+    if file == nil || argv == nil {
+        return false
+    }
+    execvp(file, (char**)argv)
+    return false
+}
+
+fn linux_shell(command: str) -> i32 {
+    if command == nil {
+        return -1
+    }
+    return linux_status_code(system(command))
+}
+
+fn linux_shell_async(command: str) -> i32 {
+    if command == nil {
+        return -1
+    }
+
+    local pid: i32 = (i32)fork()
+    if pid < 0 {
+        return -1
+    }
+    if pid == 0 {
+        execl("/bin/sh", "sh", "-c", command, (char*)nil)
+        _exit(127)
+    }
+    return pid
+}
+
+fn linux_exec_wait(path: str, argv: str*) -> i32 {
+    if path == nil || argv == nil {
+        return -1
+    }
+
+    local pid: i32 = linux_fork()
+    if pid < 0 {
+        return -1
+    }
+    if pid == 0 {
+        linux_exec(path, argv)
+        _exit(127)
+    }
+    return linux_wait_pid(pid)
+}
+
+fn linux_execvp_wait(file: str, argv: str*) -> i32 {
+    if file == nil || argv == nil {
+        return -1
+    }
+
+    local pid: i32 = linux_fork()
+    if pid < 0 {
+        return -1
+    }
+    if pid == 0 {
+        linux_execp(file, argv)
+        _exit(127)
+    }
+    return linux_wait_pid(pid)
+}
+
+fn linux_run_free(r: LinuxRun*) {
+    if r == nil {
+        return
+    }
+    if r->stdout != nil {
+        free((void*)r->stdout)
+        r->stdout = nil
+    }
+    if r->stderr != nil {
+        free((void*)r->stderr)
+        r->stderr = nil
+    }
+}
+
+fn linux_capture(command: str) -> LinuxRun {
+    local result: LinuxRun
+    result.exit_code = -1
+    result.stdout = nil
+    result.stderr = nil
+
+    if command == nil {
+        return result
+    }
+
+    local out_fd: i32[2]
+    local err_fd: i32[2]
+    if pipe(&out_fd[0]) != 0 {
+        return result
+    }
+    if pipe(&err_fd[0]) != 0 {
+        close(out_fd[0])
+        close(out_fd[1])
+        return result
+    }
+
+    local pid: i32 = (i32)fork()
+    if pid < 0 {
+        close(out_fd[0])
+        close(out_fd[1])
+        close(err_fd[0])
+        close(err_fd[1])
+        return result
+    }
+
+    if pid == 0 {
+        dup2(out_fd[1], 1)
+        dup2(err_fd[1], 2)
+        close(out_fd[0])
+        close(out_fd[1])
+        close(err_fd[0])
+        close(err_fd[1])
+        execl("/bin/sh", "sh", "-c", command, (char*)nil)
+        _exit(127)
+    }
+
+    close(out_fd[1])
+    close(err_fd[1])
+
+    local out_buf: StrBuf = strbuf_new()
+    local err_buf: StrBuf = strbuf_new()
+    local chunk: char[4096]
+
+    local fds: struct pollfd[2]
+    fds[0].fd = out_fd[0]
+    fds[0].events = POLLIN
+    fds[0].revents = 0
+    fds[1].fd = err_fd[0]
+    fds[1].events = POLLIN
+    fds[1].revents = 0
+
+    local open_out: bool = true
+    local open_err: bool = true
+    while open_out || open_err {
+        fds[0].revents = 0
+        fds[1].revents = 0
+
+        local ready: i32 = poll(&fds[0], 2, -1)
+        if ready < 0 {
+            if errno == EINTR {
+                continue
+            }
+            break
+        }
+        if ready == 0 {
+            continue
+        }
+
+        if fds[0].fd >= 0 && fds[0].revents != 0 {
+            if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0 {
+                local n: i32 = (i32)read(out_fd[0], &chunk[0], 4096)
+                if n > 0 {
+                    strbuf_append_len(&out_buf, (str)&chunk[0], n)
+                } elseif n == 0 {
+                    close(out_fd[0])
+                    out_fd[0] = -1
+                    fds[0].fd = -1
+                    open_out = false
+                } elseif errno != EINTR {
+                    close(out_fd[0])
+                    out_fd[0] = -1
+                    fds[0].fd = -1
+                    open_out = false
+                }
+            } else {
+                close(out_fd[0])
+                out_fd[0] = -1
+                fds[0].fd = -1
+                open_out = false
+            }
+        }
+
+        if fds[1].fd >= 0 && fds[1].revents != 0 {
+            if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0 {
+                local n: i32 = (i32)read(err_fd[0], &chunk[0], 4096)
+                if n > 0 {
+                    strbuf_append_len(&err_buf, (str)&chunk[0], n)
+                } elseif n == 0 {
+                    close(err_fd[0])
+                    err_fd[0] = -1
+                    fds[1].fd = -1
+                    open_err = false
+                } elseif errno != EINTR {
+                    close(err_fd[0])
+                    err_fd[0] = -1
+                    fds[1].fd = -1
+                    open_err = false
+                }
+            } else {
+                close(err_fd[0])
+                err_fd[0] = -1
+                fds[1].fd = -1
+                open_err = false
+            }
+        }
+    }
+
+    if open_out {
+        close(out_fd[0])
+    }
+    if open_err {
+        close(err_fd[0])
+    }
+
+    result.exit_code = linux_wait_pid(pid)
+    result.stdout = strbuf_finish(&out_buf)
+    result.stderr = strbuf_finish(&err_buf)
+    return result
+}

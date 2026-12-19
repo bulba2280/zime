@@ -1,0 +1,98 @@
+cimport "time.h"
+cimport "stdlib.h"
+cimport "string.h"
+
+fn time_now_s() -> i64 {
+    return (i64)time(nil)
+}
+
+fn time_now_ms() -> i64 {
+    local ts: struct timespec
+    if clock_gettime(CLOCK_REALTIME, &ts) != 0 {
+        return 0
+    }
+    return (i64)ts.tv_sec * 1000 + (i64)(ts.tv_nsec / 1000000)
+}
+
+fn time_monotonic_ms() -> i64 {
+    local ts: struct timespec
+    if clock_gettime(CLOCK_MONOTONIC, &ts) != 0 {
+        return 0
+    }
+    return (i64)ts.tv_sec * 1000 + (i64)(ts.tv_nsec / 1000000)
+}
+
+fn time_sleep_ms(ms: i32) {
+    if ms <= 0 {
+        return
+    }
+    local req: struct timespec
+    req.tv_sec = (time_t)(ms / 1000)
+    req.tv_nsec = (long)((ms % 1000) * 1000000)
+    nanosleep(&req, nil)
+}
+
+fn time_sleep_s(seconds: i32) {
+    if seconds <= 0 {
+        return
+    }
+    time_sleep_ms(seconds * 1000)
+}
+
+fn time_format_at(ts: i64, fmt: str) -> str {
+    if fmt == nil {
+        return nil
+    }
+    local t: time_t = (time_t)ts
+    local tm: struct tm* = localtime(&t)
+    if tm == nil {
+        return nil
+    }
+    local buf: char* = (char*)malloc(128)
+    if buf == nil {
+        return nil
+    }
+    if strftime(buf, 128, fmt, tm) == 0 {
+        free(buf)
+        return nil
+    }
+    return (str)buf
+}
+
+fn time_format_utc_at(ts: i64, fmt: str) -> str {
+    if fmt == nil {
+        return nil
+    }
+    local t: time_t = (time_t)ts
+    local tm: struct tm* = gmtime(&t)
+    if tm == nil {
+        return nil
+    }
+    local buf: char* = (char*)malloc(128)
+    if buf == nil {
+        return nil
+    }
+    if strftime(buf, 128, fmt, tm) == 0 {
+        free(buf)
+        return nil
+    }
+    return (str)buf
+}
+
+fn time_format(fmt: str) -> str {
+    return time_format_at(time_now_s(), fmt)
+}
+
+fn time_iso() -> str {
+    return time_format("%Y-%m-%d %H:%M:%S")
+}
+
+fn time_date() -> str {
+    return time_format("%Y-%m-%d")
+}
+
+fn time_free(s: str) {
+    if s != nil {
+        free((void*)s)
+    }
+}

@@ -1,0 +1,132 @@
+cimport "math.h"
+
+fn math_pi() -> f64 {
+    return 3.14159265358979323846
+}
+
+fn math_e() -> f64 {
+    return 2.71828182845904523536
+}
+
+fn math_abs_i32(x: i32) -> i32 {
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+fn math_min_i32(a: i32, b: i32) -> i32 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn math_max_i32(a: i32, b: i32) -> i32 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn math_clamp_i32(x: i32, low: i32, high: i32) -> i32 {
+    if x < low {
+        return low
+    }
+    if x > high {
+        return high
+    }
+    return x
+}
+
+fn math_abs_f64(x: f64) -> f64 {
+    return fabs(x)
+}
+
+fn math_min_f64(a: f64, b: f64) -> f64 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn math_max_f64(a: f64, b: f64) -> f64 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn math_clamp_f64(x: f64, low: f64, high: f64) -> f64 {
+    if x < low {
+        return low
+    }
+    if x > high {
+        return high
+    }
+    return x
+}
+
+fn math_sqrt(x: f64) -> f64 {
+    return sqrt(x)
+}
+
+fn math_pow(base: f64, exp: f64) -> f64 {
+    return pow(base, exp)
+}
+
+fn math_sin(x: f64) -> f64 {
+    return sin(x)
+}
+
+fn math_cos(x: f64) -> f64 {
+    return cos(x)
+}
+
+fn math_tan(x: f64) -> f64 {
+    return tan(x)
+}
+
+fn math_asin(x: f64) -> f64 {
+    return asin(x)
+}
+
+fn math_acos(x: f64) -> f64 {
+    return acos(x)
+}
+
+fn math_atan(x: f64) -> f64 {
+    return atan(x)
+}
+
+fn math_atan2(y: f64, x: f64) -> f64 {
+    return atan2(y, x)
+}
+
+fn math_exp(x: f64) -> f64 {
+    return exp(x)
+}
+
+fn math_log(x: f64) -> f64 {
+    return log(x)
+}
+
+fn math_log10(x: f64) -> f64 {
+    return log10(x)
+}
+
+fn math_floor(x: f64) -> f64 {
+    return floor(x)
+}
+
+fn math_ceil(x: f64) -> f64 {
+    return ceil(x)
+}
+
+fn math_round(x: f64) -> f64 {
+    return round(x)
+}
+
+fn math_fmod(x: f64, y: f64) -> f64 {
+    return fmod(x, y)
+}

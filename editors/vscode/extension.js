@@ -41,7 +41,11 @@ const KEYWORD_DOCS = {
 
 const TYPE_DOCS = {
     i32: '32-битное целое.',
+    i64: '64-битное целое.',
+    u32: '32-битное беззнаковое целое.',
+    u64: '64-битное беззнаковое целое.',
     u8: '8-битное беззнаковое целое.',
+    usize: 'Беззнаковый размер (size_t).',
     f32: '32-битное число с плавающей точкой.',
     f64: '64-битное число с плавающей точкой.',
     str: 'Строка (указатель на `char`).',
@@ -137,7 +141,10 @@ function getAnalysis(document) {
     const filename = document.uri && document.uri.scheme === 'file'
         ? document.uri.fsPath
         : undefined;
-    const analysis = analyzer.analyze(document.getText(), { filename });
+    const analysis = analyzer.analyze(document.getText(), {
+        filename,
+        importDirs: getImportDirs(document)
+    });
     analysisCache.set(document, { version: document.version, analysis });
     return analysis;
 }
@@ -160,15 +167,58 @@ function resolveExecutable(document) {
 
     const cwd = getWorkspaceCwd(document);
     if (cwd) {
-        const local = path.join(cwd, 'zime');
-        try {
-            if (fs.statSync(local).isFile())
-                return local;
-        } catch (_) {
-            // нет локального бинарника, ищем zime в PATH
+        for (const name of ['bin/zime', 'zime']) {
+            const local = path.join(cwd, name);
+            try {
+                if (fs.statSync(local).isFile())
+                    return local;
+            } catch (_) {}
         }
     }
     return configured || 'zime';
+}
+
+function getImportDirs(document) {
+    const dirs = [];
+    const add = dir => {
+        if (dir && !dirs.includes(dir))
+            dirs.push(dir);
+    };
+    const addBinaryDir = binary => {
+        const dir = path.dirname(binary);
+        add(dir);
+        const parent = path.dirname(dir);
+        try {
+            if (fs.statSync(path.join(parent, 'std')).isDirectory())
+                add(parent);
+        } catch (_) {}
+    };
+
+    const home = process.env.ZIME_HOME;
+    if (home)
+        add(home);
+
+    const executable = resolveExecutable(document);
+    if (executable.includes('/') || executable.includes('\\')) {
+        let full = path.resolve(executable);
+        try { full = fs.realpathSync(full); } catch (_) {}
+        addBinaryDir(full);
+    } else {
+        for (const entry of String(process.env.PATH || '').split(path.delimiter)) {
+            if (!entry)
+                continue;
+            const candidate = path.join(entry, executable);
+            try {
+                fs.accessSync(candidate, fs.constants.X_OK);
+                let full = candidate;
+                try { full = fs.realpathSync(candidate); } catch (_) {}
+                addBinaryDir(full);
+                break;
+            } catch (_) {}
+        }
+    }
+
+    return dirs;
 }
 
 

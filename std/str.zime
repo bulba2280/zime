@@ -1,0 +1,281 @@
+cimport "stdlib.h"
+cimport "stdio.h"
+cimport "string.h"
+
+fn str_len(s: str) -> i32 {
+    if s == nil {
+        return 0
+    }
+    return (i32)strlen(s)
+}
+
+fn str_eq(a: str, b: str) -> bool {
+    if a == nil || b == nil {
+        return a == b
+    }
+    return strcmp(a, b) == 0
+}
+
+fn str_starts_with(s: str, prefix: str) -> bool {
+    if s == nil || prefix == nil {
+        return false
+    }
+    local plen: i32 = str_len(prefix)
+    if plen == 0 {
+        return true
+    }
+    if str_len(s) < plen {
+        return false
+    }
+    return strncmp(s, prefix, (usize)plen) == 0
+}
+
+fn str_ends_with(s: str, suffix: str) -> bool {
+    if s == nil || suffix == nil {
+        return false
+    }
+    local slen: i32 = str_len(s)
+    local plen: i32 = str_len(suffix)
+    if plen == 0 {
+        return true
+    }
+    if slen < plen {
+        return false
+    }
+    return strcmp(s + (slen - plen), suffix) == 0
+}
+
+fn str_contains(s: str, needle: str) -> bool {
+    if s == nil || needle == nil {
+        return false
+    }
+    return strstr(s, needle) != nil
+}
+
+fn str_index_of(s: str, needle: str) -> i32 {
+    if s == nil || needle == nil {
+        return -1
+    }
+    local p: str = strstr(s, needle)
+    if p == nil {
+        return -1
+    }
+    return (i32)(p - s)
+}
+
+fn str_clone(s: str) -> str {
+    if s == nil {
+        return nil
+    }
+    local n: usize = strlen(s) + 1
+    local buf: char* = (char*)malloc(n)
+    if buf == nil {
+        return nil
+    }
+    memcpy(buf, s, n)
+    return (str)buf
+}
+
+fn str_slice(s: str, start: i32, stop: i32) -> str {
+    if s == nil {
+        return nil
+    }
+    local len: i32 = str_len(s)
+    if start < 0 {
+        start = 0
+    }
+    if stop < 0 || stop > len {
+        stop = len
+    }
+    if start > stop {
+        start = stop
+    }
+    local n: i32 = stop - start
+    local buf: char* = (char*)malloc((usize)(n + 1))
+    if buf == nil {
+        return nil
+    }
+    if n > 0 {
+        memcpy(buf, s + start, (usize)n)
+    }
+    buf[n] = 0
+    return (str)buf
+}
+
+fn str_trim(s: str) -> str {
+    if s == nil {
+        return nil
+    }
+    local start: i32 = 0
+    local stop: i32 = str_len(s)
+    while start < stop && (s[start] == ' ' || s[start] == '\t' || s[start] == '\n' || s[start] == '\r') {
+        start++
+    }
+    while stop > start && (s[stop - 1] == ' ' || s[stop - 1] == '\t' || s[stop - 1] == '\n' || s[stop - 1] == '\r') {
+        stop--
+    }
+    return str_slice(s, start, stop)
+}
+
+fn str_to_i32(s: str) -> i32 {
+    if s == nil {
+        return 0
+    }
+    return (i32)strtol(s, nil, 10)
+}
+
+fn str_to_i64(s: str) -> i64 {
+    if s == nil {
+        return 0
+    }
+    return (i64)strtoll(s, nil, 10)
+}
+
+fn str_to_f64(s: str) -> f64 {
+    if s == nil {
+        return 0.0
+    }
+    return strtod(s, nil)
+}
+
+fn str_from_i32(x: i32) -> str {
+    local buf: char* = (char*)malloc(32)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, 32, "%d", x)
+    return (str)buf
+}
+
+fn str_from_i64(x: i64) -> str {
+    local buf: char* = (char*)malloc(32)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, 32, "%lld", (long long)x)
+    return (str)buf
+}
+
+fn str_from_f64(x: f64) -> str {
+    local buf: char* = (char*)malloc(64)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, 64, "%g", x)
+    return (str)buf
+}
+
+fn str_free(s: str) {
+    if s != nil {
+        free((void*)s)
+    }
+}
+
+struct StrBuf {
+    data: char*
+    len: i32
+    cap: i32
+}
+
+fn strbuf_new() -> StrBuf {
+    local b: StrBuf
+    b.len = 0
+    b.cap = 64
+    b.data = (char*)malloc((usize)b.cap)
+    if b.data != nil {
+        b.data[0] = 0
+    }
+    return b
+}
+
+fn strbuf_reserve(b: StrBuf*, extra: i32) {
+    if b == nil || b->data == nil {
+        return
+    }
+    local need: i32 = b->len + extra + 1
+    if need <= b->cap {
+        return
+    }
+    local cap: i32 = b->cap
+    while cap < need {
+        cap = cap * 2
+    }
+    local next: char* = (char*)realloc(b->data, (usize)cap)
+    if next == nil {
+        return
+    }
+    b->data = next
+    b->cap = cap
+}
+
+fn strbuf_append_len(b: StrBuf*, s: str, n: i32) {
+    if b == nil || b->data == nil || s == nil || n <= 0 {
+        return
+    }
+    strbuf_reserve(b, n)
+    if b->len + n + 1 > b->cap {
+        return
+    }
+    local dst: char* = b->data + b->len
+    memcpy(dst, s, (usize)n)
+    b->len = b->len + n
+    b->data[b->len] = 0
+}
+
+fn strbuf_append(b: StrBuf*, s: str) {
+    if b == nil || b->data == nil || s == nil {
+        return
+    }
+    strbuf_append_len(b, s, str_len(s))
+}
+
+fn strbuf_append_char(b: StrBuf*, c: char) {
+    if b == nil || b->data == nil {
+        return
+    }
+    strbuf_reserve(b, 1)
+    if b->len + 2 > b->cap {
+        return
+    }
+    b->data[b->len] = c
+    b->len++
+    b->data[b->len] = 0
+}
+
+fn strbuf_clear(b: StrBuf*) {
+    if b == nil || b->data == nil {
+        return
+    }
+    b->len = 0
+    b->data[0] = 0
+}
+
+fn strbuf_str(b: StrBuf*) -> str {
+    if b == nil || b->data == nil {
+        return nil
+    }
+    return (str)b->data
+}
+
+fn strbuf_finish(b: StrBuf*) -> str {
+    if b == nil || b->data == nil {
+        return nil
+    }
+    local out: str = (str)b->data
+    b->data = nil
+    b->len = 0
+    b->cap = 0
+    return out
+}
+
+fn strbuf_free(b: StrBuf*) {
+    if b == nil {
+        return
+    }
+    if b->data != nil {
+        free(b->data)
+        b->data = nil
+    }
+    b->len = 0
+    b->cap = 0
+}

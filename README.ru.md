@@ -37,12 +37,14 @@ zime run main.zime
 
 ```
 src/            исходники компилятора (лексер, парсер, AST, кодоген)
-include/        заголовки C-библиотеки flib
-lib/            статическая библиотека libflib.a
+vendor/flib/    C-библиотека flib: заголовок и статическая библиотека
+bin/            собранный компилятор zime
 examples/       примеры на zime
+std/            стандартная библиотека на zime
 editors/vscode/ расширение VS Code: подсветка, иконка, подсказки и проверка
 assets/         логотип zime в SVG и PNG
 build/          сгенерированный C и собранные программы
+dist/           архивы редакторов
 Makefile
 build.zime      конфигурация сборки примера
 compile_flags.txt
@@ -58,25 +60,51 @@ make
 <h2 align="center"><em>Собрать пример из build.zime</em></h2>
 
 ```
-./zime build
+./bin/zime build
 ```
 
 <h2 align="center"><em>Собрать и запустить</em></h2>
 
 ```
-./zime run
+./bin/zime run
 ```
 
 <h2 align="center"><em>Запустить произвольный файл</em></h2>
 
 ```
-./zime run examples/zfetch.zime
+./bin/zime run examples/zfetch/main.zime
+```
+
+<h2 align="center"><em>Аргументы программы</em></h2>
+
+Аргументы после файла передаются программе. Для точки входа из
+`build.zime` аргументы указываются после `--`:
+
+```
+./bin/zime run main.zime --name zime file.txt
+./bin/zime run -- --name zime file.txt
+```
+
+`main` может принимать `argc` и `argv`:
+
+```
+import "std/args"
+import "std/io"
+
+fn main(argc: i32, argv: str*) -> i32 {
+    local a: Args = args_new(argc, argv)
+    local name: str = args_option(&a, "--name", "world")
+    io_print("hello, ")
+    io_println(name)
+    args_free(&a)
+    return 0
+}
 ```
 
 <h2 align="center"><em>Проверить синтаксис и семантику без сборки</em></h2>
 
 ```
-./zime check examples/zfetch.zime
+./bin/zime check examples/zfetch/main.zime
 ```
 
 <h1 align="center"><em>VS Code / VSCodium</em></h1>
@@ -93,7 +121,7 @@ make
 
 Настройки расширения:
 
-  * `zime.executablePath`: путь к компилятору `zime` (по умолчанию `zime`, ищется в `PATH` или `./zime` в корне проекта);
+  * `zime.executablePath`: путь к компилятору `zime` (по умолчанию `zime`, ищется в `PATH` или `./bin/zime` в корне проекта);
   * `zime.enableDiagnostics`: включить проверку кода (по умолчанию `true`).
 
 Установка вручную:
@@ -137,9 +165,63 @@ import "utils.zime"
 доступны в текущем файле. Каждый файл подключается один раз, поэтому
 повторный и циклический импорт безопасны.
 
+Стандартная библиотека лежит в `std/` рядом с `zime` и подключается так же,
+например `import "std/io"`. Импорт ищется относительно импортирующего файла,
+текущего каталога, а затем каталога установки zime (или `ZIME_HOME`).
+
+<h1 align="center"><em>Стандартная библиотека</em></h1>
+
+  * `std/io`: `io_print`, `io_println`, `io_eprint`, `io_eprintln`,
+    типизированные `io_print_i32` / `io_println_i32` / `io_print_i64` /
+    `io_println_i64` / `io_print_f64` / `io_println_f64`, `io_flush`,
+    `io_read_line`, `io_read_all`, `io_prompt`, `io_free`;
+  * `std/fs`: `fs_exists`, `fs_is_file`, `fs_is_dir`, `fs_size`, `fs_read`,
+    `fs_write`, `fs_append`, `fs_copy`, `fs_move`, `fs_remove`,
+    `fs_remove_dir`, `fs_mkdir`, `fs_mkdir_p`, `fs_list`, `fs_error`,
+    `fs_free`;
+  * `std/str`: `str_len`, `str_eq`, `str_clone`, `str_starts_with`,
+    `str_ends_with`, `str_contains`, `str_index_of`, `str_slice`, `str_trim`,
+    `str_to_i32`, `str_to_i64`, `str_to_f64`, `str_from_i32`, `str_from_i64`,
+    `str_from_f64`, `StrBuf` с `strbuf_new`, `strbuf_append`,
+    `strbuf_append_len`, `strbuf_append_char`, `strbuf_clear`, `strbuf_str`,
+    `strbuf_finish`, `strbuf_free`, `str_free`;
+  * `std/math`: `math_abs_i32`, `math_min_i32`, `math_max_i32`,
+    `math_clamp_i32`, `math_abs_f64`, `math_min_f64`, `math_max_f64`,
+    `math_clamp_f64`, `math_sqrt`, `math_pow`, `math_sin`, `math_cos`,
+    `math_tan`, `math_asin`, `math_acos`, `math_atan`, `math_atan2`,
+    `math_exp`, `math_log`, `math_log10`, `math_floor`, `math_ceil`,
+    `math_round`, `math_fmod`, `math_pi`, `math_e` (`-lm` подключается
+    автоматически);
+  * `std/time`: `time_now_s`, `time_now_ms`, `time_monotonic_ms`,
+    `time_sleep_ms`, `time_sleep_s`, `time_format`, `time_format_at`,
+    `time_format_utc_at`, `time_iso`, `time_date`, `time_free`;
+  * `std/args`: `Args` с `args_new`, `args_free`, `args_program`,
+    `args_count`, `args_raw`, `args_flag`, `args_option`,
+    `args_option_i32`, `args_option_i64`, `args_option_f64`,
+    `args_positional_count`, `args_positional`;
+  * `std/linux`: окружение, информация о системе и сигналы
+    (`linux_getenv`, `linux_setenv`, `linux_unsetenv`, `linux_cwd`,
+    `linux_chdir`, `linux_uname`, `linux_pid`, `linux_ppid`, `linux_uid`,
+    `linux_cpu_count`, `linux_page_size`, `linux_error`, `linux_kill`,
+    `linux_signal_ignore`, `linux_signal_default`, `linux_sigterm` /
+    `linux_sigkill` / ...), дескрипторы и пайпы (`linux_open_read`,
+    `linux_open_write`, `linux_open_append`, `linux_pipe`,
+    `linux_pipe_close`, `linux_fd_read`, `linux_fd_read_all`,
+    `linux_fd_write`, `linux_fd_readable`, `linux_dup`, `linux_dup2`,
+    `linux_close`), процессы (`linux_fork`, `linux_exec`, `linux_execp`,
+    `linux_exec_wait`, `linux_execvp_wait`, `linux_shell`,
+    `linux_shell_async`, `linux_wait_pid`, `linux_capture`) и `LinuxRun` с
+    `linux_run_free` для захвата stdout, stderr и кода возврата shell-команды.
+
+Небольшой пример под Linux лежит в `examples/linux/main.zime`:
+
+```
+./bin/zime run examples/linux/main.zime -e --run "uname -a"
+```
+
 <h1 align="center"><em>Возможности</em></h1>
 
-  * типы: `i32`, `u8`, `f32`, `f64`, `str`, `bool`, указатели, массивы, структуры;
+  * типы: `i32`, `i64`, `u32`, `u64`, `u8`, `f32`, `f64`, `str`, `bool`, `usize`, указатели, массивы, структуры;
   * операторы: арифметика, битовые, сравнения, `&&`/`||`, тернарный `?:`, составное присваивание, `++`/`--`;
   * циклы `for` (`to` включительно, `until` исключительно, `step`), `while`;
   * ветвление `if / elseif / else`;

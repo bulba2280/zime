@@ -4,11 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #include "flib.h"
 #include "ast.h"
 #include "parser.h"
 #include "codegen.h"
 #include "build_cfg.h"
+#include "paths.h"
 
 static void print_usage(const char *prog) {
     fprintf(stderr,
@@ -20,34 +22,9 @@ static void print_usage(const char *prog) {
     );
 }
 
-static int resource_home(char *out, size_t out_size) {
-    const char *env = getenv("ZIME_HOME");
-    if (env && *env) {
-        snprintf(out, out_size, "%s", env);
-        return 0;
-    }
-
-    char exe[1024];
-    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    if (len > 0) {
-        exe[len] = '\0';
-        char *slash = strrchr(exe, '/');
-        if (slash) {
-            if (slash == exe)
-                slash[1] = '\0';
-            else
-                *slash = '\0';
-            snprintf(out, out_size, "%s", exe);
-            return 0;
-        }
-    }
-
-    return -1;
-}
-
 static int find_default_resource(const char *relative, char *out, size_t out_size) {
     char home[1024];
-    if (resource_home(home, sizeof(home)) == 0) {
+    if (zime_home(home, sizeof(home)) == 0) {
         size_t home_len = strlen(home);
         size_t rel_len = strlen(relative);
         if (home_len + rel_len + 2 <= out_size) {
@@ -156,15 +133,26 @@ static int build_project(const BuildConfig *base) {
     if (generated && strstr(generated, "flib.h") != NULL) {
         if (cfg.include_count == 0) {
             char path[sizeof(cfg.includes[0])];
-            find_default_resource("include", path, sizeof(path));
+            find_default_resource("vendor/flib/include", path, sizeof(path));
             snprintf(cfg.includes[cfg.include_count++],
                      sizeof(cfg.includes[0]), "%s", path);
         }
         if (cfg.lib_count == 0) {
             char path[sizeof(cfg.libs[0])];
-            find_default_resource("lib/libflib.a", path, sizeof(path));
+            find_default_resource("vendor/flib/lib/libflib.a", path, sizeof(path));
             snprintf(cfg.libs[cfg.lib_count++],
                      sizeof(cfg.libs[0]), "%s", path);
+        }
+    }
+    if (generated && strstr(generated, "math.h") != NULL) {
+        bool have_lm = false;
+        for (int i = 0; i < cfg.flag_count; i++) {
+            if (strcmp(cfg.flags[i], "-lm") == 0)
+                have_lm = true;
+        }
+        if (!have_lm && cfg.flag_count < MAX_BUILD_ITEMS) {
+            snprintf(cfg.flags[cfg.flag_count++],
+                     sizeof(cfg.flags[0]), "-lm");
         }
     }
     free(generated);
@@ -178,6 +166,49 @@ static int build_project(const BuildConfig *base) {
         return 1;
     }
     return 0;
+}
+
+static int run_program(const char *binary, char **args, int arg_count) {
+    char path[512];
+    if (binary[0] == '/')
+        snprintf(path, sizeof(path), "%s", binary);
+    else
+        snprintf(path, sizeof(path), "./%s", binary);
+
+    char **child_argv = calloc((size_t)arg_count + 2, sizeof(char *));
+    if (!child_argv) {
+        perror("calloc");
+        return 1;
+    }
+    child_argv[0] = path;
+    for (int i = 0; i < arg_count; i++)
+        child_argv[i + 1] = args[i];
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("fork");
+        free(child_argv);
+        return 1;
+    }
+    if (pid == 0) {
+        execv(path, child_argv);
+        perror(path);
+        _exit(127);
+    }
+
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) {
+        perror("waitpid");
+        free(child_argv);
+        return 1;
+    }
+    free(child_argv);
+
+    if (WIFEXITED(status))
+        return WEXITSTATUS(status);
+    if (WIFSIGNALED(status))
+        return 128 + WTERMSIG(status);
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -221,9 +252,21 @@ int main(int argc, char **argv) {
     BuildConfig cfg;
     build_cfg_init(&cfg);
 
-    if (argc >= 3) {
-        // Прямой запуск конкретного файла: ./zime run test.zime
+    char **prog_args = NULL;
+    int prog_argc = 0;
+    if (strcmp(cmd, "run") == 0 && argc >= 3 && strcmp(argv[2], "--") == 0) {
+        prog_args = argv + 3;
+        prog_argc = argc - 3;
+        if (build_cfg_load("build.zime", &cfg) != 0) {
+            fprintf(stderr, "No file specified and build.zime not found\n");
+            return 1;
+        }
+    } else if (argc >= 3) {
         snprintf(cfg.entry, sizeof(cfg.entry), "%s", argv[2]);
+        if (strcmp(cmd, "run") == 0) {
+            prog_args = argv + 3;
+            prog_argc = argc - 3;
+        }
     } else if (build_cfg_load("build.zime", &cfg) != 0) {
         fprintf(stderr, "No file specified and build.zime not found\n");
         return 1;
@@ -236,7 +279,5 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    char run_cmd[512];
-    snprintf(run_cmd, sizeof(run_cmd), "./%s", cfg.out_bin);
-    return system(run_cmd);
+    return run_program(cfg.out_bin, prog_args, prog_argc);
 }

@@ -1,0 +1,159 @@
+cimport "stdlib.h"
+cimport "string.h"
+
+struct Args {
+    argc: i32
+    argv: str*
+    used: bool*
+}
+
+fn args_new(argc: i32, argv: str*) -> Args {
+    local a: Args
+    a.argc = argc
+    a.argv = argv
+    a.used = nil
+    if argc > 0 {
+        a.used = (bool*)calloc((usize)argc, sizeof(bool))
+    }
+    return a
+}
+
+fn args_free(a: Args*) {
+    if a == nil {
+        return
+    }
+    if a->used != nil {
+        free(a->used)
+        a->used = nil
+    }
+}
+
+fn args_program(a: Args*) -> str {
+    if a == nil || a->argv == nil || a->argc <= 0 {
+        return nil
+    }
+    return a->argv[0]
+}
+
+fn args_count(a: Args*) -> i32 {
+    if a == nil || a->argc <= 1 {
+        return 0
+    }
+    return a->argc - 1
+}
+
+fn args_raw(a: Args*, index: i32) -> str {
+    if a == nil || a->argv == nil || index < 0 || index >= a->argc {
+        return nil
+    }
+    return a->argv[index]
+}
+
+fn args_is_flag(s: str) -> bool {
+    if s == nil {
+        return false
+    }
+    return s[0] == '-' && s[1] != 0
+}
+
+fn args_flag(a: Args*, name: str) -> bool {
+    if a == nil || a->used == nil || name == nil {
+        return false
+    }
+    local i: i32 = 1
+    while i < a->argc {
+        if not a->used[i] && strcmp(a->argv[i], name) == 0 {
+            a->used[i] = true
+            return true
+        }
+        i++
+    }
+    return false
+}
+
+fn args_option(a: Args*, name: str, fallback: str) -> str {
+    if a == nil || a->used == nil || name == nil || name[0] == 0 {
+        return fallback
+    }
+    local nlen: i32 = (i32)strlen(name)
+    local i: i32 = 1
+    while i < a->argc {
+        if a->used[i] {
+            i++
+            continue
+        }
+        local arg: str = a->argv[i]
+        if strcmp(arg, name) == 0 {
+            a->used[i] = true
+            if i + 1 < a->argc && not a->used[i + 1] {
+                local value: str = a->argv[i + 1]
+                a->used[i + 1] = true
+                return value
+            }
+            return fallback
+        }
+        if strncmp(arg, name, (usize)nlen) == 0 && arg[nlen] == '=' {
+            a->used[i] = true
+            return arg + nlen + 1
+        }
+        i++
+    }
+    return fallback
+}
+
+fn args_option_i32(a: Args*, name: str, fallback: i32) -> i32 {
+    local value: str = args_option(a, name, nil)
+    if value == nil {
+        return fallback
+    }
+    return (i32)strtol(value, nil, 10)
+}
+
+fn args_option_i64(a: Args*, name: str, fallback: i64) -> i64 {
+    local value: str = args_option(a, name, nil)
+    if value == nil {
+        return fallback
+    }
+    return (i64)strtoll(value, nil, 10)
+}
+
+fn args_option_f64(a: Args*, name: str, fallback: f64) -> f64 {
+    local value: str = args_option(a, name, nil)
+    if value == nil {
+        return fallback
+    }
+    return strtod(value, nil)
+}
+
+fn args_positional_count(a: Args*) -> i32 {
+    if a == nil || a->used == nil {
+        return 0
+    }
+    local count: i32 = 0
+    local i: i32 = 1
+    while i < a->argc {
+        if not a->used[i] && not args_is_flag(a->argv[i]) {
+            count++
+        }
+        i++
+    }
+    return count
+}
+
+fn args_positional(a: Args*, index: i32) -> str {
+    if a == nil || a->used == nil || index < 0 {
+        return nil
+    }
+    local seen: i32 = 0
+    local i: i32 = 1
+    while i < a->argc {
+        if not a->used[i] && not args_is_flag(a->argv[i]) {
+            if seen == index {
+                return a->argv[i]
+            }
+            seen++
+        }
+        i++
+    }
+    return nil
+}

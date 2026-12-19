@@ -40,5 +40,5 @@ cp -r . ~/.vscode-oss/extensions/zime-lang.zime-0.1.0/
 Настройки:
 
 - `zime.executablePath`: путь к бинарнику `zime` (по умолчанию `zime`;
-  если в проекте есть `./zime`, он будет найден сам);
+  если в проекте есть `./bin/zime` или `./zime`, он будет найден сам);
 - `zime.enableDiagnostics`: включить проверку кода (по умолчанию включено).

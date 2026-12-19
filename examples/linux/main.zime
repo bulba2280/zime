@@ -1,0 +1,65 @@
+import "std/args"
+import "std/io"
+import "std/linux"
+import "std/str"
+
+fn print_kv(key: str, value: str) {
+    io_print(key)
+    io_print(": ")
+    if value == nil {
+        io_println("(none)")
+    } else {
+        io_println(value)
+    }
+}
+
+fn main(argc: i32, argv: str*) -> i32 {
+    local a: Args = args_new(argc, argv)
+    local show_env: bool = args_flag(&a, "-e")
+    local command: str = args_option(&a, "--run", nil)
+    local env_name: str = args_positional(&a, 0)
+
+    local u: LinuxUname = linux_uname()
+    print_kv("sysname", u.sysname)
+    print_kv("hostname", u.hostname)
+    print_kv("release", u.release)
+    print_kv("machine", u.machine)
+    linux_uname_free(&u)
+
+    io_print("pid: ")
+    io_println_i32(linux_pid())
+    io_print("cpus: ")
+    io_println_i32(linux_cpu_count())
+
+    local cwd: str = linux_cwd()
+    print_kv("cwd", cwd)
+    linux_free(cwd)
+
+    if show_env {
+        if env_name == nil {
+            env_name = "PATH"
+        }
+        print_kv(env_name, linux_getenv(env_name))
+    }
+
+    if command != nil {
+        local result: LinuxRun = linux_capture(command)
+        io_print("exit: ")
+        io_println_i32(result.exit_code)
+        if result.stdout != nil && str_len(result.stdout) > 0 {
+            io_println("stdout:")
+            io_print(result.stdout)
+        }
+        if result.stderr != nil && str_len(result.stderr) > 0 {
+            io_println("stderr:")
+            io_print(result.stderr)
+        }
+        local code: i32 = result.exit_code
+        linux_run_free(&result)
+        args_free(&a)
+        return code
+    }
+
+    args_free(&a)
+    return 0
+}

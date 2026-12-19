@@ -1,5 +1,5 @@
-entry   "examples/zfetch.zime"
+entry   "examples/zfetch/main.zime"
 out     "build/zfetch"
-include "include"
-lib     "lib/libflib.a"
+include "vendor/flib/include"
+lib     "vendor/flib/lib/libflib.a"
 flag    "-O2"

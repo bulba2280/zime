@@ -1,7 +1,6 @@
 build/
 *.o
 *.tmp
-editors.tar.xz
-editors.zip
+dist/
 .vscode/
 .DS_Store
