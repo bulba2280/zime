@@ -1,10 +1,12 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 
 const KEYWORDS = [
     'local', 'fn', 'if', 'then', 'else', 'elseif', 'while', 'do',
     'for', 'to', 'until', 'step', 'return', 'break', 'continue',
-    'end', 'cimport', 'struct', 'type', 'declare',
+    'end', 'cimport', 'import', 'struct', 'type', 'declare',
     'and', 'or', 'not', 'nil', 'true', 'false'
 ];
 
@@ -332,7 +334,7 @@ function isTopLevelDeclaration(tokens, index) {
         ['fn', 'struct'].includes(tokens[index + 1] && tokens[index + 1].text))
         return true;
 
-    if (token.text === 'cimport')
+    if (token.text === 'cimport' || token.text === 'import')
         return true;
 
     if (token.text === 'struct' && isStructDeclaration(tokens, index))
@@ -501,7 +503,80 @@ function collectFunctions(tokens, source, analysis) {
     }
 }
 
-function analyze(source) {
+function resolveImportPath(importer, importName) {
+    if (!importer)
+        return null;
+
+    const base = path.dirname(importer);
+    const names = [importName];
+    if (!importName.endsWith('.zime'))
+        names.push(importName + '.zime');
+
+    for (const name of names) {
+        const candidate = path.isAbsolute(name) ? name : path.resolve(base, name);
+        try {
+            if (fs.statSync(candidate).isFile()) {
+                let real = candidate;
+                try { real = fs.realpathSync(candidate); } catch (_) {}
+                return { path: real, file: candidate };
+            }
+        } catch (_) {}
+    }
+    return null;
+}
+
+function mergeImportedAnalysis(analysis, imported) {
+    for (const [name, structure] of imported.structs) {
+        if (!analysis.structs.has(name))
+            analysis.structs.set(name, structure);
+    }
+    for (const [name, alias] of imported.aliases) {
+        if (!analysis.aliases.has(name))
+            analysis.aliases.set(name, alias);
+    }
+    for (const fn of imported.functionList) {
+        if (analysis.functions.has(fn.name))
+            continue;
+        fn.imported = true;
+        analysis.functions.set(fn.name, fn);
+        analysis.functionList.push(fn);
+    }
+}
+
+function collectImports(source, tokens, options, analysis, state) {
+    if (!options.filename)
+        return;
+
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
+        if (token.text !== 'import' || token.braceDepth !== 0)
+            continue;
+        const pathToken = tokens[i + 1];
+        if (!pathToken || pathToken.type !== 'string' || pathToken.text.length < 2)
+            continue;
+
+        const importName = pathToken.text.slice(1, -1);
+        const resolved = resolveImportPath(options.filename, importName);
+        if (!resolved || state.seen.has(resolved.path))
+            continue;
+        state.seen.add(resolved.path);
+
+        let importedSource;
+        try {
+            importedSource = fs.readFileSync(resolved.file, 'utf8');
+        } catch (_) {
+            continue;
+        }
+        const imported = analyzeInternal(
+            importedSource,
+            { ...options, filename: resolved.path },
+            state
+        );
+        mergeImportedAnalysis(analysis, imported);
+    }
+}
+
+function analyzeInternal(source, options, state) {
     const tokens = tokenize(source);
     const analysis = {
         source,
@@ -515,13 +590,24 @@ function analyze(source) {
     collectStructs(tokens, source, analysis);
     collectAliases(tokens, source, analysis);
     collectFunctions(tokens, source, analysis);
+    collectImports(source, tokens, options, analysis, state);
     return analysis;
+}
+
+function analyze(source, options = {}) {
+    const state = { seen: new Set() };
+    if (options.filename) {
+        let filename = path.resolve(options.filename);
+        try { filename = fs.realpathSync(filename); } catch (_) {}
+        state.seen.add(filename);
+    }
+    return analyzeInternal(source, options, state);
 }
 
 function findCurrentFunction(analysis, offset) {
     let best = null;
     for (const fn of analysis.functionList) {
-        if (fn.isPrototype)
+        if (fn.isPrototype || fn.imported)
             continue;
         if (fn.startOffset <= offset && offset <= fn.endOffset) {
             if (!best || fn.startOffset > best.startOffset)

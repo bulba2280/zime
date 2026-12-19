@@ -27,6 +27,7 @@ const KEYWORD_DOCS = {
     continue: 'Переход к следующей итерации цикла.',
     end: 'Закрывает конструкцию (`if`, `for`, `while`, `fn`, `struct`).',
     cimport: 'Подключение C-заголовка.',
+    import: 'Подключение другого файла zime.',
     struct: 'Объявление структуры.',
     type: 'Псевдоним типа.',
     declare: 'Предварительное объявление функции или структуры.',
@@ -133,7 +134,10 @@ function getAnalysis(document) {
     if (cached && cached.version === document.version)
         return cached.analysis;
 
-    const analysis = analyzer.analyze(document.getText());
+    const filename = document.uri && document.uri.scheme === 'file'
+        ? document.uri.fsPath
+        : undefined;
+    const analysis = analyzer.analyze(document.getText(), { filename });
     analysisCache.set(document, { version: document.version, analysis });
     return analysis;
 }
@@ -141,6 +145,12 @@ function getAnalysis(document) {
 function getWorkspaceCwd(document) {
     const folder = vscode.workspace.getWorkspaceFolder(document.uri);
     return folder ? folder.uri.fsPath : undefined;
+}
+
+function getDocumentCwd(document) {
+    if (document.uri && document.uri.scheme === 'file')
+        return path.dirname(document.uri.fsPath);
+    return getWorkspaceCwd(document);
 }
 
 function resolveExecutable(document) {
@@ -242,7 +252,7 @@ function runCheck(document) {
     let child;
     try {
         child = cp.spawn(executable, ['check', '-'], {
-            cwd: getWorkspaceCwd(document)
+            cwd: getDocumentCwd(document)
         });
     } catch (err) {
         output.appendLine(`[zime] не удалось запустить ${executable}: ${err.message}`);

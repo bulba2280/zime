@@ -134,22 +134,6 @@ static int build_project(const BuildConfig *base) {
         return 1;
     }
 
-    BuildConfig cfg = *base;
-    if (strstr(src, "flib.h") != NULL) {
-        if (cfg.include_count == 0) {
-            char path[sizeof(cfg.includes[0])];
-            find_default_resource("include", path, sizeof(path));
-            snprintf(cfg.includes[cfg.include_count++],
-                     sizeof(cfg.includes[0]), "%s", path);
-        }
-        if (cfg.lib_count == 0) {
-            char path[sizeof(cfg.libs[0])];
-            find_default_resource("lib/libflib.a", path, sizeof(path));
-            snprintf(cfg.libs[cfg.lib_count++],
-                     sizeof(cfg.libs[0]), "%s", path);
-        }
-    }
-
     const char *gen_c = "build/out.c";
     FILE *out = fopen(gen_c, "w");
     if (!out) {
@@ -166,6 +150,24 @@ static int build_project(const BuildConfig *base) {
         remove(gen_c);
         return 1;
     }
+
+    BuildConfig cfg = *base;
+    char *generated = read_File(gen_c);
+    if (generated && strstr(generated, "flib.h") != NULL) {
+        if (cfg.include_count == 0) {
+            char path[sizeof(cfg.includes[0])];
+            find_default_resource("include", path, sizeof(path));
+            snprintf(cfg.includes[cfg.include_count++],
+                     sizeof(cfg.includes[0]), "%s", path);
+        }
+        if (cfg.lib_count == 0) {
+            char path[sizeof(cfg.libs[0])];
+            find_default_resource("lib/libflib.a", path, sizeof(path));
+            snprintf(cfg.libs[cfg.lib_count++],
+                     sizeof(cfg.libs[0]), "%s", path);
+        }
+    }
+    free(generated);
 
     char cmd[4096];
     build_cfg_make_cmd(&cfg, gen_c, cmd, sizeof(cmd));

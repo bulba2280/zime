@@ -84,7 +84,7 @@
     },
     {
       "name": "keyword.declaration.zime",
-      "match": "\\b(?:fn|local|struct|type|declare|cimport)\\b"
+      "match": "\\b(?:fn|local|struct|type|declare|cimport|import)\\b"
     },
     {
       "name": "keyword.operator.word.zime",

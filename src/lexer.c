@@ -28,6 +28,7 @@ static const Keyword KEYWORDS[] = {
     { "continue", TOK_CONTINUE },
     { "end",      TOK_END      },
     { "cimport",  TOK_CIMPORT  },
+    { "import",   TOK_IMPORT   },
     { "struct",   TOK_STRUCT   },
     { "type",     TOK_TYPE     },
     { "declare",  TOK_DECLARE  },

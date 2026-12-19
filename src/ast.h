@@ -197,6 +197,7 @@ typedef enum {
     DECL_STRUCT,
     DECL_TYPE,
     DECL_CIMPORT,
+    DECL_IMPORT,
     DECL_DIRECTIVE,
 } DeclKind;
 
@@ -224,6 +225,7 @@ typedef struct {
         } structure;
         struct { char *name; Type *type; } type_alias;
         char *cimport_path;
+        char *import_path;
         char *directive;
     } as;
 } Decl;

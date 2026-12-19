@@ -78,6 +78,7 @@ typedef enum {
     TOK_CONTINUE,
     TOK_END,
     TOK_CIMPORT,
+    TOK_IMPORT,
     TOK_STRUCT,
     TOK_TYPE,
     TOK_DECLARE,

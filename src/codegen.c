@@ -574,6 +574,9 @@ static void gen_decl(Gen *g, Decl *decl) {
             newline(g);
             break;
 
+        case DECL_IMPORT:
+            break;
+
         case DECL_DIRECTIVE:
             gen_directive(g, decl->as.directive);
             break;

@@ -1,10 +1,21 @@
+#define _XOPEN_SOURCE 700
+
 #include "parser.h"
 #include "lexer.h"
+#include "flib.h"
 
+#include <limits.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+typedef struct {
+    char **paths;
+    size_t count;
+    size_t cap;
+} ImportState;
 
 typedef struct {
     Arena *arena;
@@ -13,6 +24,8 @@ typedef struct {
     Token *tokens;
     size_t token_count;
     size_t pos;
+    ImportState *imports;
+    int import_depth;
     jmp_buf on_error;
 } Parser;
 
@@ -909,6 +922,9 @@ static Stmt *parse_statement(Parser *p) {
         case TOK_CIMPORT:
             parser_error(p, t.line, t.column,
                          "'cimport' is only allowed at top level");
+        case TOK_IMPORT:
+            parser_error(p, t.line, t.column,
+                         "'import' is only allowed at top level");
         default: {
             Expr *expr = parse_expression(p);
             Stmt *s = new_stmt(p, STMT_EXPR, t);
@@ -1078,6 +1094,21 @@ static Decl *parse_decl(Parser *p) {
             end_statement(p);
             return d;
         }
+        case TOK_IMPORT: {
+            Token start = advance(p);
+            Token path = expect(p, TOK_STRING, "zime file name in quotes");
+
+            if (path.len < 2 || path.start[0] != '"' ||
+                path.start[path.len - 1] != '"')
+                parser_error(p, path.line, path.column,
+                             "invalid import path");
+
+            Decl *d = new_decl(p, DECL_IMPORT, start);
+            d->as.import_path = arena_strndup(
+                p->arena, path.start + 1, path.len - 2);
+            end_statement(p);
+            return d;
+        }
         case TOK_DIRECTIVE: {
             advance(p);
             Decl *d = new_decl(p, DECL_DIRECTIVE, t);
@@ -1140,11 +1171,181 @@ static bool tokenize(Parser *p) {
     return true;
 }
 
-Program *parse_program(const char *src, const char *filename, Arena *arena) {
+static bool has_suffix(const char *text, const char *suffix) {
+    size_t text_len = strlen(text);
+    size_t suffix_len = strlen(suffix);
+    return text_len >= suffix_len &&
+           strcmp(text + text_len - suffix_len, suffix) == 0;
+}
+
+static void import_dir_of(const char *filename, char *out, size_t out_size) {
+    if (!filename || !*filename) {
+        snprintf(out, out_size, ".");
+        return;
+    }
+
+    const char *slash = strrchr(filename, '/');
+    if (!slash) {
+        snprintf(out, out_size, ".");
+        return;
+    }
+
+    if (slash == filename) {
+        snprintf(out, out_size, "/");
+        return;
+    }
+
+    size_t len = (size_t)(slash - filename);
+    if (len >= out_size)
+        len = out_size - 1;
+    memcpy(out, filename, len);
+    out[len] = '\0';
+}
+
+static bool join_import_path(const char *dir, const char *name,
+                             char *out, size_t out_size) {
+    if (dir && *dir && strcmp(dir, ".") != 0) {
+        char full[4096];
+        if (snprintf(full, sizeof(full), "%s/%s", dir, name) >= (int)sizeof(full))
+            return false;
+        if (file_Exists(full)) {
+            snprintf(out, out_size, "%s", full);
+            return true;
+        }
+        return false;
+    }
+
+    if (file_Exists(name)) {
+        snprintf(out, out_size, "%s", name);
+        return true;
+    }
+    return false;
+}
+
+static bool try_import_candidate(const char *dir, const char *name,
+                                 char *out, size_t out_size) {
+    if (join_import_path(dir, name, out, out_size))
+        return true;
+
+    if (!has_suffix(name, ".zime")) {
+        char with_ext[4096];
+        if (snprintf(with_ext, sizeof(with_ext), "%s.zime", name) < (int)sizeof(with_ext))
+            return join_import_path(dir, with_ext, out, out_size);
+    }
+    return false;
+}
+
+static bool resolve_import_path(const char *importer, const char *name,
+                                char *out, size_t out_size) {
+    if (name[0] == '/')
+        return try_import_candidate("", name, out, out_size);
+
+    char dir[4096];
+    import_dir_of(importer, dir, sizeof(dir));
+    if (try_import_candidate(dir, name, out, out_size))
+        return true;
+
+    if (strcmp(dir, ".") != 0)
+        return try_import_candidate(".", name, out, out_size);
+    return false;
+}
+
+static char *canonical_import_path(const char *path) {
+    char resolved[4096];
+    if (realpath(path, resolved)) {
+        size_t len = strlen(resolved);
+        char *copy = malloc(len + 1);
+        if (copy)
+            memcpy(copy, resolved, len + 1);
+        return copy;
+    }
+
+    size_t len = strlen(path);
+    char *copy = malloc(len + 1);
+    if (copy)
+        memcpy(copy, path, len + 1);
+    return copy;
+}
+
+static bool import_mark(ImportState *state, const char *path) {
+    for (size_t i = 0; i < state->count; i++) {
+        if (strcmp(state->paths[i], path) == 0)
+            return false;
+    }
+
+    if (state->count == state->cap) {
+        size_t cap = state->cap ? state->cap * 2 : 16;
+        char **next = realloc(state->paths, cap * sizeof(*next));
+        if (!next)
+            return false;
+        state->paths = next;
+        state->cap = cap;
+    }
+
+    size_t len = strlen(path);
+    char *copy = malloc(len + 1);
+    if (!copy)
+        return false;
+    memcpy(copy, path, len + 1);
+    state->paths[state->count++] = copy;
+    return true;
+}
+
+static void import_state_free(ImportState *state) {
+    for (size_t i = 0; i < state->count; i++)
+        free(state->paths[i]);
+    free(state->paths);
+}
+
+static Program *parse_program_impl(const char *src, const char *filename,
+                                   Arena *arena, ImportState *imports,
+                                   int depth);
+
+static void expand_import(Parser *p, Decl *decl, Program *program) {
+    const char *name = decl->as.import_path;
+    char resolved[4096];
+    if (!resolve_import_path(p->filename, name, resolved, sizeof(resolved))) {
+        parser_error(p, decl->line, decl->column,
+                     "cannot find imported file: %s", name);
+    }
+
+    if (p->import_depth >= 64)
+        parser_error(p, decl->line, decl->column,
+                     "import nesting is too deep");
+
+    char *canonical = canonical_import_path(resolved);
+    if (!canonical || !import_mark(p->imports, canonical)) {
+        free(canonical);
+        return;
+    }
+    free(canonical);
+
+    char *src = read_File(resolved);
+    if (!src) {
+        parser_error(p, decl->line, decl->column,
+                     "cannot read imported file '%s': %s",
+                     resolved, flib_LastError());
+    }
+
+    Program *imported = parse_program_impl(src, resolved, p->arena,
+                                           p->imports, p->import_depth + 1);
+    free(src);
+    if (!imported)
+        longjmp(p->on_error, 1);
+
+    for (size_t i = 0; i < imported->decls.count; i++)
+        decl_list_push(p, &program->decls, imported->decls.items[i]);
+}
+
+static Program *parse_program_impl(const char *src, const char *filename,
+                                   Arena *arena, ImportState *imports,
+                                   int depth) {
     Parser p = {
         .arena = arena,
         .src = src,
         .filename = filename,
+        .imports = imports,
+        .import_depth = depth,
     };
 
     if (!tokenize(&p))
@@ -1154,13 +1355,35 @@ Program *parse_program(const char *src, const char *filename, Arena *arena) {
         return NULL;
 
     Program *program = arena_alloc(arena, sizeof(*program));
+    memset(program, 0, sizeof(*program));
 
     for (;;) {
         skip_separators(&p);
         if (check(&p, TOK_EOF))
             break;
-        decl_list_push(&p, &program->decls, parse_decl(&p));
+
+        Decl *decl = parse_decl(&p);
+        if (decl->kind == DECL_IMPORT)
+            expand_import(&p, decl, program);
+        else
+            decl_list_push(&p, &program->decls, decl);
     }
 
+    return program;
+}
+
+Program *parse_program(const char *src, const char *filename, Arena *arena) {
+    ImportState imports = {0};
+
+    if (filename && strcmp(filename, "stdin.zime") != 0 &&
+        file_Exists(filename)) {
+        char *canonical = canonical_import_path(filename);
+        if (canonical)
+            import_mark(&imports, canonical);
+        free(canonical);
+    }
+
+    Program *program = parse_program_impl(src, filename, arena, &imports, 0);
+    import_state_free(&imports);
     return program;
 }

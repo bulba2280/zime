@@ -1,0 +1,7 @@
+import "math"
+cimport "stdio.h"
+
+fn main() -> i32
+    printf("%d\n", add(2, 3))
+    return 0
+end

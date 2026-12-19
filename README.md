@@ -124,6 +124,19 @@ fn main() -> i32 {
 }
 ```
 
+<h1 align="center"><em>Imports</em></h1>
+
+Split code into files with `import`. The path is resolved relative to the
+importing file, and the `.zime` extension can be omitted:
+
+```
+import "utils.zime"
+```
+
+All top-level declarations from the imported file become available in the
+current file. Each file is imported once, so duplicate and circular imports
+are safe.
+
 <h1 align="center"><em>Features</em></h1>
 
   * types: `i32`, `u8`, `f32`, `f64`, `str`, `bool`, pointers, arrays, structs;
@@ -132,6 +145,7 @@ fn main() -> i32 {
   * branching `if / elseif / else`;
   * blocks with both `end` and `{ }`;
   * `struct`, `type`, `declare`, forward declarations;
+  * `import` for other `.zime` files;
   * `#line` and comments `//`, `--`;
   * diagnostics with file, line, column, and a pointer to the error location.
 
