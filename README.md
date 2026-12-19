@@ -214,11 +214,6 @@ importing file, the current directory, then the zime installation directory
     `LinuxRun` with `linux_run_free` for capturing stdout, stderr and the
     exit code of a shell command.
 
-A small Linux demo is in `examples/linux/main.zime`:
-
-```
-./bin/zime run examples/linux/main.zime -e --run "uname -a"
-```
 
 <h1 align="center"><em>Features</em></h1>
 
