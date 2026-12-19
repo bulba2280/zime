@@ -1,0 +1,75 @@
+cimport "stdio.h"
+cimport "stdlib.h"
+cimport "string.h"
+cimport "flib.h"
+
+fn print_os()
+    if file_Exists("/etc/os-release") then
+        local data: str = read_File("/etc/os-release")
+        if data ~= nil then
+            local p: str = strstr(data, "PRETTY_NAME=")
+            if p ~= nil then
+                local start: str = p + 12
+                local endp: str = strchr(start, '\n')
+                printf("OS     : ")
+                if endp ~= nil then
+                    printf("%.*s\n", (int)(endp - start), start)
+                else
+                    printf("%s\n", start)
+                end
+            else
+                printf("OS     : Linux\n")
+            end
+            free((void*)data)
+        end
+    else
+        printf("OS     : Unknown\n")
+    end
+end
+
+fn print_uptime()
+    if file_Exists("/proc/uptime") then
+        local data: str = read_File("/proc/uptime")
+        if data ~= nil then
+            local secs: i32 = atoi(data)
+            local hours: i32 = secs / 3600
+            local mins: i32 = (secs - hours * 3600) / 60
+            printf("Uptime : %dh %dm\n", hours, mins)
+            free((void*)data)
+        end
+    end
+end
+
+fn main() -> i32
+    local user: str = getenv("USER")
+    local shell: str = getenv("SHELL")
+    local term: str = getenv("TERM")
+
+    printf("\n")
+    printf("   ______     ")
+    if user ~= nil then
+        printf("%s\n", user)
+    else
+        printf("user\n")
+    end
+    printf("  |___  /     -----------\n")
+    printf("     / /      ")
+    print_os()
+    printf("    / /__     ")
+    print_uptime()
+    printf("   /_____|    ")
+    if shell ~= nil then
+        printf("Shell  : %s\n", shell)
+    else
+        printf("Shell  : unknown\n")
+    end
+    printf("              ")
+    if term ~= nil then
+        printf("Term   : %s\n", term)
+    else
+        printf("Term   : unknown\n")
+    end
+    printf("\n")
+
+    return 0
+end

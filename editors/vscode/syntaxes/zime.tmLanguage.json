@@ -1,0 +1,131 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "zime",
+  "scopeName": "source.zime",
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.zime",
+      "match": "//.*$"
+    },
+    {
+      "name": "comment.line.double-dash.zime",
+      "match": "--(?=\\s|$).*$"
+    },
+    {
+      "name": "string.quoted.double.zime",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.zime",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.zime",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "name": "constant.character.escape.zime",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "meta.preprocessor.zime",
+      "match": "^\\s*#.*$"
+    },
+    {
+      "name": "constant.numeric.hex.zime",
+      "match": "\\b0[xX][0-9a-fA-F]+[uUlL]*\\b"
+    },
+    {
+      "name": "constant.numeric.binary.zime",
+      "match": "\\b0[bB][01]+[uUlL]*\\b"
+    },
+    {
+      "name": "constant.numeric.octal.zime",
+      "match": "\\b0[0-7]+[uUlL]*\\b"
+    },
+    {
+      "name": "constant.numeric.float.zime",
+      "match": "(?<![\\w.])(?:(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+)[fFlL]?(?![\\w.])"
+    },
+    {
+      "name": "constant.numeric.integer.zime",
+      "match": "\\b\\d+[uUlL]*\\b"
+    },
+    {
+      "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.function.zime" },
+        "2": { "name": "entity.name.function.zime" }
+      }
+    },
+    {
+      "match": "\\b(struct)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.type.zime" },
+        "2": { "name": "entity.name.type.struct.zime" }
+      }
+    },
+    {
+      "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.type.zime" },
+        "2": { "name": "entity.name.type.zime" }
+      }
+    },
+    {
+      "name": "keyword.control.zime",
+      "match": "\\b(?:if|then|else|elseif|end|while|do|for|to|until|step|return|break|continue)\\b"
+    },
+    {
+      "name": "keyword.declaration.zime",
+      "match": "\\b(?:fn|local|struct|type|declare|cimport)\\b"
+    },
+    {
+      "name": "keyword.operator.word.zime",
+      "match": "\\b(?:and|or|not)\\b"
+    },
+    {
+      "name": "constant.language.zime",
+      "match": "\\b(?:true|false|nil)\\b"
+    },
+    {
+      "name": "support.type.primitive.zime",
+      "match": "\\b(?:i32|u8|f32|f64|str|bool|void|const|signed|unsigned|char|short|int|long|float|double|size_t|u?int(?:8|16|32|64)_t)\\b"
+    },
+    {
+      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+      "captures": {
+        "1": { "name": "entity.name.function.zime" }
+      }
+    },
+    {
+      "match": "(\\.|->)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "punctuation.accessor.zime" },
+        "2": { "name": "variable.other.member.zime" }
+      }
+    },
+    {
+      "name": "keyword.operator.zime",
+      "match": "==|!=|~=|<=|>=|<<=|>>=|<<|>>|&&|\\|\\||\\+\\+|--|->|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|[+\\-*/%&|^~!<>=?]"
+    },
+    {
+      "name": "punctuation.separator.zime",
+      "match": "[;,:]"
+    },
+    {
+      "name": "punctuation.section.zime",
+      "match": "[(){}\\[\\]]"
+    },
+    {
+      "name": "variable.other.zime",
+      "match": "[A-Za-z_][A-Za-z0-9_]*"
+    }
+  ]
+}

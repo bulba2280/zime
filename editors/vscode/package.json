@@ -1,0 +1,68 @@
+{
+  "name": "zime",
+  "displayName": "zime",
+  "description": "Подсветка синтаксиса, иконка, умные подсказки и проверка кода для языка zime",
+  "version": "0.1.0",
+  "publisher": "zime-lang",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "zime"
+  ],
+  "icon": "icons/icon.png",
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:zime"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "zime",
+        "aliases": [
+          "zime",
+          "Zime"
+        ],
+        "extensions": [
+          ".zime"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/zime-light.png",
+          "dark": "./icons/zime-dark.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "zime",
+        "scopeName": "source.zime",
+        "path": "./syntaxes/zime.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "zime",
+      "properties": {
+        "zime.executablePath": {
+          "type": "string",
+          "default": "zime",
+          "description": "Путь к исполняемому файлу zime. Если оставить \"zime\", используется бинарник из PATH или ./zime в корне проекта."
+        },
+        "zime.enableDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Проверять .zime-файлы через `zime check` при открытии и изменении."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[zime]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+      }
+    }
+  }
+}

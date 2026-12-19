@@ -1,0 +1,5 @@
+entry   "examples/zfetch.zime"
+out     "build/zfetch"
+include "include"
+lib     "lib/libflib.a"
+flag    "-O2"
