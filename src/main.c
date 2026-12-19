@@ -1,6 +1,9 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "flib.h"
 #include "ast.h"
 #include "parser.h"
@@ -15,6 +18,52 @@ static void print_usage(const char *prog) {
         "  %s check [file.zime]   (parse only; '-' reads stdin)\n",
         prog, prog, prog
     );
+}
+
+static int resource_home(char *out, size_t out_size) {
+    const char *env = getenv("ZIME_HOME");
+    if (env && *env) {
+        snprintf(out, out_size, "%s", env);
+        return 0;
+    }
+
+    char exe[1024];
+    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (len > 0) {
+        exe[len] = '\0';
+        char *slash = strrchr(exe, '/');
+        if (slash) {
+            if (slash == exe)
+                slash[1] = '\0';
+            else
+                *slash = '\0';
+            snprintf(out, out_size, "%s", exe);
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
+static int find_default_resource(const char *relative, char *out, size_t out_size) {
+    char home[1024];
+    if (resource_home(home, sizeof(home)) == 0) {
+        size_t home_len = strlen(home);
+        size_t rel_len = strlen(relative);
+        if (home_len + rel_len + 2 <= out_size) {
+            memcpy(out, home, home_len);
+            out[home_len] = '/';
+            memcpy(out + home_len + 1, relative, rel_len + 1);
+            if (file_Exists(out))
+                return 0;
+        }
+    }
+    if (strlen(relative) < out_size) {
+        strcpy(out, relative);
+        return -1;
+    }
+    out[0] = '\0';
+    return -1;
 }
 
 static char *read_stdin(void) {
@@ -71,18 +120,34 @@ static int check_file(const char *path) {
     return result;
 }
 
-static int build_project(const BuildConfig *cfg) {
-    if (!file_Exists(cfg->entry)) {
-        fprintf(stderr, "File not found: %s\n", cfg->entry);
+static int build_project(const BuildConfig *base) {
+    if (!file_Exists(base->entry)) {
+        fprintf(stderr, "File not found: %s\n", base->entry);
         return 1;
     }
 
     make_Dir("build");
 
-    char *src = read_File(cfg->entry);
+    char *src = read_File(base->entry);
     if (!src) {
         fprintf(stderr, "flib error: %s\n", flib_LastError());
         return 1;
+    }
+
+    BuildConfig cfg = *base;
+    if (strstr(src, "flib.h") != NULL) {
+        if (cfg.include_count == 0) {
+            char path[sizeof(cfg.includes[0])];
+            find_default_resource("include", path, sizeof(path));
+            snprintf(cfg.includes[cfg.include_count++],
+                     sizeof(cfg.includes[0]), "%s", path);
+        }
+        if (cfg.lib_count == 0) {
+            char path[sizeof(cfg.libs[0])];
+            find_default_resource("lib/libflib.a", path, sizeof(path));
+            snprintf(cfg.libs[cfg.lib_count++],
+                     sizeof(cfg.libs[0]), "%s", path);
+        }
     }
 
     const char *gen_c = "build/out.c";
@@ -93,7 +158,7 @@ static int build_project(const BuildConfig *cfg) {
         return 1;
     }
 
-    int result = transpile(src, cfg->entry, out);
+    int result = transpile(src, base->entry, out);
     fclose(out);
     free(src);
 
@@ -102,8 +167,8 @@ static int build_project(const BuildConfig *cfg) {
         return 1;
     }
 
-    char cmd[2048];
-    build_cfg_make_cmd(cfg, gen_c, cmd, sizeof(cmd));
+    char cmd[4096];
+    build_cfg_make_cmd(&cfg, gen_c, cmd, sizeof(cmd));
     printf("[build] %s\n", cmd);
 
     if (system(cmd) != 0) {
@@ -161,14 +226,6 @@ int main(int argc, char **argv) {
         fprintf(stderr, "No file specified and build.zime not found\n");
         return 1;
     }
-
-    // Значения по умолчанию для прямого запуска без build.zime.
-    if (cfg.include_count == 0)
-        snprintf(cfg.includes[cfg.include_count++],
-                 sizeof(cfg.includes[0]), "include");
-    if (cfg.lib_count == 0)
-        snprintf(cfg.libs[cfg.lib_count++],
-                 sizeof(cfg.libs[0]), "lib/libflib.a");
 
     if (build_project(&cfg) != 0) return 1;
 

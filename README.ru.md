@@ -20,6 +20,19 @@
   <a href="https://github.com/bulba2280/zime/blob/main/LICENSE"><img src="https://img.shields.io/badge/Лицензия-MIT-yellow?style=for-the-badge" alt="Лицензия"></a>
 </p>
 
+<h1 align="center"><em>Установка</em></h1>
+
+```
+curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh
+```
+
+Скачивает zime в `~/.local/share/zime` и создаёт команду `~/.local/bin/zime`.
+После этого можно запускать `.zime` из любой папки:
+
+```
+zime run main.zime
+```
+
 <h1 align="center"><em>Структура</em></h1>
 
 ```
@@ -33,6 +46,7 @@ build/          сгенерированный C и собранные прог�
 Makefile
 build.zime      конфигурация сборки примера
 compile_flags.txt
+install.sh      скрипт установки
 ```
 
 <h1 align="center"><em>Сборка</em></h1>

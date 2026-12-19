@@ -18,9 +18,9 @@ typedef struct {
 // Заполняет конфиг значениями по умолчанию
 void build_cfg_init(BuildConfig *cfg);
 
-// Читает build.zime через Flib и заполняет cfg */
+// Читает build.zime через Flib и заполняет cfg
 int build_cfg_load(const char *path, BuildConfig *cfg);
 
-// Собирает итоговую команду gcc -std=c23 ... в out_cmd */
+// Собирает итоговую команду gcc -std=c23 ... в out_cmd
 void build_cfg_make_cmd(const BuildConfig *cfg, const char *gen_c,
                         char *out_cmd, unsigned long out_size);
