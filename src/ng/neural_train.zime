@@ -1,0 +1,291 @@
+cimport "stdio.h"
+cimport "stdlib.h"
+cimport "string.h"
+
+import "std/neural"
+import "neural_ng"
+
+fn neural_train_add(xs: f64*, ys: i32*, count: i32*, capacity: i32, name: str, ret: str, args: str, comment: str, label: i32) {
+    if xs == nil || ys == nil || count == nil || count[0] >= capacity {
+        return
+    }
+    local dim: i32 = ng_neural_input_dim()
+    local feat: f64[24]
+    ng_neural_features(name, ret, args, comment, &feat[0])
+    local base: i32 = count[0] * dim
+    local k: i32 = 0
+    while k < dim {
+        xs[base + k] = feat[k]
+        k++
+    }
+    ys[count[0]] = label
+    count[0] = count[0] + 1
+}
+
+fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
+    local count: i32 = 0
+    local bases: str[8]
+    bases[0] = "widget"
+    bases[1] = "node"
+    bases[2] = "buffer"
+    bases[3] = "config"
+    bases[4] = "document"
+    bases[5] = "image"
+    bases[6] = "stream"
+    bases[7] = "token"
+
+    local alloc_ops: str[12]
+    alloc_ops[0] = "new"
+    alloc_ops[1] = "create"
+    alloc_ops[2] = "alloc"
+    alloc_ops[3] = "acquire"
+    alloc_ops[4] = "make"
+    alloc_ops[5] = "build"
+    alloc_ops[6] = "dup"
+    alloc_ops[7] = "copy"
+    alloc_ops[8] = "clone"
+    alloc_ops[9] = "open"
+    alloc_ops[10] = "load"
+    alloc_ops[11] = "parse"
+
+    local sink_ops: str[12]
+    sink_ops[0] = "add"
+    sink_ops[1] = "attach"
+    sink_ops[2] = "append"
+    sink_ops[3] = "push"
+    sink_ops[4] = "place"
+    sink_ops[5] = "insert"
+    sink_ops[6] = "adopt"
+    sink_ops[7] = "consume"
+    sink_ops[8] = "take"
+    sink_ops[9] = "own"
+    sink_ops[10] = "sink"
+    sink_ops[11] = "register"
+
+    local borrow_ops: str[8]
+    borrow_ops[0] = "get"
+    borrow_ops[1] = "peek"
+    borrow_ops[2] = "view"
+    borrow_ops[3] = "lookup"
+    borrow_ops[4] = "find"
+    borrow_ops[5] = "query"
+    borrow_ops[6] = "fetch"
+    borrow_ops[7] = "read"
+
+    local none_ops: str[12]
+    none_ops[0] = "count"
+    none_ops[1] = "measure"
+    none_ops[2] = "width"
+    none_ops[3] = "height"
+    none_ops[4] = "size"
+    none_ops[5] = "format"
+    none_ops[6] = "print"
+    none_ops[7] = "validate"
+    none_ops[8] = "compare"
+    none_ops[9] = "hash"
+    none_ops[10] = "compute"
+    none_ops[11] = "describe"
+
+    local bi: i32 = 0
+    while bi < 8 {
+        local base: str = bases[bi]
+        local oi: i32 = 0
+        while oi < 12 {
+            local name: char[128]
+            local ret: char[128]
+            local args: char[256]
+            local comment: str = ""
+            snprintf(&name[0], 128, "%s_%s", base, alloc_ops[oi])
+            if oi == 6 || oi == 7 || oi == 8 {
+                snprintf(&ret[0], 128, "char *")
+            } else {
+                snprintf(&ret[0], 128, "%s *", base)
+            }
+            local variant: i32 = (bi + oi) % 3
+            if variant == 0 {
+                snprintf(&args[0], 256, "void")
+            } elseif variant == 1 {
+                snprintf(&args[0], 256, "int n")
+            } else {
+                snprintf(&args[0], 256, "const char *path")
+            }
+            if (bi + oi) % 3 == 0 {
+                comment = "caller owns returned value"
+            } elseif (bi + oi) % 3 == 1 {
+                comment = "must be freed by caller"
+            }
+            neural_train_add(xs, ys, &count, capacity, (str)&name[0], (str)&ret[0], (str)&args[0], comment, 1)
+            oi++
+        }
+        bi++
+    }
+
+    bi = 0
+    while bi < 8 {
+        local base: str = bases[bi]
+        local oi: i32 = 0
+        while oi < 12 {
+            local name: char[128]
+            local args: char[256]
+            local comment: str = ""
+            snprintf(&name[0], 128, "%s_%s", base, sink_ops[oi])
+            local variant: i32 = (bi + oi) % 3
+            if variant == 0 {
+                snprintf(&args[0], 256, "%s *owner, %s *item", base, base)
+            } elseif variant == 1 {
+                snprintf(&args[0], 256, "%s *owner, int flags, %s *item", base, base)
+            } else {
+                snprintf(&args[0], 256, "%s *owner, %s *item, const char *name", base, base)
+            }
+            if (bi + oi) % 2 == 0 {
+                comment = "takes ownership of item"
+            }
+            local ret: str = "void"
+            if oi % 4 == 0 {
+                ret = "int"
+            }
+            neural_train_add(xs, ys, &count, capacity, (str)&name[0], ret, (str)&args[0], comment, 2)
+            oi++
+        }
+        local set_child: char[128]
+        local set_args: char[256]
+        snprintf(&set_child[0], 128, "%s_set_child", base)
+        snprintf(&set_args[0], 256, "%s *owner, %s *child", base, base)
+        neural_train_add(xs, ys, &count, capacity, (str)&set_child[0], "void", (str)&set_args[0], "", 2)
+        snprintf(&set_child[0], 128, "%s_set_owner", base)
+        snprintf(&set_args[0], 256, "%s *child, %s *owner", base, base)
+        neural_train_add(xs, ys, &count, capacity, (str)&set_child[0], "void", (str)&set_args[0], "", 2)
+        bi++
+    }
+
+    bi = 0
+    while bi < 8 {
+        local base: str = bases[bi]
+        local oi: i32 = 0
+        while oi < 8 {
+            local name: char[128]
+            local ret: char[128]
+            local args: char[256]
+            local comment: str = ""
+            snprintf(&name[0], 128, "%s_%s", base, borrow_ops[oi])
+            if oi % 3 == 0 {
+                snprintf(&ret[0], 128, "const char *")
+            } elseif oi % 3 == 1 {
+                snprintf(&ret[0], 128, "const %s *", base)
+            } else {
+                snprintf(&ret[0], 128, "%s *", base)
+            }
+            local variant: i32 = (bi + oi) % 3
+            if variant == 0 {
+                snprintf(&args[0], 256, "%s *src", base)
+            } elseif variant == 1 {
+                snprintf(&args[0], 256, "const %s *src", base)
+            } else {
+                snprintf(&args[0], 256, "%s *src, int index", base)
+            }
+            if (bi + oi) % 2 == 0 {
+                comment = "returns borrowed reference"
+            }
+            neural_train_add(xs, ys, &count, capacity, (str)&name[0], (str)&ret[0], (str)&args[0], comment, 3)
+            oi++
+        }
+        local borrow_name: char[128]
+        local borrow_args: char[256]
+        snprintf(&borrow_name[0], 128, "%s_borrow", base)
+        snprintf(&borrow_args[0], 256, "%s *src", base)
+        neural_train_add(xs, ys, &count, capacity, (str)&borrow_name[0], "void", (str)&borrow_args[0], "borrows source", 3)
+        bi++
+    }
+
+    bi = 0
+    while bi < 8 {
+        local base: str = bases[bi]
+        local oi: i32 = 0
+        while oi < 12 {
+            local name: char[128]
+            local args: char[256]
+            local comment: str = ""
+            snprintf(&name[0], 128, "%s_%s", base, none_ops[oi])
+            local variant: i32 = (bi + oi) % 4
+            if variant == 0 {
+                snprintf(&args[0], 256, "const %s *obj", base)
+            } elseif variant == 1 {
+                snprintf(&args[0], 256, "%s *obj", base)
+            } elseif variant == 2 {
+                snprintf(&args[0], 256, "const %s *obj, int flags", base)
+            } else {
+                snprintf(&args[0], 256, "const %s *a, const %s *b", base, base)
+            }
+            local ret: str = "int"
+            if oi == 5 || oi == 6 || oi == 11 {
+                ret = "void"
+            }
+            neural_train_add(xs, ys, &count, capacity, (str)&name[0], ret, (str)&args[0], comment, 0)
+            oi++
+        }
+        local set_name: char[128]
+        local set_name_args: char[256]
+        snprintf(&set_name[0], 128, "%s_set_name", base)
+        snprintf(&set_name_args[0], 256, "%s *obj, const char *name", base)
+        neural_train_add(xs, ys, &count, capacity, (str)&set_name[0], "void", (str)&set_name_args[0], "", 0)
+        local set_width: char[128]
+        local set_width_args: char[256]
+        snprintf(&set_width[0], 128, "%s_set_width", base)
+        snprintf(&set_width_args[0], 256, "%s *obj, int width", base)
+        neural_train_add(xs, ys, &count, capacity, (str)&set_width[0], "void", (str)&set_width_args[0], "", 0)
+        bi++
+    }
+    return count
+}
+
+fn main(argc: i32, argv: str*) -> i32 {
+    local dim: i32 = ng_neural_input_dim()
+    local capacity: i32 = 600
+    local xs: f64* = (f64*)calloc((usize)(capacity * dim), sizeof(f64))
+    local ys: i32* = (i32*)calloc((usize)capacity, sizeof(i32))
+    if xs == nil || ys == nil {
+        printf("neural_train: out of memory\n")
+        if xs ~= nil {
+            free((void*)xs)
+        }
+        if ys ~= nil {
+            free((void*)ys)
+        }
+        return 1
+    }
+    local count: i32 = neural_train_build_dataset(xs, ys, capacity)
+    printf("neural_train: dataset %d samples\n", count)
+
+    local model: NeuralMlp
+    if neural_mlp_init(&model, dim, 16, 4) ~= 0 {
+        printf("neural_train: model init failed\n")
+        free((void*)xs)
+        free((void*)ys)
+        return 1
+    }
+    neural_mlp_randomize(&model, 20261226)
+    local before: f64 = neural_mlp_accuracy(&model, xs, ys, count)
+    local loss: f64 = neural_mlp_train(&model, xs, ys, count, 900, 0.08, 1701)
+    local after: f64 = neural_mlp_accuracy(&model, xs, ys, count)
+    printf("neural_train: accuracy %.3f -> %.3f, loss %.5f\n", before, after, loss)
+
+    local out_path: str = "std/neural_ng.weights"
+    if argc > 1 {
+        out_path = argv[1]
+    }
+    if neural_mlp_save(&model, out_path) ~= 0 {
+        printf("neural_train: failed to save %s\n", out_path)
+        neural_mlp_free(&model)
+        free((void*)xs)
+        free((void*)ys)
+        return 1
+    }
+    printf("neural_train: saved %s\n", out_path)
+    neural_mlp_free(&model)
+    free((void*)xs)
+    free((void*)ys)
+    if after < 0.99 {
+        return 1
+    }
+    return 0
+}

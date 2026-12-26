@@ -1,14 +1,48 @@
 CC     = gcc
 CFLAGS = -std=c23 -Wall -Wextra -O2 -Ivendor/flib/include -Isrc
-SRC    = src/main.c src/lexer.c src/parser.c src/ast.c src/codegen.c src/build_cfg.c src/paths.c
 LIB    = vendor/flib/lib/libflib.a
 OUT    = bin/zime
+NG_OUT = bin/zime-ng
 
-all: $(OUT)
+.PHONY: all clean docs
 
-$(OUT): $(SRC) $(LIB)
+# C bootstrap seed: only used to compile the Zime compiler to C.
+# The final bin/zime is built exclusively from Zime sources in src/.
+BOOT_SRC = bootstrap/main.c bootstrap/parser.c bootstrap/ast.c \
+           bootstrap/codegen.c bootstrap/paths.c bootstrap/ng_plan.c \
+           bootstrap/ng_ast_bridge.c bootstrap/lexer.c
+BOOT     = build/zime-boot
+
+ZIME_SRC = src/main.zime src/parser.zime src/codegen.zime src/lexer.zime \
+           src/paths.zime src/zng_plan.zime src/ng_ast_bridge.zime
+ZMAIN_GEN = build/zime_main_gen.c
+
+NG_ZIME_SRC = std/neural.zime src/ng/util.zime src/ng/config.zime \
+              src/ng/neural_ng.zime src/ng/driver.zime \
+              src/ng/contracts.zime src/ng/ast.zime src/ng/analyze.zime \
+              src/ng/scan.zime src/ng/verify.zime src/ng/main.zime \
+              src/ng/build.zime
+
+all: $(OUT) $(NG_OUT)
+
+$(BOOT): $(BOOT_SRC) $(LIB)
+	@mkdir -p build
+	$(CC) -std=c23 -Wall -Wextra -O2 -Ivendor/flib/include -Ibootstrap $(BOOT_SRC) $(LIB) -o $(BOOT)
+
+$(ZMAIN_GEN): $(BOOT) $(ZIME_SRC)
+	$(BOOT) __transpile src/main.zime $(ZMAIN_GEN)
+
+$(OUT): $(ZMAIN_GEN)
 	@mkdir -p bin
-	$(CC) $(CFLAGS) $(SRC) $(LIB) -o $(OUT)
+	$(CC) -std=c23 -Wall -Wextra -O2 $(ZMAIN_GEN) -o $(OUT)
+
+$(NG_OUT): $(OUT) $(NG_ZIME_SRC)
+	@mkdir -p bin src/ng/build
+	./bin/zime __transpile src/ng/main.zime src/ng/build/out.c
+	$(CC) -std=c23 src/ng/build/out.c -lm -o $(NG_OUT)
 
 clean:
-	rm -rf build
+	rm -rf build src/ng/build
+
+docs:
+	python3 docs/build_site.py

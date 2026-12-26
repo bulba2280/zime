@@ -1,5 +1,6 @@
 #include "codegen.h"
 #include "ast.h"
+#include "ng_plan.h"
 #include "parser.h"
 
 #include <stdarg.h>
@@ -26,13 +27,24 @@ enum {
     PREC_PRIMARY = 15,
 };
 
+#define MAX_EMITTED_HELPERS 256
+
 typedef struct {
     FILE *out;
     int indent;
     bool line_start;
+    const char *filename;
 
     const char *struct_names[MAX_STRUCTS];
     int struct_count;
+
+    bool ng_enabled;
+    bool ng_strict;
+    bool failed;
+    NgFnPlan *ng_plan;
+    NgPlanSet *ng_plans;
+    char emitted_helpers[MAX_EMITTED_HELPERS][256];
+    int helper_count;
 } Gen;
 
 
@@ -64,6 +76,41 @@ static void blank_line(Gen *g) {
     if (!g->line_start)
         newline(g);
     newline(g);
+}
+
+static void emit_ng_helper(Gen *g, const char *free_fn) {
+    if (!free_fn || !*free_fn)
+        return;
+    for (int i = 0; i < g->helper_count; i++) {
+        if (strcmp(g->emitted_helpers[i], free_fn) == 0)
+            return;
+    }
+    if (strlen(free_fn) >= sizeof(g->emitted_helpers[0]))
+        return;
+    if (g->helper_count >= MAX_EMITTED_HELPERS)
+        return;
+    snprintf(g->emitted_helpers[g->helper_count],
+             sizeof(g->emitted_helpers[0]), "%s", free_fn);
+    g->helper_count++;
+
+    emit(g, "static inline void _ng_%s(void *slot_ptr) {", free_fn);
+    newline(g);
+    g->indent++;
+    emit(g, "void *value = nullptr;");
+    newline(g);
+    emit(g, "__builtin_memcpy(&value, slot_ptr, sizeof(value));");
+    newline(g);
+    emit(g, "if (value != nullptr) {");
+    newline(g);
+    g->indent++;
+    emit(g, "%s(value);", free_fn);
+    newline(g);
+    g->indent--;
+    emit(g, "}");
+    newline(g);
+    g->indent--;
+    emit(g, "}");
+    blank_line(g);
 }
 
 
@@ -273,7 +320,7 @@ static void gen_expr_inner(Gen *g, Expr *e) {
 
         case EXPR_CAST:
             emit(g, "(");
-            emit_type(g, e->as.cast.type, NULL);
+            emit_type(g, e->as.cast.ty, NULL);
             emit(g, ")");
             gen_expr_prec(g, e->as.cast.value, PREC_UNARY);
             break;
@@ -326,15 +373,21 @@ static void gen_body(Gen *g, StmtList *body) {
 }
 
 static void gen_local(Gen *g, Stmt *stmt) {
-    if (stmt->as.local.type) {
-        emit_type(g, stmt->as.local.type, stmt->as.local.name);
+    NgOwnedLocal *owned = g->ng_plan ?
+        ng_fn_plan_find(g->ng_plan, stmt->as.loc.name) : NULL;
+
+    if (stmt->as.loc.ty) {
+        emit_type(g, stmt->as.loc.ty, stmt->as.loc.name);
     } else {
-        emit(g, "auto %s", stmt->as.local.name);
+        emit(g, "auto %s", stmt->as.loc.name);
     }
 
-    if (stmt->as.local.init) {
+    if (owned && owned->cleanup && owned->free_fn)
+        emit(g, " __attribute__((cleanup(_ng_%s)))", owned->free_fn);
+
+    if (stmt->as.loc.init) {
         emit(g, " = ");
-        gen_expr(g, stmt->as.local.init);
+        gen_expr(g, stmt->as.loc.init);
     }
 
     emit(g, ";");
@@ -384,7 +437,7 @@ static void gen_while(Gen *g, Stmt *stmt) {
 
 static void gen_for(Gen *g, Stmt *stmt) {
     Type default_type = { .name = "i32" };
-    Type *type = stmt->as.fors.type ? stmt->as.fors.type : &default_type;
+    Type *type = stmt->as.fors.ty ? stmt->as.fors.ty : &default_type;
 
     emit(g, "for (");
     emit_type(g, type, stmt->as.fors.var);
@@ -392,12 +445,12 @@ static void gen_for(Gen *g, Stmt *stmt) {
     gen_expr(g, stmt->as.fors.start);
     emit(g, "; %s %s ", stmt->as.fors.var,
          stmt->as.fors.inclusive ? "<=" : "<");
-    gen_expr(g, stmt->as.fors.end);
+    gen_expr(g, stmt->as.fors.end_expr);
     emit(g, "; %s", stmt->as.fors.var);
 
-    if (stmt->as.fors.step) {
+    if (stmt->as.fors.step_expr) {
         emit(g, " += ");
-        gen_expr(g, stmt->as.fors.step);
+        gen_expr(g, stmt->as.fors.step_expr);
     } else {
         emit(g, "++");
     }
@@ -451,13 +504,28 @@ static void gen_stmt(Gen *g, Stmt *stmt) {
 
         case STMT_RETURN:
             if (stmt->as.ret) {
-                emit(g, "return ");
-                gen_expr(g, stmt->as.ret);
-                emit(g, ";");
+                const char *owned_name = NULL;
+                if (g->ng_plan && stmt->as.ret->kind == EXPR_IDENT) {
+                    NgOwnedLocal *owned = ng_fn_plan_find(
+                        g->ng_plan, stmt->as.ret->as.ident);
+                    if (owned && owned->cleanup)
+                        owned_name = owned->name;
+                }
+                if (owned_name) {
+                    emit(g, "{ __typeof__(%s) __ng_ret = %s; %s = nullptr; "
+                            "return __ng_ret; }",
+                         owned_name, owned_name, owned_name);
+                    newline(g);
+                } else {
+                    emit(g, "return ");
+                    gen_expr(g, stmt->as.ret);
+                    emit(g, ";");
+                    newline(g);
+                }
             } else {
                 emit(g, "return;");
+                newline(g);
             }
-            newline(g);
             break;
 
         case STMT_BREAK:
@@ -504,7 +572,7 @@ static void gen_struct(Gen *g, Decl *decl) {
 
     for (size_t i = 0; i < decl->as.structure.field_count; i++) {
         Field *field = &decl->as.structure.fields[i];
-        emit_type(g, field->type, field->name);
+        emit_type(g, field->ty, field->name);
         emit(g, ";");
         newline(g);
     }
@@ -516,27 +584,40 @@ static void gen_struct(Gen *g, Decl *decl) {
 }
 
 static void gen_fn(Gen *g, Decl *decl) {
-    if (decl->as.fn.ret)
-        emit_type(g, decl->as.fn.ret, decl->as.fn.name);
+    NgFnPlan *plan = NULL;
+    if (g->ng_enabled && !decl->as.func.is_prototype &&
+        !decl->as.func.ng_off) {
+        plan = ng_plan_set_find(g->ng_plans, decl->as.func.name);
+        if (plan) {
+            for (size_t i = 0; i < plan->count; i++) {
+                if (plan->locals[i].cleanup && plan->locals[i].free_fn)
+                    emit_ng_helper(g, plan->locals[i].free_fn);
+            }
+        }
+    }
+    g->ng_plan = plan;
+
+    if (decl->as.func.ret)
+        emit_type(g, decl->as.func.ret, decl->as.func.name);
     else
-        emit(g, "void %s", decl->as.fn.name);
+        emit(g, "void %s", decl->as.func.name);
 
     emit(g, "(");
 
-    if (decl->as.fn.param_count == 0) {
+    if (decl->as.func.param_count == 0) {
         emit(g, "void");
     } else {
-        for (size_t i = 0; i < decl->as.fn.param_count; i++) {
+        for (size_t i = 0; i < decl->as.func.param_count; i++) {
             if (i > 0)
                 emit(g, ", ");
-            Param *param = &decl->as.fn.params[i];
-            emit_type(g, param->type, param->name);
+            Param *param = &decl->as.func.params[i];
+            emit_type(g, param->ty, param->name);
         }
     }
 
     emit(g, ")");
 
-    if (decl->as.fn.is_prototype) {
+    if (decl->as.func.is_prototype) {
         emit(g, ";");
         newline(g);
         return;
@@ -545,11 +626,13 @@ static void gen_fn(Gen *g, Decl *decl) {
     emit(g, " {");
     g->indent++;
     newline(g);
-    gen_stmt_list(g, &decl->as.fn.body);
+    gen_stmt_list(g, &decl->as.func.body);
     g->indent--;
     emit(g, "}");
     newline(g);
     blank_line(g);
+
+    g->ng_plan = NULL;
 }
 
 static void gen_decl(Gen *g, Decl *decl) {
@@ -564,7 +647,7 @@ static void gen_decl(Gen *g, Decl *decl) {
 
         case DECL_TYPE:
             emit(g, "typedef ");
-            emit_type(g, decl->as.type_alias.type, decl->as.type_alias.name);
+            emit_type(g, decl->as.type_alias.ty, decl->as.type_alias.name);
             emit(g, ";");
             newline(g);
             break;
@@ -585,6 +668,7 @@ static void gen_decl(Gen *g, Decl *decl) {
 
 
 static void emit_preamble(Gen *g) {
+    fputs("#define _XOPEN_SOURCE 700\n", g->out);
     fputs("#define _POSIX_C_SOURCE 200809L\n\n", g->out);
     fputs("#include <stdio.h>\n", g->out);
     fputs("#include <stdint.h>\n", g->out);
@@ -604,7 +688,9 @@ static void emit_preamble(Gen *g) {
     g->line_start = true;
 }
 
-int transpile(const char *src, const char *filename, FILE *out) {
+static int transpile_impl(const char *src, const char *filename, FILE *out,
+                          bool ng_enabled, bool ng_strict,
+                          const char *plan_path) {
     Arena arena;
     arena_init(&arena);
 
@@ -614,9 +700,28 @@ int transpile(const char *src, const char *filename, FILE *out) {
         return -1;
     }
 
+    NgPlanSet *plans = NULL;
+    if (ng_enabled) {
+        if (!plan_path) {
+            fprintf(stderr, "NeiroG: missing analysis plan path\n");
+            arena_free(&arena);
+            return -1;
+        }
+        plans = ng_plan_set_load(plan_path);
+        if (!plans) {
+            fprintf(stderr, "NeiroG: cannot read analysis plan %s\n", plan_path);
+            arena_free(&arena);
+            return -1;
+        }
+    }
+
     Gen g = {
         .out = out,
         .line_start = true,
+        .filename = filename,
+        .ng_enabled = ng_enabled,
+        .ng_strict = ng_strict,
+        .ng_plans = plans,
     };
 
     emit_preamble(&g);
@@ -627,6 +732,19 @@ int transpile(const char *src, const char *filename, FILE *out) {
     if (!g.line_start)
         newline(&g);
 
+    bool failed = g.failed;
+    ng_plan_set_free(plans);
     arena_free(&arena);
-    return 0;
+    return failed ? -1 : 0;
+}
+
+int transpile_with_ng_plan(const char *src, const char *filename, FILE *out,
+                           bool ng_enabled, bool ng_strict,
+                           const char *plan_path) {
+    return transpile_impl(src, filename, out, ng_enabled,
+                          ng_strict, plan_path);
+}
+
+int transpile(const char *src, const char *filename, FILE *out) {
+    return transpile_impl(src, filename, out, false, false, NULL);
 }

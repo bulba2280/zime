@@ -1,0 +1,430 @@
+cimport "stdio.h"
+cimport "stdlib.h"
+cimport "string.h"
+cimport "unistd.h"
+
+import "std/str"
+import "std/neural"
+import "util"
+
+fn ng_neural_input_dim() -> i32 {
+    return 24
+}
+
+fn ng_neural_class_none() -> i32 {
+    return 0
+}
+
+fn ng_neural_class_alloc() -> i32 {
+    return 1
+}
+
+fn ng_neural_class_sink() -> i32 {
+    return 2
+}
+
+fn ng_neural_class_borrow() -> i32 {
+    return 3
+}
+
+fn ng_neural_lower(c: i32) -> i32 {
+    if c >= 65 && c <= 90 {
+        return c + 32
+    }
+    return c
+}
+
+fn ng_neural_token_at(s: str, pos: i32, token: str, token_len: i32) -> bool {
+    local i: i32 = 0
+    while i < token_len {
+        local sc: i32 = (i32)s[pos + i]
+        if sc == 0 {
+            return false
+        }
+        if ng_neural_lower(sc) ~= ng_neural_lower((i32)token[i]) {
+            return false
+        }
+        i++
+    }
+    local after: i32 = (i32)s[pos + token_len]
+    if after == 0 || after == 95 || (after >= 48 && after <= 57) {
+        return true
+    }
+    return false
+}
+
+fn ng_neural_name_has_token(name: str, token: str) -> bool {
+    if name == nil || token == nil {
+        return false
+    }
+    local nlen: i32 = str_len(name)
+    local tlen: i32 = str_len(token)
+    if nlen <= 0 || tlen <= 0 || tlen > nlen {
+        return false
+    }
+    local pos: i32 = 0
+    while pos + tlen <= nlen {
+        if pos == 0 || name[pos - 1] == 95 {
+            if ng_neural_token_at(name, pos, token, tlen) {
+                return true
+            }
+        }
+        pos++
+    }
+    return false
+}
+
+fn ng_neural_has_any_token(name: str, a: str, b: str, c: str, d: str) -> bool {
+    return ng_neural_name_has_token(name, a) ||
+           ng_neural_name_has_token(name, b) ||
+           ng_neural_name_has_token(name, c) ||
+           ng_neural_name_has_token(name, d)
+}
+
+fn ng_neural_text_has_ci(haystack: str, needle: str) -> bool {
+    if haystack == nil || needle == nil {
+        return false
+    }
+    local hlen: i32 = str_len(haystack)
+    local nlen: i32 = str_len(needle)
+    if nlen <= 0 {
+        return true
+    }
+    if nlen > hlen {
+        return false
+    }
+    local i: i32 = 0
+    while i + nlen <= hlen {
+        local j: i32 = 0
+        local ok: bool = true
+        while j < nlen {
+            if ng_neural_lower((i32)haystack[i + j]) ~= ng_neural_lower((i32)needle[j]) {
+                ok = false
+                break
+            }
+            j++
+        }
+        if ok {
+            return true
+        }
+        i++
+    }
+    return false
+}
+
+fn ng_neural_analyze_args(args: str, info: i32*) {
+    if info == nil {
+        return
+    }
+    local k: i32 = 0
+    while k < 10 {
+        info[k] = 0
+        k++
+    }
+    info[7] = -1
+    info[8] = -1
+    if args == nil || args[0] == 0 {
+        return
+    }
+    local len: i32 = str_len(args)
+    local i: i32 = 0
+    local depth: i32 = 0
+    local start: i32 = 0
+    while i <= len {
+        local c: char = 0
+        if i < len {
+            c = args[i]
+        }
+        if c == '(' {
+            depth++
+        } elseif c == ')' && depth > 0 {
+            depth--
+        }
+        local boundary: bool = (i == len) || (c == ',' && depth == 0)
+        if boundary {
+            local seg: char[256]
+            local n: i32 = i - start
+            if n > 255 {
+                n = 255
+            }
+            if n > 0 {
+                memcpy(&seg[0], args + start, (usize)n)
+            }
+            seg[n] = 0
+            local s: char* = ng_trim_inplace(&seg[0])
+            if s[0] ~= 0 && strcmp((str)s, "void") ~= 0 {
+                local is_ptr: bool = strchr((str)s, '*') ~= nil
+                local is_const: bool = strstr((str)s, "const") ~= nil
+                local idx: i32 = info[0]
+                info[0] = idx + 1
+                if idx == 0 {
+                    if is_ptr {
+                        info[2] = 1
+                    }
+                    if is_const {
+                        info[5] = 1
+                    }
+                }
+                if idx == 1 {
+                    if is_ptr {
+                        info[3] = 1
+                    }
+                    if is_const {
+                        info[6] = 1
+                    }
+                }
+                if is_ptr {
+                    info[1] = info[1] + 1
+                    if info[7] < 0 {
+                        info[7] = idx
+                    }
+                    info[8] = idx
+                }
+            }
+            start = i + 1
+        }
+        i++
+    }
+    if info[0] > 0 {
+        info[9] = info[0] - 1
+    }
+}
+
+fn ng_neural_features(name: str, ret: str, args: str, comment: str, out: f64*) {
+    if out == nil {
+        return
+    }
+    local k: i32 = 0
+    while k < 24 {
+        out[k] = 0.0
+        k++
+    }
+    if name ~= nil {
+        if ng_neural_has_any_token(name, "new", "create", "alloc", "allocate") ||
+           ng_neural_has_any_token(name, "acquire", "make", "build", "create") {
+            out[0] = 1.0
+        }
+        if ng_neural_has_any_token(name, "open", "load", "parse", "from") {
+            out[1] = 1.0
+        }
+        if ng_neural_has_any_token(name, "dup", "copy", "clone", "retain") ||
+           ng_neural_has_any_token(name, "ref", "renew", "make", "build") {
+            out[2] = 1.0
+        }
+        if ng_neural_has_any_token(name, "add", "attach", "append", "push") ||
+           ng_neural_has_any_token(name, "place", "insert", "adopt", "consume") ||
+           ng_neural_has_any_token(name, "take", "own", "sink", "register") ||
+           ng_neural_has_any_token(name, "set", "assign", "transfer", "move") {
+            out[3] = 1.0
+        }
+        if ng_neural_has_any_token(name, "get", "peek", "view", "borrow") ||
+           ng_neural_has_any_token(name, "lookup", "find", "query", "fetch") ||
+           ng_neural_has_any_token(name, "read", "select", "at", "item") {
+            out[4] = 1.0
+        }
+        if ng_neural_has_any_token(name, "free", "destroy", "release", "unref") ||
+           ng_neural_has_any_token(name, "close", "delete", "drop", "cleanup") ||
+           ng_neural_has_any_token(name, "dispose", "finalize", "clear", "reset") {
+            out[5] = 1.0
+        }
+        if ng_neural_has_any_token(name, "count", "measure", "size", "width") ||
+           ng_neural_has_any_token(name, "height", "length", "format", "print") ||
+           ng_neural_has_any_token(name, "dump", "validate", "check", "compare") ||
+           ng_neural_has_any_token(name, "equals", "hash", "compute", "calculate") ||
+           ng_neural_has_any_token(name, "sum", "inspect", "describe", "walk") ||
+           ng_neural_has_any_token(name, "draw", "render", "update", "refresh") {
+            out[6] = 1.0
+        }
+    }
+    if ret ~= nil {
+        local ret_ptr: bool = strchr(ret, '*') ~= nil
+        if ret_ptr {
+            out[7] = 1.0
+        }
+        if strstr(ret, "void") ~= nil {
+            out[8] = 1.0
+        }
+        if strstr(ret, "const") ~= nil {
+            out[9] = 1.0
+        }
+        if strstr(ret, "char") ~= nil && ret_ptr {
+            out[10] = 1.0
+        }
+    }
+
+    local info: i32[16]
+    ng_neural_analyze_args(args, &info[0])
+    if info[0] >= 1 {
+        out[11] = 1.0
+    }
+    if info[0] >= 2 {
+        out[12] = 1.0
+    }
+    if info[0] >= 3 {
+        out[13] = 1.0
+    }
+    if info[1] >= 1 {
+        out[14] = 1.0
+    }
+    if info[1] >= 2 {
+        out[15] = 1.0
+    }
+    if info[2] ~= 0 {
+        out[16] = 1.0
+    }
+    if info[3] ~= 0 {
+        out[17] = 1.0
+    }
+    if info[8] >= 0 {
+        out[18] = 1.0
+    }
+    if info[5] ~= 0 {
+        out[19] = 1.0
+    }
+    if info[6] ~= 0 {
+        out[20] = 1.0
+    }
+
+    if comment ~= nil {
+        if ng_neural_text_has_ci(comment, "transfer full") ||
+           ng_neural_text_has_ci(comment, "must be freed") ||
+           ng_neural_text_has_ci(comment, "caller owns") ||
+           ng_neural_text_has_ci(comment, "owned by caller") ||
+           ng_neural_text_has_ci(comment, "returns owned") ||
+           ng_neural_text_has_ci(comment, "caller must free") ||
+           ng_neural_text_has_ci(comment, "ownership transferred") {
+            out[21] = 1.0
+        }
+        if ng_neural_text_has_ci(comment, "transfer none") ||
+           ng_neural_text_has_ci(comment, "do not free") ||
+           ng_neural_text_has_ci(comment, "must not be freed") ||
+           ng_neural_text_has_ci(comment, "not owned") ||
+           ng_neural_text_has_ci(comment, "borrowed") ||
+           ng_neural_text_has_ci(comment, "without taking ownership") {
+            out[22] = 1.0
+        }
+        if ng_neural_text_has_ci(comment, "takes ownership") ||
+           ng_neural_text_has_ci(comment, "consumes") ||
+           ng_neural_text_has_ci(comment, "sinks") ||
+           ng_neural_text_has_ci(comment, "steals") ||
+           ng_neural_text_has_ci(comment, "destroyed with") {
+            out[23] = 1.0
+        }
+    }
+}
+
+fn ng_neural_predict(model: NeuralMlp*, name: str, ret: str, args: str, comment: str, probs: f64*) -> i32 {
+    if model == nil || probs == nil || model->in_dim ~= 24 || model->out_dim <= 0 || model->out_dim > 16 {
+        return -1
+    }
+    local feat: f64[24]
+    ng_neural_features(name, ret, args, comment, &feat[0])
+    if neural_mlp_forward(model, &feat[0], probs) ~= 0 {
+        return -1
+    }
+    return neural_mlp_argmax(probs, model->out_dim)
+}
+
+fn ng_neural_dirname(path: str) -> str {
+    if path == nil {
+        return nil
+    }
+    local slash: char* = (char*)strrchr((str)path, '/')
+    if slash == nil {
+        return ng_dup(".")
+    }
+    if slash == path {
+        return ng_dup("/")
+    }
+    local n: i32 = (i32)(slash - path)
+    return ng_strndup(path, n)
+}
+
+fn ng_neural_try_join(base: str, rel: str) -> str {
+    if base == nil || base[0] == 0 {
+        return nil
+    }
+    local path: str = ng_path_join(base, rel)
+    if path == nil {
+        return nil
+    }
+    if ng_file_exists(path) {
+        return path
+    }
+    free((void*)path)
+    return nil
+}
+
+fn ng_neural_weights_path() -> str {
+    local env: str = getenv("ZIME_NG_WEIGHTS")
+    if env ~= nil && env[0] ~= 0 && ng_file_exists(env) {
+        return ng_dup(env)
+    }
+    local home: str = getenv("ZIME_HOME")
+    if home ~= nil && home[0] ~= 0 {
+        local p: str = ng_neural_try_join(home, "std/neural_ng.weights")
+        if p ~= nil {
+            return p
+        }
+    }
+
+    local exe: char[4096]
+    local n: i64 = (i64)readlink("/proc/self/exe", &exe[0], 4095)
+    if n > 0 {
+        exe[(i32)n] = 0
+        local exedir: str = ng_neural_dirname((str)&exe[0])
+        if exedir ~= nil {
+            local p: str = ng_neural_try_join(exedir, "std/neural_ng.weights")
+            if p ~= nil {
+                free((void*)exedir)
+                return p
+            }
+            local parent: str = ng_neural_dirname(exedir)
+            if parent ~= nil {
+                p = ng_neural_try_join(parent, "std/neural_ng.weights")
+                free((void*)parent)
+                if p ~= nil {
+                    free((void*)exedir)
+                    return p
+                }
+            }
+            free((void*)exedir)
+        }
+    }
+
+    if ng_file_exists("std/neural_ng.weights") {
+        return ng_dup("std/neural_ng.weights")
+    }
+    if ng_file_exists("../std/neural_ng.weights") {
+        return ng_dup("../std/neural_ng.weights")
+    }
+    return nil
+}
+
+fn ng_neural_classifier_load() -> NeuralMlp* {
+    local path: str = ng_neural_weights_path()
+    if path == nil {
+        return nil
+    }
+    local model: NeuralMlp
+    local rc: i32 = neural_mlp_load(&model, path)
+    free((void*)path)
+    if rc ~= 0 {
+        return nil
+    }
+    local out: NeuralMlp* = (NeuralMlp*)malloc(sizeof(NeuralMlp))
+    if out == nil {
+        neural_mlp_free(&model)
+        return nil
+    }
+    out[0] = model
+    return out
+}
+
+fn ng_neural_classifier_free(model: NeuralMlp*) {
+    if model == nil {
+        return
+    }
+    neural_mlp_free(model)
+    free((void*)model)
+}

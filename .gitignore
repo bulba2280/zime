@@ -1,6 +1,9 @@
 build/
 *.o
 *.tmp
+*.exe
 dist/
 .vscode/
 .DS_Store
+ng.contracts
+zime_dump.txt

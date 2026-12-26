@@ -1,0 +1,1271 @@
+cimport "ctype.h"
+cimport "dirent.h"
+cimport "stdio.h"
+cimport "stdlib.h"
+cimport "string.h"
+cimport "sys/stat.h"
+cimport "unistd.h"
+
+import "std/str"
+import "util"
+import "config"
+import "contracts"
+import "neural_ng"
+
+struct NgDir {
+    path: str
+    recursive: bool
+}
+
+struct NgDirList {
+    items: NgDir*
+    count: i32
+    cap: i32
+}
+
+struct NgHeaderSet {
+    paths: StrList
+    max_mtime: i64
+    hash: u64
+    count_headers: i64
+}
+
+struct NgHeaderDecl {
+    name: str
+    ret: str
+    args: str
+    comment: str
+    file: str
+}
+
+struct NgDeclList {
+    items: NgHeaderDecl*
+    count: i32
+    cap: i32
+}
+
+struct NgBuf {
+    data: char*
+    len: i32
+    cap: i32
+}
+
+fn ng_buf_init(b: NgBuf*) {
+    if b == nil {
+        return
+    }
+    b->data = nil
+    b->len = 0
+    b->cap = 0
+}
+
+fn ng_buf_clear(b: NgBuf*) {
+    if b == nil {
+        return
+    }
+    b->len = 0
+    if b->data ~= nil {
+        b->data[0] = 0
+    }
+}
+
+fn ng_buf_push(b: NgBuf*, c: char, limit: i32) {
+    if b == nil {
+        return
+    }
+    if b->len + 2 > limit {
+        return
+    }
+    if b->data == nil {
+        b->cap = 128
+        b->data = (char*)malloc((usize)b->cap)
+        if b->data == nil {
+            b->cap = 0
+            return
+        }
+        b->data[0] = 0
+    }
+    if b->len + 2 > b->cap {
+        local cap: i32 = b->cap * 2
+        while cap < b->len + 2 {
+            cap = cap * 2
+        }
+        local next: char* = (char*)realloc(b->data, (usize)cap)
+        if next == nil {
+            return
+        }
+        b->data = next
+        b->cap = cap
+    }
+    b->data[b->len] = c
+    b->len++
+    b->data[b->len] = 0
+}
+
+fn ng_buf_str(b: NgBuf*) -> str {
+    if b == nil || b->data == nil {
+        return ""
+    }
+    return (str)b->data
+}
+
+fn ng_buf_free(b: NgBuf*) {
+    if b == nil {
+        return
+    }
+    if b->data ~= nil {
+        free((void*)b->data)
+    }
+    b->data = nil
+    b->len = 0
+    b->cap = 0
+}
+
+fn ng_dirs_init(d: NgDirList*) {
+    d->items = nil
+    d->count = 0
+    d->cap = 0
+}
+
+fn ng_dirs_free(d: NgDirList*) {
+    if d == nil {
+        return
+    }
+    local i: i32 = 0
+    while i < d->count {
+        if d->items[i].path ~= nil {
+            free((void*)d->items[i].path)
+        }
+        i++
+    }
+    if d->items ~= nil {
+        free((void*)d->items)
+    }
+    ng_dirs_init(d)
+}
+
+fn ng_dirs_add(d: NgDirList*, path: str, recursive: bool) {
+    if d == nil || path == nil || path[0] == 0 {
+        return
+    }
+    local st: struct stat
+    if stat(path, &st) ~= 0 || not S_ISDIR(st.st_mode) {
+        return
+    }
+    local i: i32 = 0
+    while i < d->count {
+        if strcmp(d->items[i].path, path) == 0 {
+            if recursive {
+                d->items[i].recursive = true
+            }
+            return
+        }
+        i++
+    }
+    if d->count == d->cap {
+        local cap: i32 = 8
+        if d->cap > 0 {
+            cap = d->cap * 2
+        }
+        local items: NgDir* = (NgDir*)realloc((void*)d->items, (usize)cap * sizeof(NgDir))
+        if items == nil {
+            return
+        }
+        d->items = items
+        d->cap = cap
+    }
+    local idx: i32 = d->count
+    d->count++
+    d->items[idx].path = ng_dup(path)
+    d->items[idx].recursive = recursive
+}
+
+fn ng_shell_quote(dst: char*, dst_size: i32, src: str) {
+    if dst == nil || src == nil || dst_size <= 0 {
+        return
+    }
+    local pos: i32 = 0
+    if pos + 1 < dst_size {
+        dst[pos] = '\''
+        pos++
+    }
+    local i: i32 = 0
+    while src[i] ~= 0 && pos + 5 < dst_size {
+        local c: char = src[i]
+        if c == '\'' {
+            memcpy(dst + pos, "'\\''", 4)
+            pos = pos + 4
+        } else {
+            dst[pos] = c
+            pos++
+        }
+        i++
+    }
+    if pos + 1 < dst_size {
+        dst[pos] = '\''
+        pos++
+    }
+    dst[pos] = 0
+}
+
+fn ng_add_pkg_dirs(dirs: NgDirList*, cfg: BuildConfig*) {
+    if cfg == nil || cfg->pkgs.count == 0 {
+        return
+    }
+    local cmd: char[4096]
+    local pos: i32 = 0
+    pos = pos + snprintf(&cmd[pos], (usize)(4096 - pos), "pkg-config --cflags-only-I --")
+    local i: i32 = 0
+    while i < cfg->pkgs.count && pos < 4000 {
+        local quoted: char[512]
+        ng_shell_quote(&quoted[0], 512, cfg->pkgs.items[i])
+        pos = pos + snprintf(&cmd[pos], (usize)(4096 - pos), " %s", (str)&quoted[0])
+        i++
+    }
+    if pos < 4060 {
+        snprintf(&cmd[pos], (usize)(4096 - pos), " 2>/dev/null")
+    }
+    local p: FILE* = popen((str)&cmd[0], "r")
+    if p == nil {
+        return
+    }
+    local line: char[4096]
+    while fgets(&line[0], 4096, p) ~= nil {
+        local tok: char* = strtok(&line[0], " \t\r\n")
+        while tok ~= nil {
+            if tok[0] == '-' && tok[1] == 'I' && tok[2] ~= 0 {
+                local path: char* = ng_trim_inplace(tok + 2)
+                ng_dirs_add(dirs, (str)path, true)
+            }
+            tok = strtok(nil, " \t\r\n")
+        }
+    }
+    pclose(p)
+}
+
+fn ng_collect_include_dirs(dirs: NgDirList*, cfg: BuildConfig*) {
+    if cfg ~= nil {
+        local i: i32 = 0
+        while i < cfg->includes.count {
+            ng_dirs_add(dirs, cfg->includes.items[i], true)
+            i++
+        }
+        ng_add_pkg_dirs(dirs, cfg)
+    }
+    ng_dirs_add(dirs, "/usr/include", false)
+    ng_dirs_add(dirs, "/usr/local/include", true)
+    ng_dirs_add(dirs, "/usr/include/glib-2.0", true)
+}
+
+fn ng_stat_mtime_ns(st: struct stat*) -> i64 {
+    if st == nil {
+        return 0
+    }
+    local sec: i64 = (i64)st->st_mtim.tv_sec
+    local nsec: i64 = (i64)st->st_mtim.tv_nsec
+    return sec * 1000000000 + nsec
+}
+
+fn ng_headers_init(h: NgHeaderSet*) {
+    strlist_init(&h->paths)
+    h->max_mtime = 0
+    h->hash = 0
+    h->count_headers = 0
+}
+
+fn ng_headers_free(h: NgHeaderSet*) {
+    strlist_free(&h->paths)
+    h->max_mtime = 0
+    h->hash = 0
+    h->count_headers = 0
+}
+
+fn ng_headers_add(h: NgHeaderSet*, path: str) {
+    if h == nil || path == nil {
+        return
+    }
+    local st: struct stat
+    if stat(path, &st) ~= 0 || not S_ISREG(st.st_mode) {
+        return
+    }
+    if strlist_contains(&h->paths, path) {
+        return
+    }
+    strlist_add(&h->paths, path)
+    h->count_headers++
+    local mtime: i64 = ng_stat_mtime_ns(&st)
+    if mtime > h->max_mtime {
+        h->max_mtime = mtime
+    }
+}
+
+fn ng_collect_header_dir(h: NgHeaderSet*, dir: str, recursive: bool, depth: i32) {
+    if depth > 16 {
+        return
+    }
+    local d: DIR* = opendir(dir)
+    if d == nil {
+        return
+    }
+    local e: struct dirent* = readdir(d)
+    while e ~= nil {
+        local name: str = (str)e->d_name
+        if strcmp(name, ".") ~= 0 && strcmp(name, "..") ~= 0 {
+            local path: char[4096]
+            local n: i32 = snprintf(&path[0], 4096, "%s/%s", dir, name)
+            if n < 4096 {
+                local st: struct stat
+                if lstat((str)&path[0], &st) == 0 {
+                    if S_ISDIR(st.st_mode) {
+                        if recursive {
+                            ng_collect_header_dir(h, (str)&path[0], true, depth + 1)
+                        }
+                    } elseif S_ISREG(st.st_mode) && str_ends_with(name, ".h") {
+                        ng_headers_add(h, (str)&path[0])
+                    }
+                }
+            }
+        }
+        e = readdir(d)
+    }
+    closedir(d)
+}
+
+fn ng_sort_strs(items: str*, lo: i32, hi: i32) {
+    if lo >= hi {
+        return
+    }
+    local pivot: str = items[(lo + hi) / 2]
+    local i: i32 = lo
+    local j: i32 = hi
+    while i <= j {
+        while strcmp(items[i], pivot) < 0 {
+            i++
+        }
+        while strcmp(items[j], pivot) > 0 {
+            j--
+        }
+        if i <= j {
+            local tmp: str = items[i]
+            items[i] = items[j]
+            items[j] = tmp
+            i++
+            j--
+        }
+    }
+    if lo < j {
+        ng_sort_strs(items, lo, j)
+    }
+    if i < hi {
+        ng_sort_strs(items, i, hi)
+    }
+}
+
+fn ng_fnv_bytes_str(h_in: u64, s: str) -> u64 {
+    local h: u64 = h_in
+    if s == nil {
+        return h
+    }
+    local n: i32 = str_len(s)
+    local i: i32 = 0
+    while i <= n {
+        local c: char = s[i]
+        h = h ^ (u64)((i32)c & 255)
+        h = h * (u64)1099511628211
+        i++
+    }
+    return h
+}
+
+fn ng_fnv_bytes_i64(h_in: u64, value: i64) -> u64 {
+    local h: u64 = h_in
+    local v: u64 = (u64)value
+    local i: i32 = 0
+    while i < 8 {
+        local byte: u64 = (v >> (u64)(i * 8)) & (u64)255
+        h = h ^ byte
+        h = h * (u64)1099511628211
+        i++
+    }
+    return h
+}
+
+fn ng_collect_headers(dirs: NgDirList*, h: NgHeaderSet*) {
+    ng_headers_init(h)
+    local i: i32 = 0
+    while i < dirs->count {
+        ng_collect_header_dir(h, dirs->items[i].path, dirs->items[i].recursive, 0)
+        i++
+    }
+    if h->paths.count > 1 {
+        ng_sort_strs(h->paths.items, 0, h->paths.count - 1)
+    }
+    local hash: u64 = (u64)1469598103934665603
+    i = 0
+    while i < h->paths.count {
+        local path: str = h->paths.items[i]
+        local st: struct stat
+        if stat(path, &st) == 0 {
+            local mtime: i64 = ng_stat_mtime_ns(&st)
+            local size: i64 = (i64)st.st_size
+            hash = ng_fnv_bytes_str(hash, path)
+            hash = ng_fnv_bytes_i64(hash, mtime)
+            hash = ng_fnv_bytes_i64(hash, size)
+        }
+        i++
+    }
+    h->hash = hash
+}
+
+fn ng_decls_init(d: NgDeclList*) {
+    d->items = nil
+    d->count = 0
+    d->cap = 0
+}
+
+fn ng_decls_free(d: NgDeclList*) {
+    if d == nil {
+        return
+    }
+    local i: i32 = 0
+    while i < d->count {
+        local x: NgHeaderDecl* = &d->items[i]
+        if x->name ~= nil {
+            free((void*)x->name)
+        }
+        if x->ret ~= nil {
+            free((void*)x->ret)
+        }
+        if x->args ~= nil {
+            free((void*)x->args)
+        }
+        if x->comment ~= nil {
+            free((void*)x->comment)
+        }
+        if x->file ~= nil {
+            free((void*)x->file)
+        }
+        i++
+    }
+    if d->items ~= nil {
+        free((void*)d->items)
+    }
+    ng_decls_init(d)
+}
+
+fn ng_decl_push(d: NgDeclList*, decl: NgHeaderDecl*) {
+    if d == nil || decl == nil {
+        return
+    }
+    if d->count == d->cap {
+        local cap: i32 = 128
+        if d->cap > 0 {
+            cap = d->cap * 2
+        }
+        local items: NgHeaderDecl* = (NgHeaderDecl*)realloc((void*)d->items, (usize)cap * sizeof(NgHeaderDecl))
+        if items == nil {
+            return
+        }
+        d->items = items
+        d->cap = cap
+    }
+    d->items[d->count] = decl[0]
+    d->count++
+}
+
+fn ng_collapse_spaces(src: str) -> str {
+    if src == nil {
+        return nil
+    }
+    local out: NgBuf
+    ng_buf_init(&out)
+    local space: bool = false
+    local i: i32 = 0
+    while src[i] ~= 0 {
+        local c: char = src[i]
+        if ng_is_space((i32)c) {
+            space = true
+            i++
+            continue
+        }
+        if space && out.len > 0 {
+            ng_buf_push(&out, ' ', 4096)
+        }
+        space = false
+        ng_buf_push(&out, c, 4096)
+        i++
+    }
+    if out.data == nil {
+        return ng_dup("")
+    }
+    return (str)out.data
+}
+
+fn ng_is_keyword_name(name: str) -> bool {
+    if name == nil {
+        return false
+    }
+    if strcmp(name, "if") == 0 || strcmp(name, "else") == 0 || strcmp(name, "while") == 0 || strcmp(name, "for") == 0 || strcmp(name, "switch") == 0 || strcmp(name, "return") == 0 || strcmp(name, "sizeof") == 0 || strcmp(name, "typeof") == 0 || strcmp(name, "do") == 0 || strcmp(name, "case") == 0 || strcmp(name, "goto") == 0 || strcmp(name, "break") == 0 || strcmp(name, "continue") == 0 || strcmp(name, "default") == 0 || strcmp(name, "__attribute__") == 0 || strcmp(name, "__declspec") == 0 || strcmp(name, "defined") == 0 {
+        return true
+    }
+    return false
+}
+
+fn ng_is_macro_like_name(name: str) -> bool {
+    if name == nil || name[0] == 0 {
+        return false
+    }
+    local has_alpha: bool = false
+    local i: i32 = 0
+    while name[i] ~= 0 {
+        local c: i32 = (i32)name[i]
+        if ng_is_lower(c) {
+            return false
+        }
+        if ng_is_alpha(c) {
+            has_alpha = true
+        } elseif not ng_is_digit(c) && c ~= 95 {
+            return false
+        }
+        i++
+    }
+    return has_alpha
+}
+
+fn ng_finish_header_stmt(decls: NgDeclList*, stmt: NgBuf*, comment: NgBuf*, file: str) {
+    if stmt == nil || stmt->data == nil || stmt->len == 0 {
+        return
+    }
+    local copy: str = ng_dup(ng_buf_str(stmt))
+    if copy == nil {
+        return
+    }
+    local s: char* = (char*)copy
+    s = ng_trim_inplace(s)
+    if s[0] == 0 {
+        free((void*)copy)
+        return
+    }
+    if str_starts_with((str)s, "typedef ") || str_starts_with((str)s, "typedef\t") || str_starts_with((str)s, "struct ") || str_starts_with((str)s, "union ") || str_starts_with((str)s, "enum ") || s[0] == '#' {
+        free((void*)copy)
+        return
+    }
+    local open: char* = (char*)strchr((str)s, '(')
+    if open == nil {
+        free((void*)copy)
+        return
+    }
+    local eq: char* = (char*)strchr((str)s, '=')
+    if eq ~= nil && eq < open {
+        free((void*)copy)
+        return
+    }
+    local name_end: char* = open
+    while name_end > s && ng_is_space((i32)name_end[-1]) {
+        name_end--
+    }
+    local name_start: char* = name_end
+    while name_start > s && ng_is_ident_char((i32)name_start[-1]) {
+        name_start--
+    }
+    if name_start == name_end || name_start == s {
+        free((void*)copy)
+        return
+    }
+    local name_len: i32 = (i32)(name_end - name_start)
+    if name_len >= 256 {
+        free((void*)copy)
+        return
+    }
+    local name: str = ng_strndup((str)name_start, name_len)
+    if name == nil || name[0] == 0 || (not ng_is_alpha((i32)name[0]) && name[0] ~= '_') || ng_is_keyword_name(name) || ng_is_macro_like_name(name) {
+        if name ~= nil {
+            free((void*)name)
+        }
+        free((void*)copy)
+        return
+    }
+    local ret_len: i32 = (i32)(name_start - s)
+    if ret_len >= 256 {
+        free((void*)name)
+        free((void*)copy)
+        return
+    }
+    local ret_raw: str = ng_strndup((str)s, ret_len)
+    if ret_raw == nil {
+        free((void*)name)
+        free((void*)copy)
+        return
+    }
+    local ret: char* = ng_trim_inplace((char*)ret_raw)
+    if ret[0] == 0 || strcmp((str)ret, "extern") == 0 {
+        free((void*)ret_raw)
+        free((void*)name)
+        free((void*)copy)
+        return
+    }
+    local depth: i32 = 1
+    local p: char* = open + 1
+    local close: char* = nil
+    while p[0] ~= 0 {
+        if p[0] == '(' {
+            depth++
+        } elseif p[0] == ')' {
+            depth--
+            if depth == 0 {
+                close = p
+                break
+            }
+        }
+        p++
+    }
+    if close == nil {
+        free((void*)ret_raw)
+        free((void*)name)
+        free((void*)copy)
+        return
+    }
+    local args_len: i32 = (i32)(close - (open + 1))
+    if args_len >= 512 {
+        args_len = 511
+    }
+    local args_raw: str = ng_strndup((str)(open + 1), args_len)
+    if args_raw == nil {
+        free((void*)ret_raw)
+        free((void*)name)
+        free((void*)copy)
+        return
+    }
+    local args: char* = ng_trim_inplace((char*)args_raw)
+    local ret_c: str = ng_collapse_spaces((str)ret)
+    local args_c: str = ng_collapse_spaces((str)args)
+    local comment_c: str = nil
+    if comment ~= nil && comment->data ~= nil && comment->len > 0 {
+        comment_c = ng_collapse_spaces(ng_buf_str(comment))
+    } else {
+        comment_c = ng_dup("")
+    }
+    local decl: NgHeaderDecl
+    decl.name = name
+    decl.ret = ret_c
+    decl.args = args_c
+    decl.comment = comment_c
+    decl.file = ng_dup(file)
+    ng_decl_push(decls, &decl)
+    free((void*)ret_raw)
+    free((void*)args_raw)
+    free((void*)copy)
+}
+
+fn ng_stmt_is_single_upper_macro(stmt: NgBuf*) -> bool {
+    if stmt == nil || stmt->data == nil || stmt->len == 0 {
+        return false
+    }
+    local p: char* = stmt->data
+    while p[0] ~= 0 && ng_is_space((i32)p[0]) {
+        p++
+    }
+    if p[0] == 0 {
+        return false
+    }
+    local has_alpha: bool = false
+    local has_sep: bool = false
+    while p[0] ~= 0 {
+        local c: i32 = (i32)p[0]
+        if ng_is_space(c) {
+            has_sep = true
+            p++
+            continue
+        }
+        if has_sep {
+            return false
+        }
+        if ng_is_lower(c) {
+            return false
+        }
+        if ng_is_alpha(c) {
+            has_alpha = true
+        } elseif not ng_is_digit(c) && c ~= 95 {
+            return false
+        }
+        p++
+    }
+    return has_alpha
+}
+
+fn ng_parse_header_file(path: str, decls: NgDeclList*) {
+    local src: str = ng_read_file(path)
+    if src == nil {
+        return
+    }
+    local len: i32 = str_len(src)
+    local stmt: NgBuf
+    local comment: NgBuf
+    ng_buf_init(&stmt)
+    ng_buf_init(&comment)
+    local i: i32 = 0
+    local line_start: bool = true
+    local brace_depth: i32 = 0
+    while i < len {
+        local c: char = src[i]
+        if line_start {
+            if c == ' ' || c == '\t' || c == '\r' {
+                i++
+                continue
+            }
+            if c == '\n' {
+                i++
+                continue
+            }
+            if c == '#' {
+                while i < len {
+                    if src[i] == '\\' && i + 1 < len && src[i + 1] == '\n' {
+                        i = i + 2
+                        continue
+                    }
+                    if src[i] == '\n' {
+                        i++
+                        break
+                    }
+                    i++
+                }
+                line_start = true
+                continue
+            }
+            line_start = false
+        }
+        if c == '/' && i + 1 < len && src[i + 1] == '/' {
+            i = i + 2
+            while i < len && src[i] ~= '\n' {
+                ng_buf_push(&comment, src[i], 1024)
+                i++
+            }
+            continue
+        }
+        if c == '/' && i + 1 < len && src[i + 1] == '*' {
+            i = i + 2
+            while i < len {
+                if src[i] == '*' && i + 1 < len && src[i + 1] == '/' {
+                    i = i + 2
+                    break
+                }
+                if src[i] == '\n' {
+                    line_start = true
+                    ng_buf_push(&comment, ' ', 1024)
+                } else {
+                    ng_buf_push(&comment, src[i], 1024)
+                }
+                i++
+            }
+            ng_buf_push(&comment, ' ', 1024)
+            continue
+        }
+        if c == '"' || c == '\'' {
+            local quote: char = c
+            if brace_depth == 0 {
+                ng_buf_push(&stmt, c, 8192)
+            }
+            i++
+            while i < len {
+                local q: char = src[i]
+                if brace_depth == 0 {
+                    ng_buf_push(&stmt, q, 8192)
+                }
+                i++
+                if q == '\\' && i < len {
+                    if brace_depth == 0 {
+                        ng_buf_push(&stmt, src[i], 8192)
+                    }
+                    i++
+                    continue
+                }
+                if q == quote {
+                    break
+                }
+                if q == '\n' {
+                    line_start = true
+                }
+            }
+            continue
+        }
+        if c == '\n' {
+            if brace_depth == 0 {
+                if ng_stmt_is_single_upper_macro(&stmt) {
+                    ng_buf_clear(&stmt)
+                } elseif stmt.len > 0 {
+                    ng_buf_push(&stmt, ' ', 8192)
+                }
+            }
+            line_start = true
+            i++
+            continue
+        }
+        if c == '{' {
+            if brace_depth == 0 {
+                local temp: char[512]
+                snprintf(&temp[0], 512, "%s", ng_buf_str(&stmt))
+                local t: char* = ng_trim_inplace(&temp[0])
+                if strcmp((str)t, "extern \"C\"") == 0 || (str_ends_with((str)t, "extern \"C\"") && strstr((str)t, "\"C\"") ~= nil) {
+                    ng_buf_clear(&stmt)
+                    ng_buf_clear(&comment)
+                    i++
+                    continue
+                }
+                if strchr((str)t, '(') ~= nil && not str_starts_with((str)t, "typedef") && not str_starts_with((str)t, "struct") && not str_starts_with((str)t, "union") && not str_starts_with((str)t, "enum") {
+                    ng_finish_header_stmt(decls, &stmt, &comment, path)
+                    ng_buf_clear(&stmt)
+                    ng_buf_clear(&comment)
+                }
+            }
+            brace_depth++
+            i++
+            continue
+        }
+        if c == '}' {
+            if brace_depth > 0 {
+                brace_depth--
+            }
+            if brace_depth == 0 && stmt.data ~= nil {
+                local temp: char[512]
+                snprintf(&temp[0], 512, "%s", ng_buf_str(&stmt))
+                local t: char* = ng_trim_inplace(&temp[0])
+                if not (str_starts_with((str)t, "typedef") || str_starts_with((str)t, "struct") || str_starts_with((str)t, "union") || str_starts_with((str)t, "enum")) {
+                    ng_buf_clear(&stmt)
+                    ng_buf_clear(&comment)
+                }
+            }
+            i++
+            continue
+        }
+        if brace_depth > 0 {
+            i++
+            continue
+        }
+        if c == ';' {
+            ng_finish_header_stmt(decls, &stmt, &comment, path)
+            ng_buf_clear(&stmt)
+            ng_buf_clear(&comment)
+            i++
+            continue
+        }
+        ng_buf_push(&stmt, c, 8192)
+        i++
+    }
+    ng_buf_free(&stmt)
+    ng_buf_free(&comment)
+    free((void*)src)
+}
+
+fn ng_name_in_set(names: str*, count: i32, name: str) -> bool {
+    if names == nil || name == nil {
+        return false
+    }
+    local lo: i32 = 0
+    local hi: i32 = count
+    while lo < hi {
+        local mid: i32 = lo + (hi - lo) / 2
+        local cmp: i32 = strcmp(names[mid], name)
+        if cmp == 0 {
+            return true
+        }
+        if cmp < 0 {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return false
+}
+
+fn ng_name_lookup_in_set(names: str*, count: i32, name: str) -> str {
+    if names == nil || name == nil {
+        return nil
+    }
+    local lo: i32 = 0
+    local hi: i32 = count
+    while lo < hi {
+        local mid: i32 = lo + (hi - lo) / 2
+        local cmp: i32 = strcmp(names[mid], name)
+        if cmp == 0 {
+            return names[mid]
+        }
+        if cmp < 0 {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return nil
+}
+
+fn ng_scan_is_known_free_name(name: str) -> bool {
+    if name == nil {
+        return false
+    }
+    if strcmp(name, "free") == 0 || strcmp(name, "g_free") == 0 || strcmp(name, "fclose") == 0 {
+        return true
+    }
+    return str_ends_with(name, "_free") || str_ends_with(name, "_destroy") || str_ends_with(name, "_unref") || str_ends_with(name, "_close") || str_ends_with(name, "_release")
+}
+
+fn ng_scan_known_sink(name: str) -> i32 {
+    if name == nil {
+        return -1
+    }
+    if strcmp(name, "gtk_container_add") == 0 || strcmp(name, "gtk_box_pack_start") == 0 || strcmp(name, "gtk_box_pack_end") == 0 || strcmp(name, "gtk_grid_attach") == 0 || strcmp(name, "gtk_list_box_append") == 0 || strcmp(name, "gtk_window_set_child") == 0 || strcmp(name, "gtk_widget_set_parent") == 0 {
+        return 1
+    }
+    return -1
+}
+
+fn ng_looks_alloc_candidate(decl: NgHeaderDecl*) -> bool {
+    if decl == nil || decl->name == nil || decl->ret == nil {
+        return false
+    }
+    if strchr(decl->ret, '*') == nil && not str_starts_with(decl->ret, "char") && not str_starts_with(decl->ret, "void") {
+        return false
+    }
+    if str_ends_with(decl->name, "_new") || str_ends_with(decl->name, "_create") || str_ends_with(decl->name, "_open") || str_ends_with(decl->name, "_alloc") || str_ends_with(decl->name, "_dup") || str_ends_with(decl->name, "_ref") || strstr(decl->name, "to_string") ~= nil || strstr(decl->comment, "transfer full") ~= nil || strstr(decl->comment, "must be freed") ~= nil || strstr(decl->comment, "owned by caller") ~= nil {
+        return true
+    }
+    return false
+}
+
+fn ng_decl_allows_neural(decl: NgHeaderDecl*) -> bool {
+    if decl == nil || decl->name == nil || decl->name[0] == 0 {
+        return false
+    }
+    if decl->name[0] == '_' {
+        return false
+    }
+    if decl->file ~= nil {
+        if str_starts_with(decl->file, "/usr/include") || str_starts_with(decl->file, "/usr/local/include") {
+            return false
+        }
+    }
+    return true
+}
+
+fn ng_neural_free_candidate_one(base: str, suffix: str, names: str*, name_count: i32) -> str {
+    if base == nil || suffix == nil {
+        return nil
+    }
+    local buf: char[512]
+    local n: i32 = snprintf(&buf[0], 512, "%s%s", base, suffix)
+    if n <= 0 || n >= 512 {
+        return nil
+    }
+    return ng_name_lookup_in_set(names, name_count, (str)&buf[0])
+}
+
+fn ng_neural_free_candidate_base(base: str, names: str*, name_count: i32) -> str {
+    if base == nil || base[0] == 0 {
+        return nil
+    }
+    local found: str = ng_neural_free_candidate_one(base, "_free", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    found = ng_neural_free_candidate_one(base, "_destroy", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    found = ng_neural_free_candidate_one(base, "_unref", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    found = ng_neural_free_candidate_one(base, "_close", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    found = ng_neural_free_candidate_one(base, "_release", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    found = ng_neural_free_candidate_one(base, "_delete", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    found = ng_neural_free_candidate_one(base, "_drop", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    found = ng_neural_free_candidate_one(base, "_cleanup", names, name_count)
+    if found ~= nil {
+        return found
+    }
+    return ng_neural_free_candidate_one(base, "_dispose", names, name_count)
+}
+
+fn ng_neural_free_candidate(name: str, names: str*, name_count: i32) -> str {
+    if name == nil || name[0] == 0 || names == nil || name_count <= 0 {
+        return nil
+    }
+    local found: str = ng_neural_free_candidate_base(name, names, name_count)
+    if found ~= nil {
+        return found
+    }
+    local last: char* = (char*)strrchr((str)name, '_')
+    if last ~= nil && last ~= (char*)name {
+        local blen: i32 = (i32)(last - (char*)name)
+        if blen > 383 {
+            blen = 383
+        }
+        local base: char[384]
+        memcpy(&base[0], name, (usize)blen)
+        base[blen] = 0
+        found = ng_neural_free_candidate_base((str)&base[0], names, name_count)
+        if found ~= nil {
+            return found
+        }
+    }
+    return nil
+}
+
+fn ng_neural_apply_decl(contracts: NgContracts*, decl: NgHeaderDecl*, names: str*, name_count: i32, model: NeuralMlp*) {
+    if contracts == nil || decl == nil || decl->name == nil || model == nil {
+        return
+    }
+    if not ng_decl_allows_neural(decl) {
+        return
+    }
+    local probs: f64[16]
+    local cls: i32 = ng_neural_predict(model, decl->name, decl->ret, decl->args, decl->comment, &probs[0])
+    if cls <= 0 || cls >= model->out_dim {
+        return
+    }
+    if probs[cls] < 0.80 {
+        return
+    }
+    if cls == 1 {
+        local free_fn: str = ng_neural_free_candidate(decl->name, names, name_count)
+        if free_fn == nil {
+            return
+        }
+        ng_contract_add_alloc(contracts, decl->name, free_fn, true)
+        ng_contract_add_consumes(contracts, free_fn, 0)
+        return
+    }
+    if cls == 2 {
+        local info: i32[16]
+        ng_neural_analyze_args(decl->args, &info[0])
+        local idx: i32 = info[8]
+        if idx < 0 && info[0] > 0 {
+            idx = info[0] - 1
+        }
+        if idx >= 0 {
+            ng_contract_add_sinks(contracts, decl->name, idx)
+        }
+        return
+    }
+    if cls == 3 {
+        if decl->ret ~= nil && strchr(decl->ret, '*') ~= nil {
+            local item: NgContract* = ng_contract_upsert(contracts, decl->name)
+            if item ~= nil {
+                item->returns_borrowed = true
+            }
+        } else {
+            local info: i32[16]
+            ng_neural_analyze_args(decl->args, &info[0])
+            local idx: i32 = info[7]
+            if idx >= 0 {
+                ng_contract_add_borrows(contracts, decl->name, idx)
+            }
+        }
+        return
+    }
+}
+
+fn ng_heuristic_for_decl(contracts: NgContracts*, decl: NgHeaderDecl*, names: str*, name_count: i32, model: NeuralMlp*) {
+    if contracts == nil || decl == nil || decl->name == nil {
+        return
+    }
+    local name: str = decl->name
+    if strcmp(name, "malloc") == 0 || strcmp(name, "calloc") == 0 || strcmp(name, "realloc") == 0 || strcmp(name, "strdup") == 0 || strcmp(name, "strndup") == 0 {
+        ng_contract_add_alloc(contracts, name, "free", true)
+        return
+    }
+    if strcmp(name, "fopen") == 0 || strcmp(name, "fdopen") == 0 || strcmp(name, "freopen") == 0 {
+        ng_contract_add_alloc(contracts, name, "fclose", true)
+        return
+    }
+    if strcmp(name, "jsc_value_to_string") == 0 || (str_starts_with(name, "jsc_") && str_contains(name, "to_string")) {
+        ng_contract_add_alloc(contracts, name, "g_free", true)
+        return
+    }
+    if str_starts_with(name, "g_") && (str_contains(name, "strdup") || str_contains(name, "strndup") || str_contains(name, "strconcat") || str_contains(name, "strjoin") || str_contains(name, "shell_quote") || strcmp(name, "g_malloc") == 0 || strcmp(name, "g_malloc0") == 0 || strcmp(name, "g_realloc") == 0) {
+        ng_contract_add_alloc(contracts, name, "g_free", true)
+        return
+    }
+    local sink_idx: i32 = ng_scan_known_sink(name)
+    if sink_idx >= 0 {
+        ng_contract_add_sinks(contracts, name, sink_idx)
+        return
+    }
+    if str_ends_with(name, "_new") || str_ends_with(name, "_create") {
+        local suffix_len: i32 = 4
+        if str_ends_with(name, "_create") {
+            suffix_len = 7
+        }
+        local base_len: i32 = str_len(name) - suffix_len
+        local base: str = ng_strndup(name, base_len)
+        if base ~= nil {
+            local cand1: char[320]
+            local cand2: char[320]
+            snprintf(&cand1[0], 320, "%s_free", base)
+            if ng_name_in_set(names, name_count, (str)&cand1[0]) {
+                ng_contract_add_alloc(contracts, name, (str)&cand1[0], true)
+                ng_contract_add_consumes(contracts, (str)&cand1[0], 0)
+                free((void*)base)
+                return
+            }
+            snprintf(&cand2[0], 320, "%s_destroy", base)
+            if ng_name_in_set(names, name_count, (str)&cand2[0]) {
+                ng_contract_add_alloc(contracts, name, (str)&cand2[0], true)
+                ng_contract_add_consumes(contracts, (str)&cand2[0], 0)
+                free((void*)base)
+                return
+            }
+            free((void*)base)
+        }
+    }
+    if str_ends_with(name, "_open") {
+        local base_len: i32 = str_len(name) - 5
+        local base: str = ng_strndup(name, base_len)
+        if base ~= nil {
+            local cand: char[320]
+            snprintf(&cand[0], 320, "%s_close", base)
+            if ng_name_in_set(names, name_count, (str)&cand[0]) {
+                ng_contract_add_alloc(contracts, name, (str)&cand[0], true)
+                ng_contract_add_consumes(contracts, (str)&cand[0], 0)
+                free((void*)base)
+                return
+            }
+            free((void*)base)
+        }
+    }
+    if str_ends_with(name, "_ref") {
+        local base_len: i32 = str_len(name) - 4
+        local base: str = ng_strndup(name, base_len)
+        if base ~= nil {
+            local cand: char[320]
+            snprintf(&cand[0], 320, "%s_unref", base)
+            if ng_name_in_set(names, name_count, (str)&cand[0]) {
+                ng_contract_add_alloc(contracts, name, (str)&cand[0], true)
+                ng_contract_add_consumes(contracts, (str)&cand[0], 0)
+                free((void*)base)
+                return
+            }
+            free((void*)base)
+        }
+    }
+    if ng_scan_is_known_free_name(name) {
+        ng_contract_add_consumes(contracts, name, 0)
+        return
+    }
+    if ng_looks_alloc_candidate(decl) || ng_decl_allows_neural(decl) {
+        ng_neural_apply_decl(contracts, decl, names, name_count, model)
+    }
+}
+
+fn ng_scan_config_impl(cfg: BuildConfig*, build_path: str, out_path: str, out: NgContracts*, only_if_stale: bool) -> i32 {
+    if out == nil {
+        return -1
+    }
+    local dirs: NgDirList
+    ng_dirs_init(&dirs)
+    ng_collect_include_dirs(&dirs, cfg)
+    local files: NgHeaderSet
+    ng_collect_headers(&dirs, &files)
+
+    local build_mtime: i64 = 0
+    if build_path ~= nil && build_path[0] ~= 0 {
+        local bst: struct stat
+        if stat(build_path, &bst) == 0 {
+            build_mtime = ng_stat_mtime_ns(&bst)
+        }
+    }
+
+    if only_if_stale && out_path ~= nil && out_path[0] ~= 0 {
+        local cached: NgContracts
+        if ng_contracts_load(out_path, &cached) == 0 {
+            local fresh: bool = cached.has_meta && cached.meta_build_mtime == build_mtime && cached.meta_headers_hash == files.hash && cached.meta_header_count == files.count_headers
+            if fresh {
+                ng_contracts_free(out)
+                out[0] = cached
+                ng_headers_free(&files)
+                ng_dirs_free(&dirs)
+                return 0
+            }
+            ng_contracts_free(&cached)
+        }
+    }
+
+    local decls: NgDeclList
+    ng_decls_init(&decls)
+    local i: i32 = 0
+    while i < files.paths.count {
+        ng_parse_header_file(files.paths.items[i], &decls)
+        i++
+    }
+
+    local names: str* = nil
+    if decls.count > 0 {
+        names = (str*)malloc((usize)decls.count * sizeof(str))
+        if names ~= nil {
+            i = 0
+            while i < decls.count {
+                names[i] = decls.items[i].name
+                i++
+            }
+            ng_sort_strs(names, 0, decls.count - 1)
+        }
+    }
+
+    ng_contracts_free(out)
+    ng_contracts_init(out)
+    ng_contracts_seed(out)
+
+    local model: NeuralMlp* = ng_neural_classifier_load()
+    i = 0
+    while i < decls.count {
+        if i > 0 && strcmp(decls.items[i].name, decls.items[i - 1].name) == 0 {
+            i++
+            continue
+        }
+        ng_heuristic_for_decl(out, &decls.items[i], names, decls.count, model)
+        i++
+    }
+    if model ~= nil {
+        ng_neural_classifier_free(model)
+    }
+    if names ~= nil {
+        free((void*)names)
+    }
+    ng_decls_free(&decls)
+
+    out->has_meta = true
+    out->meta_build_mtime = build_mtime
+    out->meta_headers_mtime = files.max_mtime
+    out->meta_headers_hash = files.hash
+    out->meta_header_count = files.count_headers
+
+    ng_headers_free(&files)
+    ng_dirs_free(&dirs)
+
+    if out_path ~= nil {
+        if ng_contracts_save(out_path, out) ~= 0 {
+            return -1
+        }
+    }
+    return 0
+}
+
+
+fn ng_scan_config(cfg: BuildConfig*, build_path: str, out_path: str, out: NgContracts*) -> i32 {
+    return ng_scan_config_impl(cfg, build_path, out_path, out, false)
+}
+
+fn ng_scan_config_if_needed(cfg: BuildConfig*, build_path: str, out_path: str, out: NgContracts*) -> i32 {
+    return ng_scan_config_impl(cfg, build_path, out_path, out, true)
+}

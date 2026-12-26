@@ -1,0 +1,256 @@
+cimport "stdio.h"
+cimport "stdlib.h"
+
+import "parser"
+
+declare fn nga_write_expr(out: FILE*, expr: ZExpr*)
+declare fn nga_write_stmt(out: FILE*, stmt: ZStmt*)
+
+fn nga_write_expr(out: FILE*, expr: ZExpr*) {
+    if expr == nil {
+        fputs(" (nil)", out)
+        return
+    }
+    if expr->kind == EXPR_IDENT {
+        fprintf(out, " (id %s)", expr->ident)
+        return
+    }
+    if expr->kind == EXPR_NUMBER || expr->kind == EXPR_STRING ||
+       expr->kind == EXPR_CHAR {
+        fputs(" (lit)", out)
+        return
+    }
+    if expr->kind == EXPR_TRUE || expr->kind == EXPR_FALSE {
+        fputs(" (lit)", out)
+        return
+    }
+    if expr->kind == EXPR_NIL {
+        fputs(" (nil)", out)
+        return
+    }
+    if expr->kind == EXPR_UNARY {
+        if expr->op == OP_ADDR {
+            fputs(" (addr", out)
+        } else {
+            fputs(" (unary", out)
+        }
+        nga_write_expr(out, expr->operand)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_BINARY {
+        fputs(" (binary", out)
+        nga_write_expr(out, expr->left)
+        nga_write_expr(out, expr->right)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_ASSIGN {
+        if expr->op == OP_ASSIGN {
+            fputs(" (assign", out)
+        } else {
+            fputs(" (assignop", out)
+        }
+        nga_write_expr(out, expr->target)
+        nga_write_expr(out, expr->value)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_COND {
+        fputs(" (cond", out)
+        nga_write_expr(out, expr->cond)
+        nga_write_expr(out, expr->then_expr)
+        nga_write_expr(out, expr->else_expr)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_CALL {
+        fprintf(out, " (call %d %d", expr->line, expr->column)
+        nga_write_expr(out, expr->callee)
+        local i: i32 = 0
+        while i < expr->args.count {
+            nga_write_expr(out, expr->args.items[i])
+            i++
+        }
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_INDEX {
+        fputs(" (index", out)
+        nga_write_expr(out, expr->object)
+        nga_write_expr(out, expr->index_expr)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_MEMBER {
+        fputs(" (member", out)
+        nga_write_expr(out, expr->object)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_CAST {
+        fputs(" (cast", out)
+        nga_write_expr(out, expr->value)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_POSTFIX {
+        fputs(" (postfix", out)
+        nga_write_expr(out, expr->operand)
+        fputc(')', out)
+        return
+    }
+    if expr->kind == EXPR_PAREN {
+        fputs(" (paren", out)
+        nga_write_expr(out, expr->operand)
+        fputc(')', out)
+        return
+    }
+    fputs(" (lit)", out)
+}
+
+fn nga_write_stmt_list(out: FILE*, list: ZStmtList*) {
+    if list == nil {
+        return
+    }
+    local i: i32 = 0
+    while i < list->count {
+        nga_write_stmt(out, list->items[i])
+        i++
+    }
+}
+
+fn nga_write_stmt(out: FILE*, stmt: ZStmt*) {
+    if stmt == nil {
+        fputs(" (nop)", out)
+        return
+    }
+    if stmt->kind == STMT_BLOCK {
+        fputs(" (block", out)
+        nga_write_stmt_list(out, &stmt->block)
+        fputc(')', out)
+        return
+    }
+    if stmt->kind == STMT_LOCAL {
+        fprintf(out, " (local %s", stmt->name)
+        if stmt->init ~= nil {
+            nga_write_expr(out, stmt->init)
+        } else {
+            fputs(" (nil)", out)
+        }
+        fputc(')', out)
+        return
+    }
+    if stmt->kind == STMT_EXPR {
+        fputs(" (expr", out)
+        nga_write_expr(out, stmt->expr)
+        fputc(')', out)
+        return
+    }
+    if stmt->kind == STMT_IF {
+        fputs(" (if", out)
+        local i: i32 = 0
+        while i < stmt->branches.count {
+            local branch: ZIfBranch* = &stmt->branches.items[i]
+            fputs(" (branch", out)
+            nga_write_expr(out, branch->cond)
+            nga_write_stmt_list(out, &branch->body)
+            fputc(')', out)
+            i++
+        }
+        if stmt->has_else {
+            fputs(" (else", out)
+            nga_write_stmt_list(out, &stmt->else_body)
+            fputc(')', out)
+        }
+        fputc(')', out)
+        return
+    }
+    if stmt->kind == STMT_WHILE {
+        fputs(" (while", out)
+        nga_write_expr(out, stmt->cond)
+        nga_write_stmt_list(out, &stmt->body)
+        fputc(')', out)
+        return
+    }
+    if stmt->kind == STMT_FOR {
+        fputs(" (for", out)
+        nga_write_expr(out, stmt->start_expr)
+        nga_write_expr(out, stmt->end_expr)
+        if stmt->step_expr ~= nil {
+            nga_write_expr(out, stmt->step_expr)
+        } else {
+            fputs(" (nil)", out)
+        }
+        nga_write_stmt_list(out, &stmt->body)
+        fputc(')', out)
+        return
+    }
+    if stmt->kind == STMT_RETURN {
+        fputs(" (return", out)
+        if stmt->ret ~= nil {
+            nga_write_expr(out, stmt->ret)
+        }
+        fputc(')', out)
+        return
+    }
+    if stmt->kind == STMT_BREAK {
+        fputs(" (break)", out)
+        return
+    }
+    if stmt->kind == STMT_CONTINUE {
+        fputs(" (continue)", out)
+        return
+    }
+    fputs(" (nop)", out)
+}
+
+fn ng_write_ast_file(src: str, filename: str, out_path: str) -> i32 {
+    if src == nil || out_path == nil {
+        return -1
+    }
+    local arena: ZArena
+    za_init(&arena)
+    local fname: str = filename
+    if fname == nil {
+        fname = "<input>"
+    }
+    local program: ZProgram* = zp_parse_program(src, fname, &arena)
+    if program == nil {
+        za_free(&arena)
+        return -1
+    }
+
+    local out: FILE* = fopen(out_path, "w")
+    if out == nil {
+        za_free(&arena)
+        return -1
+    }
+
+    fputs("(program", out)
+    local i: i32 = 0
+    while i < program->decls.count {
+        local decl: ZDecl* = program->decls.items[i]
+        if decl->kind == DECL_FN && not decl->is_prototype {
+            local ng_off: i32 = 0
+            if decl->ng_off {
+                ng_off = 1
+            }
+            fprintf(out, " (fn %s %d", decl->name, ng_off)
+            nga_write_stmt_list(out, &decl->body)
+            fputc(')', out)
+        }
+        i++
+    }
+    fputs(")\n", out)
+
+    local ok: bool = ferror(out) == 0
+    if fclose(out) ~= 0 {
+        ok = false
+    }
+    za_free(&arena)
+    if ok {
+        return 0
+    }
+    return -1
+}

@@ -1,0 +1,315 @@
+cimport "stdio.h"
+cimport "stdlib.h"
+cimport "string.h"
+
+import "std/str"
+import "util"
+import "config"
+import "contracts"
+import "scan"
+import "verify"
+import "analyze"
+import "ast"
+import "driver"
+
+fn ng_print_usage(prog: str) {
+    if prog == nil || prog[0] == 0 {
+        prog = "zime"
+    }
+    fprintf(stderr, "Usage:\n")
+    fprintf(stderr, "  %s build [--ng=off|auto|strict] [file.zime]   (default: build.zime)\n", prog)
+    fprintf(stderr, "  %s run   [--ng=off|auto|strict] [file.zime] [args...]\n", prog)
+    fprintf(stderr, "  %s check [file.zime]   (parse only; '-' reads stdin)\n", prog)
+    fprintf(stderr, "  %s ng scan|verify|show [options]\n", prog)
+}
+
+fn ng_scan_command(argc: i32, argv: str*) -> i32 {
+    local build_path: str = "build.zime"
+    local out_path: str = "ng.contracts"
+    local build_explicit: bool = false
+    local if_needed: bool = false
+    local i: i32 = 2
+    while i < argc {
+        local arg: str = argv[i]
+        if strcmp(arg, "--build") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime-ng: --build needs a value\n")
+                return 1
+            }
+            build_path = argv[i + 1]
+            build_explicit = true
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--build=") {
+            build_path = arg + 8
+            build_explicit = true
+            i++
+            continue
+        }
+        if strcmp(arg, "--out") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime-ng: --out needs a value\n")
+                return 1
+            }
+            out_path = argv[i + 1]
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--out=") {
+            out_path = arg + 6
+            i++
+            continue
+        }
+        if strcmp(arg, "--if-needed") == 0 {
+            if_needed = true
+            i++
+            continue
+        }
+        if arg[0] ~= '-' {
+            build_path = arg
+            build_explicit = true
+            i++
+            continue
+        }
+        fprintf(stderr, "zime-ng: unknown option %s\n", arg)
+        return 1
+    }
+
+    local cfg: BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load(build_path, &cfg) ~= 0 {
+        if build_explicit {
+            fprintf(stderr, "zime-ng: cannot read %s\n", build_path)
+            build_cfg_free(&cfg)
+            return 1
+        }
+        build_cfg_free(&cfg)
+        build_cfg_init(&cfg)
+    }
+
+    local contracts: NgContracts
+    ng_contracts_init(&contracts)
+    local rc: i32 = 0
+    if if_needed {
+        rc = ng_scan_config_if_needed(&cfg, build_path, out_path, &contracts)
+    } else {
+        rc = ng_scan_config(&cfg, build_path, out_path, &contracts)
+    }
+    if rc ~= 0 {
+        ng_contracts_free(&contracts)
+        build_cfg_free(&cfg)
+        fprintf(stderr, "zime-ng: scan failed\n")
+        return 1
+    }
+    printf("ng scan: %d contracts -> %s\n", contracts.count, out_path)
+    ng_contracts_free(&contracts)
+    build_cfg_free(&cfg)
+    return 0
+}
+
+fn ng_verify_command(argc: i32, argv: str*) -> i32 {
+    local file_path: str = "ng.contracts"
+    local quiet: bool = false
+    local names: str[128]
+    local name_count: i32 = 0
+    local i: i32 = 2
+    while i < argc {
+        local arg: str = argv[i]
+        if strcmp(arg, "--file") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime-ng: --file needs a value\n")
+                return 1
+            }
+            file_path = argv[i + 1]
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--file=") {
+            file_path = arg + 7
+            i++
+            continue
+        }
+        if strcmp(arg, "--quiet") == 0 || strcmp(arg, "-q") == 0 {
+            quiet = true
+            i++
+            continue
+        }
+        if arg[0] == '-' {
+            fprintf(stderr, "zime-ng: unknown option %s\n", arg)
+            return 1
+        }
+        if name_count < 128 {
+            names[name_count] = arg
+            name_count++
+        }
+        i++
+    }
+
+    local contracts: NgContracts
+    if ng_contracts_load(file_path, &contracts) ~= 0 {
+        fprintf(stderr, "zime-ng: cannot read %s\n", file_path)
+        return 1
+    }
+    local rc: i32 = ng_verify_update(&contracts, file_path, &names[0], name_count, quiet)
+    ng_contracts_free(&contracts)
+    return rc
+}
+
+fn ng_show_command(argc: i32, argv: str*) -> i32 {
+    local file_path: str = "ng.contracts"
+    local i: i32 = 2
+    while i < argc {
+        local arg: str = argv[i]
+        if strcmp(arg, "--file") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime-ng: --file needs a value\n")
+                return 1
+            }
+            file_path = argv[i + 1]
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--file=") {
+            file_path = arg + 7
+            i++
+            continue
+        }
+        fprintf(stderr, "zime-ng: unknown option %s\n", arg)
+        return 1
+    }
+    local contracts: NgContracts
+    if ng_contracts_load(file_path, &contracts) ~= 0 {
+        fprintf(stderr, "zime-ng: cannot read %s\n", file_path)
+        return 1
+    }
+    ng_contracts_print(&contracts, stdout)
+    ng_contracts_free(&contracts)
+    return 0
+}
+
+
+fn ng_analyze_command(argc: i32, argv: str*) -> i32 {
+    local ast_path: str = nil
+    local contracts_path: str = "ng.contracts"
+    local plan_path: str = nil
+    local source: str = "<input>"
+    local strict: bool = false
+    local i: i32 = 2
+    while i < argc {
+        local arg: str = argv[i]
+        if strcmp(arg, "--ast") == 0 && i + 1 < argc {
+            ast_path = argv[i + 1]
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--ast=") {
+            ast_path = arg + 6
+            i++
+            continue
+        }
+        if strcmp(arg, "--contracts") == 0 && i + 1 < argc {
+            contracts_path = argv[i + 1]
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--contracts=") {
+            contracts_path = arg + 12
+            i++
+            continue
+        }
+        if strcmp(arg, "--plan") == 0 && i + 1 < argc {
+            plan_path = argv[i + 1]
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--plan=") {
+            plan_path = arg + 7
+            i++
+            continue
+        }
+        if strcmp(arg, "--source") == 0 && i + 1 < argc {
+            source = argv[i + 1]
+            i = i + 2
+            continue
+        }
+        if str_starts_with(arg, "--source=") {
+            source = arg + 9
+            i++
+            continue
+        }
+        if strcmp(arg, "--strict") == 0 {
+            strict = true
+            i++
+            continue
+        }
+        fprintf(stderr, "zime-ng: unknown option %s\n", arg)
+        return 1
+    }
+    if ast_path == nil || plan_path == nil {
+        fprintf(stderr, "zime-ng: analyze needs --ast and --plan\n")
+        return 1
+    }
+    local text: str = ng_read_file(ast_path)
+    if text == nil {
+        fprintf(stderr, "zime-ng: cannot read %s\n", ast_path)
+        return 1
+    }
+    local contracts: NgContracts
+    if ng_contracts_load(contracts_path, &contracts) ~= 0 {
+        ng_contracts_free(&contracts)
+        fprintf(stderr, "zime-ng: cannot read %s\n", contracts_path)
+        free((void*)text)
+        return 1
+    }
+    local tree: NgTree
+    local root: i32 = ng_ast_parse(text, &tree)
+    if root < 0 {
+        fprintf(stderr, "zime-ng: cannot parse AST from %s\n", ast_path)
+        ng_ast_free(&tree)
+        ng_contracts_free(&contracts)
+        free((void*)text)
+        return 1
+    }
+    local rc: i32 = ng_analyze_ast(&tree, &contracts, plan_path, source, strict)
+    ng_ast_free(&tree)
+    ng_contracts_free(&contracts)
+    free((void*)text)
+    return rc
+}
+
+fn main(argc: i32, argv: str*) -> i32 {
+    if argc < 2 {
+        ng_print_usage(argv[0])
+        return 1
+    }
+    local command: str = argv[1]
+    if strcmp(command, "-h") == 0 || strcmp(command, "--help") == 0 || strcmp(command, "help") == 0 {
+        ng_print_usage(argv[0])
+        return 0
+    }
+    if strcmp(command, "build") == 0 {
+        return driver_build_command(argc, argv, false)
+    }
+    if strcmp(command, "run") == 0 {
+        return driver_build_command(argc, argv, true)
+    }
+    if strcmp(command, "check") == 0 {
+        return driver_check_command(argc, argv)
+    }
+    if strcmp(command, "scan") == 0 {
+        return ng_scan_command(argc, argv)
+    }
+    if strcmp(command, "verify") == 0 {
+        return ng_verify_command(argc, argv)
+    }
+    if strcmp(command, "show") == 0 {
+        return ng_show_command(argc, argv)
+    }
+    if strcmp(command, "analyze") == 0 {
+        return ng_analyze_command(argc, argv)
+    }
+    fprintf(stderr, "Unknown command: %s\n", command)
+    ng_print_usage(argv[0])
+    return 1
+}

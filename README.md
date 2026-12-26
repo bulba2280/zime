@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/bulba2280/zime/releases"><img src="https://img.shields.io/badge/Download-Releases-2ea44f?style=for-the-badge" alt="Download"></a>
-  <a href="https://github.com/bulba2280/zime#readme"><img src="https://img.shields.io/badge/Docs-README-blue?style=for-the-badge" alt="Docs"></a>
+  <a href="https://bulba2280.github.io/zime/"><img src="https://img.shields.io/badge/Docs-Website-blue?style=for-the-badge" alt="Docs"></a>
   <a href="https://github.com/bulba2280/zime/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="License"></a>
 </p>
 
@@ -33,20 +33,27 @@ After that you can run `.zime` files from any directory:
 zime run main.zime
 ```
 
+Documentation: [English](https://bulba2280.github.io/zime/) |
+[Russian](https://bulba2280.github.io/zime/ru.html)
+(sources: [English](docs/zime.en.md), [Russian](docs/zime.ru.md)).
+
 <h1 align="center"><em>Structure</em></h1>
 
 ```
-src/            compiler sources (lexer, parser, AST, codegen)
+src/            compiler sources in Zime (parser/AST, lexer, codegen, NG, CLI)
+bootstrap/      C seed compiler used only to build build/zime-boot
+src/ng/         self-hosted NeiroG and build/CLI front-end sources in Zime
 vendor/flib/    C library flib: header and static library
-bin/            built zime compiler
+bin/            built zime compiler and zime-ng front-end
 examples/       zime examples
 std/            standard library written in zime
+docs/           static documentation site in English and Russian
 editors/vscode/ VS Code extension: highlighting, icon, hints, and checking
 assets/         zime logo in SVG and PNG
 build/          generated C and built programs
-dist/           packaged editor archives
 Makefile
 build.zime      build configuration for the example
+build-windows.sh cross-compile a Zime program to a Windows .exe with MinGW
 compile_flags.txt
 install.sh      installer script
 ```
@@ -106,6 +113,104 @@ fn main(argc: i32, argv: str*) -> i32 {
 ```
 ./bin/zime check examples/zfetch/main.zime
 ```
+
+<h2 align="center"><em>Windows cross-compilation</em></h2>
+
+Zime programs can be cross-compiled on Linux to a native Windows `.exe` with
+MinGW-w64. Set `target "windows"` in `build.zime`:
+
+```
+sudo apt install mingw-w64
+```
+
+```lua
+-- build.zime
+entry  "main.zime"
+out    "build/app"
+target "windows"
+```
+
+```
+./bin/zime build
+wine build/app.exe
+```
+
+`target "windows"` selects `x86_64-w64-mingw32-gcc`, adds `-static` and
+appends `.exe` to `out`. Override `compiler` (or `cc`) to choose another
+toolchain, for example `compiler "i686-w64-mingw32-gcc"` for 32-bit Windows.
+The standalone helper `./build-windows.sh main.zime app.exe` works without a
+`build.zime`. `std/windows.zime` provides Win32 helpers; `std/linux`,
+`std/fs` and `vendor/flib` are Linux-only.
+
+<h2 align="center"><em>NeiroG ownership analysis</em></h2>
+
+NeiroG (NG) adds compile-time ownership tracking for C APIs without changing
+the generated C runtime. Modes are `off`, `auto` and `strict`; select one with
+`ng "auto"` in `build.zime` or `--ng=...` on the command line. A function can
+opt out with `@ng("off")`.
+
+`./bin/zime build` scans headers from `build.zime` include paths and
+`pkg-config` packages and stores contracts in `ng.contracts`. Rules use forms
+`alloc -> free`, `borrows(n)`, `sinks(n)`, `consumes(n)` and
+`returns_borrowed`. Cache metadata covers `build.zime` and scanned headers, so
+`ng.contracts` refreshes when either changes.
+
+```
+./bin/zime ng scan [--build build.zime] [--out ng.contracts]
+./bin/zime ng show [--file ng.contracts]
+./bin/zime ng verify --file ng.contracts [func ...]
+```
+
+`verify` builds small ASan/LSan probes and marks contracts `verified` or
+`conflict`. In `strict` mode a conflicting contract is a compile error.
+Manual `free`, explicit ownership transfer, `consumes` and `sinks` rules are
+handled conservatively.
+
+When the name/signature heuristics do not recognize a declaration, NG falls
+back to a small neural classifier (`std/neural.zime`) trained on synthetic C
+signatures. Weights live in `std/neural_ng.weights`; predictions are applied
+only above a confidence threshold and never override deterministic rules or
+`@ng("off")` annotations. `src/ng/neural_train.zime` regenerates the weights.
+
+A runnable ownership example is in `examples/ng/`:
+
+```
+cd examples/ng
+../../bin/zime build
+./build/ng_demo
+```
+
+`main.zime` never calls `demo_buf_free`, yet NG discovers the
+`demo_buf_new -> demo_buf_free` contract from the header and inserts cleanup
+on every exit path. The generated `build/out.c` contains
+`__attribute__((cleanup(_ng_demo_buf_free)))`, so both the normal return and
+the early error return release the buffer:
+
+```
+[lib] demo_buf_new(5, 10)
+report: sum = 15
+[lib] demo_buf_free(a=5, b=10)
+[lib] demo_buf_new(-1, 7)
+report: invalid input, leaving early
+[lib] demo_buf_free(a=-1, b=7)
+```
+
+<h2 align="center"><em>Self-hosted compiler</em></h2>
+
+All compiler sources live in `src/*.zime`: lexer (`lexer.zime`), parser and
+AST (`parser.zime`), code generator (`codegen.zime`), NG plan/bridge helpers
+(`zng_plan.zime`, `ng_ast_bridge.zime`), path resolution (`paths.zime`), and
+the CLI entry point (`main.zime`). `bin/zime-ng` is built from Zime sources in
+`src/ng/` (NG scanner, analyzer, verifier, build/CLI front-end and neural
+fallback). `bin/zime` handles `__check`, `__ast`, `__transpile` and delegates
+`build`, `run`, `check` and `ng` to `bin/zime-ng`.
+
+The C sources in `bootstrap/` are a stage-0 seed used only to build
+`build/zime-boot`, which transpiles `src/main.zime` into
+`build/zime_main_gen.c`. The final `bin/zime` is compiled exclusively from
+that Zime-generated C code, with no C compiler sources linked in. `make`
+builds both binaries, and running the self-hosted compiler on its own source
+reproduces `build/zime_main_gen.c` byte-for-byte.
 
 <h1 align="center"><em>VS Code / VSCodium</em></h1>
 
@@ -213,7 +318,6 @@ importing file, the current directory, then the zime installation directory
     `linux_shell_async`, `linux_wait_pid`, `linux_capture`), and
     `LinuxRun` with `linux_run_free` for capturing stdout, stderr and the
     exit code of a shell command.
-
 
 <h1 align="center"><em>Features</em></h1>
 

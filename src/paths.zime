@@ -1,0 +1,129 @@
+cimport "stdio.h"
+cimport "stdlib.h"
+cimport "string.h"
+cimport "unistd.h"
+
+fn zime_path_has_layout(dir: str) -> bool {
+    if dir == nil || dir[0] == 0 {
+        return false
+    }
+    local path: char[4096]
+    local n: i32 = snprintf(&path[0], 4096, "%s/std", dir)
+    if n > 0 && n < 4096 && access((str)&path[0], 0) == 0 {
+        return true
+    }
+    n = snprintf(&path[0], 4096, "%s/vendor", dir)
+    if n > 0 && n < 4096 && access((str)&path[0], 0) == 0 {
+        return true
+    }
+    n = snprintf(&path[0], 4096, "%s/include", dir)
+    return n > 0 && n < 4096 && access((str)&path[0], 0) == 0
+}
+
+fn zime_home() -> str {
+    local env: str = getenv("ZIME_HOME")
+    if env ~= nil && env[0] ~= 0 {
+        local n: i32 = (i32)strlen(env) + 1
+        local copy: char* = (char*)malloc((usize)n)
+        if copy == nil {
+            return nil
+        }
+        memcpy(copy, env, (usize)n)
+        return (str)copy
+    }
+
+    local exe: char[4096]
+    local len: i64 = (i64)readlink("/proc/self/exe", &exe[0], 4095)
+    if len <= 0 {
+        return nil
+    }
+    exe[(i32)len] = 0
+
+    local slash: char* = (char*)strrchr((str)&exe[0], '/')
+    if slash == nil {
+        return nil
+    }
+    if slash == (char*)&exe[0] {
+        slash[1] = 0
+    } else {
+        slash[0] = 0
+    }
+
+    local bin_dir: char[4096]
+    snprintf(&bin_dir[0], 4096, "%s", (str)&exe[0])
+
+    if zime_path_has_layout((str)&exe[0]) {
+        local n: i32 = (i32)strlen((str)&exe[0]) + 1
+        local copy: char* = (char*)malloc((usize)n)
+        if copy == nil {
+            return nil
+        }
+        memcpy(copy, &exe[0], (usize)n)
+        return (str)copy
+    }
+
+    local parent: char* = (char*)strrchr((str)&exe[0], '/')
+    if parent ~= nil {
+        if parent == (char*)&exe[0] {
+            parent[1] = 0
+        } else {
+            parent[0] = 0
+        }
+        if zime_path_has_layout((str)&exe[0]) {
+            local n: i32 = (i32)strlen((str)&exe[0]) + 1
+            local copy: char* = (char*)malloc((usize)n)
+            if copy == nil {
+                return nil
+            }
+            memcpy(copy, &exe[0], (usize)n)
+            return (str)copy
+        }
+    }
+
+    local n: i32 = (i32)strlen((str)&bin_dir[0]) + 1
+    local copy: char* = (char*)malloc((usize)n)
+    if copy == nil {
+        return nil
+    }
+    memcpy(copy, &bin_dir[0], (usize)n)
+    return (str)copy
+}
+
+fn zime_path_dirname(path: str) -> str {
+    if path == nil || path[0] == 0 {
+        local d: char* = (char*)malloc(2)
+        if d == nil {
+            return nil
+        }
+        d[0] = '.'
+        d[1] = 0
+        return (str)d
+    }
+    local slash: char* = (char*)strrchr(path, '/')
+    if slash == nil {
+        local d: char* = (char*)malloc(2)
+        if d == nil {
+            return nil
+        }
+        d[0] = '.'
+        d[1] = 0
+        return (str)d
+    }
+    if slash == (char*)path {
+        local d: char* = (char*)malloc(2)
+        if d == nil {
+            return nil
+        }
+        d[0] = '/'
+        d[1] = 0
+        return (str)d
+    }
+    local n: i32 = (i32)(slash - path)
+    local d: char* = (char*)malloc((usize)(n + 1))
+    if d == nil {
+        return nil
+    }
+    memcpy(d, path, (usize)n)
+    d[n] = 0
+    return (str)d
+}

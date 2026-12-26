@@ -218,14 +218,14 @@ static void decl_list_push(Parser *p, DeclList *list, Decl *d) {
 }
 
 static void param_push(Parser *p, Decl *d, Param param) {
-    if (d->as.fn.param_count == d->as.fn.param_cap) {
-        size_t cap = d->as.fn.param_cap ? d->as.fn.param_cap * 2 : 4;
-        d->as.fn.params = arena_realloc(p->arena, d->as.fn.params,
-                                        d->as.fn.param_cap * sizeof(*d->as.fn.params),
-                                        cap * sizeof(*d->as.fn.params));
-        d->as.fn.param_cap = cap;
+    if (d->as.func.param_count == d->as.func.param_cap) {
+        size_t cap = d->as.func.param_cap ? d->as.func.param_cap * 2 : 4;
+        d->as.func.params = arena_realloc(p->arena, d->as.func.params,
+                                        d->as.func.param_cap * sizeof(*d->as.func.params),
+                                        cap * sizeof(*d->as.func.params));
+        d->as.func.param_cap = cap;
     }
-    d->as.fn.params[d->as.fn.param_count++] = param;
+    d->as.func.params[d->as.func.param_count++] = param;
 }
 
 static void field_push(Parser *p, Decl *d, Field field) {
@@ -563,7 +563,7 @@ static Expr *parse_unary(Parser *p) {
         Expr *value = parse_unary(p);
 
         Expr *e = new_expr(p, EXPR_CAST, t.line, t.column);
-        e->as.cast.type = type;
+        e->as.cast.ty = type;
         e->as.cast.value = value;
         return e;
     }
@@ -718,15 +718,15 @@ static Stmt *parse_local(Parser *p) {
     Token name = expect(p, TOK_IDENT, "variable name");
 
     Stmt *s = new_stmt(p, STMT_LOCAL, start);
-    s->as.local.name = arena_strndup(p->arena, name.start, name.len);
+    s->as.loc.name = arena_strndup(p->arena, name.start, name.len);
 
     if (match(p, TOK_COLON))
-        s->as.local.type = parse_type(p);
+        s->as.loc.ty = parse_type(p);
 
     if (match(p, TOK_ASSIGN))
-        s->as.local.init = parse_expression(p);
+        s->as.loc.init = parse_expression(p);
 
-    if (!s->as.local.type && !s->as.local.init)
+    if (!s->as.loc.ty && !s->as.loc.init)
         parser_error(p, name.line, name.column,
                      "local without a type needs an initializer");
 
@@ -856,11 +856,11 @@ static Stmt *parse_for(Parser *p) {
 
     Stmt *s = new_stmt(p, STMT_FOR, start);
     s->as.fors.var = arena_strndup(p->arena, var.start, var.len);
-    s->as.fors.type = type;
+    s->as.fors.ty = type;
     s->as.fors.start = from;
-    s->as.fors.end = to;
+    s->as.fors.end_expr = to;
     s->as.fors.inclusive = inclusive;
-    s->as.fors.step = step;
+    s->as.fors.step_expr = step;
     s->as.fors.body = body;
     return s;
 }
@@ -943,8 +943,8 @@ static Decl *parse_fn_decl(Parser *p, bool is_prototype) {
     expect(p, TOK_LPAREN, "'('");
 
     Decl *d = new_decl(p, DECL_FN, start);
-    d->as.fn.name = arena_strndup(p->arena, name.start, name.len);
-    d->as.fn.is_prototype = is_prototype;
+    d->as.func.name = arena_strndup(p->arena, name.start, name.len);
+    d->as.func.is_prototype = is_prototype;
 
     skip_newlines(p);
     if (!check(p, TOK_RPAREN)) {
@@ -962,7 +962,7 @@ static Decl *parse_fn_decl(Parser *p, bool is_prototype) {
 
             param_push(p, d, (Param){
                 .name = arena_strndup(p->arena, param_name.start, param_name.len),
-                .type = type,
+                .ty = type,
                 .line = param_name.line,
                 .column = param_name.column,
             });
@@ -976,12 +976,12 @@ static Decl *parse_fn_decl(Parser *p, bool is_prototype) {
     expect(p, TOK_RPAREN, "')'");
 
     if (match(p, TOK_ARROW))
-        d->as.fn.ret = parse_type(p);
+        d->as.func.ret = parse_type(p);
 
     if (is_prototype) {
         end_statement(p);
     } else {
-        d->as.fn.body = parse_function_body(p, "function");
+        d->as.func.body = parse_function_body(p, "function");
     }
 
     return d;
@@ -1047,7 +1047,7 @@ static Decl *parse_struct_decl(Parser *p, bool forward_only) {
 
         field_push(p, d, (Field){
             .name = arena_strndup(p->arena, field_name.start, field_name.len),
-            .type = type,
+            .ty = type,
             .line = field_name.line,
             .column = field_name.column,
         });
@@ -1072,12 +1072,50 @@ static Decl *parse_type_alias(Parser *p) {
 
     Decl *d = new_decl(p, DECL_TYPE, start);
     d->as.type_alias.name = arena_strndup(p->arena, name.start, name.len);
-    d->as.type_alias.type = type;
+    d->as.type_alias.ty = type;
     return d;
+}
+
+static bool parse_annotations(Parser *p) {
+    bool ng_off = false;
+    while (check(p, TOK_AT)) {
+        advance(p);
+        Token name = expect(p, TOK_IDENT, "annotation name");
+        if (!(name.len == 2 && memcmp(name.start, "ng", 2) == 0))
+            parser_error(p, name.line, name.column,
+                         "unknown annotation '%.*s'", (int)name.len, name.start);
+
+        expect(p, TOK_LPAREN, "'('");
+        Token arg = expect(p, TOK_STRING, "annotation argument string");
+        expect(p, TOK_RPAREN, "')'");
+
+        if (arg.len == 5 && memcmp(arg.start, "\"off\"", 5) == 0) {
+            ng_off = true;
+        } else if (arg.len == 6 && memcmp(arg.start, "\"auto\"", 6) == 0) {
+            ng_off = false;
+        } else {
+            parser_error(p, arg.line, arg.column,
+                         "@ng supports only \"off\" or \"auto\"");
+        }
+        skip_newlines(p);
+    }
+    return ng_off;
 }
 
 static Decl *parse_decl(Parser *p) {
     Token t = peek(p);
+    bool ng_off = false;
+    bool annotated = false;
+
+    if (t.kind == TOK_AT) {
+        annotated = true;
+        ng_off = parse_annotations(p);
+        t = peek(p);
+        if (t.kind != TOK_FN &&
+            !(t.kind == TOK_DECLARE && peek_n(p, 1).kind == TOK_FN))
+            parser_error(p, t.line, t.column,
+                         "annotations are only supported on functions");
+    }
 
     switch (t.kind) {
         case TOK_CIMPORT: {
@@ -1116,12 +1154,20 @@ static Decl *parse_decl(Parser *p) {
             d->as.directive = arena_strndup(p->arena, t.start, t.len);
             return d;
         }
-        case TOK_FN:
-            return parse_fn_decl(p, false);
+        case TOK_FN: {
+            Decl *d = parse_fn_decl(p, false);
+            if (annotated)
+                d->as.func.ng_off = ng_off;
+            return d;
+        }
         case TOK_DECLARE: {
             advance(p);
-            if (check(p, TOK_FN))
-                return parse_fn_decl(p, true);
+            if (check(p, TOK_FN)) {
+                Decl *d = parse_fn_decl(p, true);
+                if (annotated)
+                    d->as.func.ng_off = ng_off;
+                return d;
+            }
             if (check(p, TOK_STRUCT))
                 return parse_struct_decl(p, true);
             parser_error(p, peek(p).line, peek(p).column,
@@ -1150,6 +1196,7 @@ static bool tokenize(Parser *p) {
 
         if (t.kind == TOK_ERROR) {
             print_error(p->filename, p->src, t.line, t.column, lex.error);
+            lexer_free(&lex);
             return false;
         }
 
@@ -1166,6 +1213,7 @@ static bool tokenize(Parser *p) {
             break;
     }
 
+    lexer_free(&lex);
     p->tokens = tokens;
     p->token_count = count;
     p->pos = 0;

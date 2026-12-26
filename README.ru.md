@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/bulba2280/zime/releases"><img src="https://img.shields.io/badge/Скачать-Релизы-2ea44f?style=for-the-badge" alt="Скачать"></a>
-  <a href="https://github.com/bulba2280/zime#readme"><img src="https://img.shields.io/badge/Документация-README-blue?style=for-the-badge" alt="Документация"></a>
+  <a href="https://bulba2280.github.io/zime/ru.html"><img src="https://img.shields.io/badge/Документация-Сайт-blue?style=for-the-badge" alt="Документация"></a>
   <a href="https://github.com/bulba2280/zime/blob/main/LICENSE"><img src="https://img.shields.io/badge/Лицензия-MIT-yellow?style=for-the-badge" alt="Лицензия"></a>
 </p>
 
@@ -33,20 +33,27 @@ curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh
 zime run main.zime
 ```
 
+Документация: [русский](https://bulba2280.github.io/zime/ru.html),
+[английский](https://bulba2280.github.io/zime/)
+(исходники: [русский](docs/zime.ru.md), [английский](docs/zime.en.md)).
+
 <h1 align="center"><em>Структура</em></h1>
 
 ```
-src/            исходники компилятора (лексер, парсер, AST, кодоген)
+src/            исходники компилятора на Zime (парсер/AST, лексер, кодоген, NG, CLI)
+bootstrap/      C seed-компилятор, нужный только для сборки build/zime-boot
+src/ng/         self-hosted NeiroG и build/CLI фронтенд на Zime
 vendor/flib/    C-библиотека flib: заголовок и статическая библиотека
-bin/            собранный компилятор zime
+bin/            собранные компилятор zime и фронтенд zime-ng
 examples/       примеры на zime
 std/            стандартная библиотека на zime
+docs/           статический сайт документации на русском и английском
 editors/vscode/ расширение VS Code: подсветка, иконка, подсказки и проверка
 assets/         логотип zime в SVG и PNG
 build/          сгенерированный C и собранные программы
-dist/           архивы редакторов
 Makefile
 build.zime      конфигурация сборки примера
+build-windows.sh кросс-сборка программы на Zime в Windows .exe через MinGW
 compile_flags.txt
 install.sh      скрипт установки
 ```
@@ -106,6 +113,107 @@ fn main(argc: i32, argv: str*) -> i32 {
 ```
 ./bin/zime check examples/zfetch/main.zime
 ```
+
+<h2 align="center"><em>Кросс-сборка под Windows</em></h2>
+
+Программы на Zime можно кросс-компилировать на Linux в нативный Windows
+`.exe` через MinGW-w64. Укажите `target "windows"` в `build.zime`:
+
+```
+sudo apt install mingw-w64
+```
+
+```lua
+-- build.zime
+entry  "main.zime"
+out    "build/app"
+target "windows"
+```
+
+```
+./bin/zime build
+wine build/app.exe
+```
+
+`target "windows"` выбирает `x86_64-w64-mingw32-gcc`, добавляет `-static` и
+дописывает `.exe` к `out`. Другой компилятор можно задать через `compiler`
+(или `cc`), например `compiler "i686-w64-mingw32-gcc"` для 32-битной
+Windows. Отдельный скрипт `./build-windows.sh main.zime app.exe` работает
+без `build.zime`. `std/windows.zime` даёт обёртки над Win32 API;
+`std/linux`, `std/fs` и `vendor/flib` работают только под Linux.
+
+<h2 align="center"><em>Анализ владения NeiroG</em></h2>
+
+NeiroG (NG) добавляет compile-time анализ владения для C API, не меняя
+рантайм сгенерированного C. Режимы: `off`, `auto`, `strict`; задаются через
+`ng "auto"` в `build.zime` или `--ng=...` в командной строке. Функцию можно
+исключить аннотацией `@ng("off")`.
+
+`./bin/zime build` сканирует заголовки из include-путей `build.zime` и
+пакетов `pkg-config`, сохраняя контракты в `ng.contracts`. Формы правил:
+`alloc -> free`, `borrows(n)`, `sinks(n)`, `consumes(n)`,
+`returns_borrowed`. В кэше хранится метаинформация `build.zime` и
+просканированных заголовков, поэтому `ng.contracts` обновляется при их
+изменении.
+
+```
+./bin/zime ng scan [--build build.zime] [--out ng.contracts]
+./bin/zime ng show [--file ng.contracts]
+./bin/zime ng verify --file ng.contracts [func ...]
+```
+
+`verify` собирает небольшие ASan/LSan пробы и помечает контракты как
+`verified` или `conflict`. В режиме `strict` конфликтный контракт является
+ошибкой компиляции. Ручной `free`, явная передача владения, `consumes` и
+`sinks` обрабатываются консервативно.
+
+Если эвристики по имени и сигнатуре не распознали объявление, NG использует
+небольшой нейросетевой классификатор (`std/neural.zime`), обученный на
+синтетических C-сигнатурах. Веса лежат в `std/neural_ng.weights`; предсказание
+применяется только при достаточной уверенности и не переопределяет
+детерминированные правила или аннотацию `@ng("off")`. Веса пересоздаются
+через `src/ng/neural_train.zime`.
+
+Наглядный пример владения лежит в `examples/ng/`:
+
+```
+cd examples/ng
+../../bin/zime build
+./build/ng_demo
+```
+
+В `main.zime` нет ни одного вызова `demo_buf_free`, но NG находит контракт
+`demo_buf_new -> demo_buf_free` по заголовку и сам вставляет очистку на всех
+путях выхода. В сгенерированном `build/out.c` появляется
+`__attribute__((cleanup(_ng_demo_buf_free)))`, поэтому буфер освобождается и
+при обычном возврате, и при раннем выходе по ошибке:
+
+```
+[lib] demo_buf_new(5, 10)
+report: sum = 15
+[lib] demo_buf_free(a=5, b=10)
+[lib] demo_buf_new(-1, 7)
+report: invalid input, leaving early
+[lib] demo_buf_free(a=-1, b=7)
+```
+
+<h2 align="center"><em>Self-hosted компилятор</em></h2>
+
+Все исходники компилятора лежат в `src/*.zime`: лексер (`lexer.zime`),
+парсер и AST (`parser.zime`), кодогенератор (`codegen.zime`), помощники
+NG-плана и моста AST (`zng_plan.zime`, `ng_ast_bridge.zime`), разрешение
+путей (`paths.zime`) и CLI (`main.zime`). `bin/zime-ng` собирается из
+исходников Zime в `src/ng/` (сканер, анализатор и верификатор NG,
+build/CLI фронтенд и нейросетевой fallback). `bin/zime` обрабатывает
+`__check`, `__ast`, `__transpile` и делегирует `build`, `run`, `check` и `ng`
+в `bin/zime-ng`.
+
+C-исходники в `bootstrap/` нужны только для сборки stage-0 компилятора
+`build/zime-boot`, который транспилирует `src/main.zime` в
+`build/zime_main_gen.c`. Финальный `bin/zime` компилируется исключительно из
+сгенерированного из Zime C-кода, без C-исходников компилятора в линковке.
+`make` собирает оба бинарника, а запуск self-hosted компилятора на
+собственном исходнике побайтово воспроизводит `build/zime_main_gen.c`.
 
 <h1 align="center"><em>VS Code / VSCodium</em></h1>
 
@@ -212,12 +320,6 @@ import "utils.zime"
     `linux_exec_wait`, `linux_execvp_wait`, `linux_shell`,
     `linux_shell_async`, `linux_wait_pid`, `linux_capture`) и `LinuxRun` с
     `linux_run_free` для захвата stdout, stderr и кода возврата shell-команды.
-
-Небольшой пример под Linux лежит в `examples/linux/main.zime`:
-
-```
-./bin/zime run examples/linux/main.zime -e --run "uname -a"
-```
 
 <h1 align="center"><em>Возможности</em></h1>
 

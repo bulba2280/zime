@@ -117,7 +117,7 @@ struct Expr {
         struct { Expr *callee; ExprList args; } call;
         struct { Expr *object; Expr *index; } index;
         struct { Expr *object; char *field; bool arrow; } member;
-        struct { Type *type; Expr *value; } cast;
+        struct { Type *ty; Expr *value; } cast;
         struct { Op op; Expr *operand; } postfix;
         Expr *paren;
     } as;
@@ -131,14 +131,14 @@ typedef struct {
 
 typedef struct {
     char *name;
-    Type *type;
+    Type *ty;
     int line;
     int column;
 } Param;
 
 typedef struct {
     char *name;
-    Type *type;
+    Type *ty;
     int line;
     int column;
 } Field;
@@ -168,7 +168,7 @@ struct Stmt {
 
     union {
         StmtList block;
-        struct { char *name; Type *type; Expr *init; } local;
+        struct { char *name; Type *ty; Expr *init; } loc;
         Expr *expr;
         struct {
             IfBranch *branches;
@@ -180,11 +180,11 @@ struct Stmt {
         struct { Expr *cond; StmtList body; } whiles;
         struct {
             char *var;
-            Type *type;
+            Type *ty;
             Expr *start;
-            Expr *end;
+            Expr *end_expr;
             bool inclusive;
-            Expr *step;
+            Expr *step_expr;
             StmtList body;
         } fors;
         Expr *ret;
@@ -215,7 +215,8 @@ typedef struct {
             Type *ret;
             StmtList body;
             bool is_prototype;
-        } fn;
+            bool ng_off;
+        } func;
         struct {
             char *name;
             Field *fields;
@@ -223,7 +224,7 @@ typedef struct {
             size_t field_cap;
             bool is_forward;
         } structure;
-        struct { char *name; Type *type; } type_alias;
+        struct { char *name; Type *ty; } type_alias;
         char *cimport_path;
         char *import_path;
         char *directive;

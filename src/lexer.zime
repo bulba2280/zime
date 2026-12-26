@@ -1,0 +1,671 @@
+cimport "stdio.h"
+cimport "stdlib.h"
+cimport "string.h"
+
+// Token kind numbers match TokenKind in src/lexer.h.
+
+struct ZToken {
+    kind: i32
+    start: str
+    len: i64
+    line: i32
+    column: i32
+}
+
+struct ZLexer {
+    src: str
+    src_len: i32
+    pos: i32
+    line: i32
+    column: i32
+    error: char[256]
+    has_error: bool
+}
+
+fn zlex_byte(c: char) -> i32 {
+    local u: u8 = (u8)c
+    return (i32)u
+}
+
+fn zlex_peek(l: ZLexer*, offset: i32) -> char {
+    local idx: i32 = l->pos + offset
+    if idx < 0 || idx >= l->src_len {
+        return 0
+    }
+    return l->src[idx]
+}
+
+fn zlex_at_end(l: ZLexer*) -> bool {
+    return l->pos >= l->src_len
+}
+
+fn zlex_take(l: ZLexer*) -> char {
+    if l->pos >= l->src_len {
+        return 0
+    }
+    local c: char = l->src[l->pos]
+    l->pos = l->pos + 1
+    if c == '\n' {
+        l->line = l->line + 1
+        l->column = 1
+    } else {
+        l->column = l->column + 1
+    }
+    return c
+}
+
+fn zlex_is_digit(c: char) -> bool {
+    local v: i32 = zlex_byte(c)
+    return v >= 48 && v <= 57
+}
+
+fn zlex_is_hex(c: char) -> bool {
+    local v: i32 = zlex_byte(c)
+    if v >= 48 && v <= 57 {
+        return true
+    }
+    if v >= 65 && v <= 70 {
+        return true
+    }
+    return v >= 97 && v <= 102
+}
+
+fn zlex_is_alpha(c: char) -> bool {
+    local v: i32 = zlex_byte(c)
+    if v >= 65 && v <= 90 {
+        return true
+    }
+    return v >= 97 && v <= 122
+}
+
+fn zlex_is_ident_start(c: char) -> bool {
+    return zlex_is_alpha(c) || c == '_'
+}
+
+fn zlex_is_ident_char(c: char) -> bool {
+    return zlex_is_alpha(c) || zlex_is_digit(c) || c == '_'
+}
+
+fn zlex_is_expr_end_char(c: char) -> bool {
+    if zlex_is_alpha(c) || zlex_is_digit(c) || c == '_' {
+        return true
+    }
+    return c == ')' || c == ']' || c == '"' || c == '\''
+}
+
+fn zlex_make_token(l: ZLexer*, kind: i32, start: i32, line: i32, col: i32) -> ZToken {
+    local t: ZToken
+    t.kind = kind
+    t.start = l->src + start
+    t.len = (i64)(l->pos - start)
+    t.line = line
+    t.column = col
+    return t
+}
+
+fn zlex_error_token(l: ZLexer*, start: i32, line: i32, col: i32) -> ZToken {
+    local t: ZToken
+    t.kind = 1
+    t.start = l->src + start
+    t.len = (i64)(l->pos - start)
+    t.line = line
+    t.column = col
+    return t
+}
+
+fn zlex_set_error(l: ZLexer*, msg: str) {
+    l->has_error = true
+    snprintf(&l->error[0], 256, "%s", msg)
+}
+
+fn zlex_fail(l: ZLexer*, start: i32, line: i32, col: i32, msg: str) -> ZToken {
+    zlex_set_error(l, msg)
+    return zlex_error_token(l, start, line, col)
+}
+
+fn zlex_unterminated(l: ZLexer*, start: i32, line: i32, col: i32,
+                     name: str) -> ZToken {
+    l->has_error = true
+    snprintf(&l->error[0], 256, "unterminated %s literal", name)
+    return zlex_error_token(l, start, line, col)
+}
+
+fn zlex_unexpected(l: ZLexer*, start: i32, line: i32, col: i32,
+                   c: char) -> ZToken {
+    l->has_error = true
+    local v: i32 = zlex_byte(c)
+    if v >= 32 && v <= 126 {
+        snprintf(&l->error[0], 256, "unexpected character '%c'", c)
+    } else {
+        snprintf(&l->error[0], 256, "unexpected byte 0x%02x", v)
+    }
+    return zlex_error_token(l, start, line, col)
+}
+
+fn zlex_lexeme_eq(l: ZLexer*, start: i32, len: i32, word: str) -> bool {
+    if (i32)strlen(word) ~= len {
+        return false
+    }
+    if len == 0 {
+        return true
+    }
+    return memcmp(l->src + start, word, (usize)len) == 0
+}
+
+fn zlex_keyword_kind(l: ZLexer*, start: i32, len: i32) -> i32 {
+    if zlex_lexeme_eq(l, start, len, "local") {
+        return 55
+    }
+    if zlex_lexeme_eq(l, start, len, "fn") {
+        return 56
+    }
+    if zlex_lexeme_eq(l, start, len, "if") {
+        return 57
+    }
+    if zlex_lexeme_eq(l, start, len, "then") {
+        return 58
+    }
+    if zlex_lexeme_eq(l, start, len, "else") {
+        return 59
+    }
+    if zlex_lexeme_eq(l, start, len, "elseif") {
+        return 60
+    }
+    if zlex_lexeme_eq(l, start, len, "while") {
+        return 61
+    }
+    if zlex_lexeme_eq(l, start, len, "do") {
+        return 62
+    }
+    if zlex_lexeme_eq(l, start, len, "for") {
+        return 63
+    }
+    if zlex_lexeme_eq(l, start, len, "to") {
+        return 64
+    }
+    if zlex_lexeme_eq(l, start, len, "until") {
+        return 65
+    }
+    if zlex_lexeme_eq(l, start, len, "step") {
+        return 66
+    }
+    if zlex_lexeme_eq(l, start, len, "return") {
+        return 67
+    }
+    if zlex_lexeme_eq(l, start, len, "break") {
+        return 68
+    }
+    if zlex_lexeme_eq(l, start, len, "continue") {
+        return 69
+    }
+    if zlex_lexeme_eq(l, start, len, "end") {
+        return 70
+    }
+    if zlex_lexeme_eq(l, start, len, "cimport") {
+        return 71
+    }
+    if zlex_lexeme_eq(l, start, len, "import") {
+        return 72
+    }
+    if zlex_lexeme_eq(l, start, len, "struct") {
+        return 73
+    }
+    if zlex_lexeme_eq(l, start, len, "type") {
+        return 74
+    }
+    if zlex_lexeme_eq(l, start, len, "declare") {
+        return 75
+    }
+    if zlex_lexeme_eq(l, start, len, "and") {
+        return 76
+    }
+    if zlex_lexeme_eq(l, start, len, "or") {
+        return 77
+    }
+    if zlex_lexeme_eq(l, start, len, "not") {
+        return 78
+    }
+    if zlex_lexeme_eq(l, start, len, "nil") {
+        return 79
+    }
+    if zlex_lexeme_eq(l, start, len, "true") {
+        return 80
+    }
+    if zlex_lexeme_eq(l, start, len, "false") {
+        return 81
+    }
+    return 3
+}
+
+fn zlex_identifier(l: ZLexer*, start: i32, line: i32, col: i32) -> ZToken {
+    while zlex_is_ident_char(zlex_peek(l, 0)) {
+        zlex_take(l)
+    }
+    local len: i32 = l->pos - start
+    return zlex_make_token(l, zlex_keyword_kind(l, start, len), start, line, col)
+}
+
+fn zlex_directive(l: ZLexer*, start: i32, line: i32, col: i32) -> ZToken {
+    while not zlex_at_end(l) && zlex_peek(l, 0) ~= '\n' {
+        zlex_take(l)
+    }
+    if zlex_peek(l, 0) == '\n' {
+        zlex_take(l)
+    }
+    return zlex_make_token(l, 8, start, line, col)
+}
+
+fn zlex_quoted(l: ZLexer*, start: i32, line: i32, col: i32) -> ZToken {
+    local quote: char = zlex_peek(l, 0)
+    local name: str = "string"
+    if quote ~= '"' {
+        name = "character"
+    }
+    zlex_take(l)
+
+    while not zlex_at_end(l) && zlex_peek(l, 0) ~= quote {
+        local c: char = zlex_peek(l, 0)
+        if c == '\n' {
+            return zlex_unterminated(l, start, line, col, name)
+        }
+        if c == '\\' {
+            zlex_take(l)
+            if zlex_at_end(l) || zlex_peek(l, 0) == '\n' {
+                return zlex_unterminated(l, start, line, col, name)
+            }
+            zlex_take(l)
+        } else {
+            zlex_take(l)
+        }
+    }
+
+    if zlex_peek(l, 0) ~= quote {
+        return zlex_unterminated(l, start, line, col, name)
+    }
+    zlex_take(l)
+    if quote == '"' {
+        return zlex_make_token(l, 6, start, line, col)
+    }
+    return zlex_make_token(l, 7, start, line, col)
+}
+
+fn zlex_number_suffix(l: ZLexer*) {
+    while zlex_peek(l, 0) == 'u' || zlex_peek(l, 0) == 'U' ||
+          zlex_peek(l, 0) == 'l' || zlex_peek(l, 0) == 'L' {
+        zlex_take(l)
+    }
+}
+
+fn zlex_float_suffix(l: ZLexer*) {
+    while zlex_peek(l, 0) == 'f' || zlex_peek(l, 0) == 'F' ||
+          zlex_peek(l, 0) == 'l' || zlex_peek(l, 0) == 'L' {
+        zlex_take(l)
+    }
+}
+
+fn zlex_number(l: ZLexer*, start: i32, line: i32, col: i32) -> ZToken {
+    local is_float: bool = false
+
+    if zlex_peek(l, 0) == '0' &&
+       (zlex_peek(l, 1) == 'x' || zlex_peek(l, 1) == 'X') {
+        zlex_take(l)
+        zlex_take(l)
+        local digits: i32 = 0
+        while zlex_is_hex(zlex_peek(l, 0)) {
+            zlex_take(l)
+            digits++
+        }
+        if digits == 0 {
+            return zlex_fail(l, start, line, col,
+                             "hexadecimal literal has no digits")
+        }
+    } elseif zlex_peek(l, 0) == '0' &&
+              (zlex_peek(l, 1) == 'b' || zlex_peek(l, 1) == 'B') {
+        zlex_take(l)
+        zlex_take(l)
+        local digits: i32 = 0
+        while zlex_peek(l, 0) == '0' || zlex_peek(l, 0) == '1' {
+            zlex_take(l)
+            digits++
+        }
+        if digits == 0 {
+            return zlex_fail(l, start, line, col,
+                             "binary literal has no digits")
+        }
+        if zlex_is_digit(zlex_peek(l, 0)) {
+            return zlex_fail(l, start, line, col,
+                             "invalid digit in binary literal")
+        }
+    } else {
+        if zlex_peek(l, 0) == '.' {
+            is_float = true
+            zlex_take(l)
+            while zlex_is_digit(zlex_peek(l, 0)) {
+                zlex_take(l)
+            }
+        } elseif zlex_peek(l, 0) == '0' &&
+                  zlex_is_digit(zlex_peek(l, 1)) {
+            zlex_take(l)
+            while zlex_is_digit(zlex_peek(l, 0)) {
+                local digit: char = zlex_take(l)
+                if digit > '7' {
+                    return zlex_fail(l, start, line, col,
+                                     "invalid digit in octal literal")
+                }
+            }
+        } else {
+            while zlex_is_digit(zlex_peek(l, 0)) {
+                zlex_take(l)
+            }
+        }
+
+        if zlex_peek(l, 0) == '.' && zlex_peek(l, 1) ~= '.' {
+            is_float = true
+            zlex_take(l)
+            while zlex_is_digit(zlex_peek(l, 0)) {
+                zlex_take(l)
+            }
+        }
+
+        if zlex_peek(l, 0) == 'e' || zlex_peek(l, 0) == 'E' {
+            is_float = true
+            zlex_take(l)
+            if zlex_peek(l, 0) == '+' || zlex_peek(l, 0) == '-' {
+                zlex_take(l)
+            }
+            if not zlex_is_digit(zlex_peek(l, 0)) {
+                return zlex_fail(l, start, line, col,
+                                 "exponent has no digits")
+            }
+            while zlex_is_digit(zlex_peek(l, 0)) {
+                zlex_take(l)
+            }
+        }
+    }
+
+    if is_float {
+        zlex_float_suffix(l)
+        return zlex_make_token(l, 5, start, line, col)
+    }
+    zlex_number_suffix(l)
+    return zlex_make_token(l, 4, start, line, col)
+}
+
+fn zlex_prefix_decrement_context(l: ZLexer*) -> bool {
+    local i: i32 = l->pos
+    while i > 0 && (l->src[i - 1] == ' ' || l->src[i - 1] == '\t' ||
+                    l->src[i - 1] == '\r') {
+        i--
+    }
+    if i == 0 || l->src[i - 1] == '\n' {
+        return true
+    }
+    local c: char = l->src[i - 1]
+    if c == '=' || c == '(' || c == '[' || c == ',' || c == '{' ||
+       c == ';' || c == '?' || c == ':' || c == '+' || c == '-' ||
+       c == '*' || c == '/' || c == '%' || c == '&' || c == '|' ||
+       c == '^' || c == '!' || c == '~' || c == '<' || c == '>' {
+        return true
+    }
+    return false
+}
+
+fn zlex_operator(l: ZLexer*, start: i32, line: i32, col: i32) -> ZToken {
+    local c: char = zlex_peek(l, 0)
+    local c1: char = zlex_peek(l, 1)
+    local c2: char = zlex_peek(l, 2)
+
+    if c == '<' && c1 == '<' && c2 == '=' {
+        zlex_take(l)
+        zlex_take(l)
+        zlex_take(l)
+        return zlex_make_token(l, 53, start, line, col)
+    }
+    if c == '>' && c1 == '>' && c2 == '=' {
+        zlex_take(l)
+        zlex_take(l)
+        zlex_take(l)
+        return zlex_make_token(l, 54, start, line, col)
+    }
+
+    local two_kind: i32 = 0
+    if c == '=' && c1 == '=' {
+        two_kind = 22
+    } elseif c == '!' && c1 == '=' {
+        two_kind = 23
+    } elseif c == '~' && c1 == '=' {
+        two_kind = 23
+    } elseif c == '<' && c1 == '=' {
+        two_kind = 26
+    } elseif c == '>' && c1 == '=' {
+        two_kind = 27
+    } elseif c == '<' && c1 == '<' {
+        two_kind = 28
+    } elseif c == '>' && c1 == '>' {
+        two_kind = 29
+    } elseif c == '&' && c1 == '&' {
+        two_kind = 40
+    } elseif c == '|' && c1 == '|' {
+        two_kind = 41
+    } elseif c == '+' && c1 == '+' {
+        two_kind = 42
+    } elseif c == '-' && c1 == '>' {
+        two_kind = 44
+    } elseif c == '+' && c1 == '=' {
+        two_kind = 45
+    } elseif c == '-' && c1 == '=' {
+        two_kind = 46
+    } elseif c == '*' && c1 == '=' {
+        two_kind = 47
+    } elseif c == '/' && c1 == '=' {
+        two_kind = 48
+    } elseif c == '%' && c1 == '=' {
+        two_kind = 49
+    } elseif c == '&' && c1 == '=' {
+        two_kind = 50
+    } elseif c == '|' && c1 == '=' {
+        two_kind = 51
+    } elseif c == '^' && c1 == '=' {
+        two_kind = 52
+    }
+    if two_kind ~= 0 {
+        zlex_take(l)
+        zlex_take(l)
+        return zlex_make_token(l, two_kind, start, line, col)
+    }
+
+    local kind: i32 = 1
+    if c == ':' {
+        kind = 10
+    } elseif c == '@' {
+        kind = 9
+    } elseif c == ';' {
+        kind = 11
+    } elseif c == ',' {
+        kind = 12
+    } elseif c == '.' {
+        kind = 13
+    } elseif c == '?' {
+        kind = 14
+    } elseif c == '[' {
+        kind = 15
+    } elseif c == ']' {
+        kind = 16
+    } elseif c == '(' {
+        kind = 17
+    } elseif c == ')' {
+        kind = 18
+    } elseif c == '{' {
+        kind = 19
+    } elseif c == '}' {
+        kind = 20
+    } elseif c == '=' {
+        kind = 21
+    } elseif c == '<' {
+        kind = 24
+    } elseif c == '>' {
+        kind = 25
+    } elseif c == '+' {
+        kind = 30
+    } elseif c == '-' {
+        kind = 31
+    } elseif c == '*' {
+        kind = 32
+    } elseif c == '/' {
+        kind = 33
+    } elseif c == '%' {
+        kind = 34
+    } elseif c == '&' {
+        kind = 35
+    } elseif c == '|' {
+        kind = 36
+    } elseif c == '^' {
+        kind = 37
+    } elseif c == '~' {
+        kind = 38
+    } elseif c == '!' {
+        kind = 39
+    }
+
+    if kind ~= 1 {
+        zlex_take(l)
+        return zlex_make_token(l, kind, start, line, col)
+    }
+    zlex_take(l)
+    return zlex_unexpected(l, start, line, col, c)
+}
+
+fn zlex_next_token(l: ZLexer*) -> ZToken {
+    while true {
+        if l->has_error {
+            return zlex_error_token(l, l->pos, l->line, l->column)
+        }
+        local c: char = zlex_peek(l, 0)
+        if c == 0 {
+            return zlex_make_token(l, 0, l->pos, l->line, l->column)
+        }
+        if c == ' ' || c == '\t' || c == '\r' {
+            zlex_take(l)
+            continue
+        }
+        if c == '\n' {
+            local start: i32 = l->pos
+            local line: i32 = l->line
+            local col: i32 = l->column
+            zlex_take(l)
+            return zlex_make_token(l, 2, start, line, col)
+        }
+        if c == '/' && zlex_peek(l, 1) == '/' {
+            while not zlex_at_end(l) && zlex_peek(l, 0) ~= '\n' {
+                zlex_take(l)
+            }
+            continue
+        }
+        if c == '-' && zlex_peek(l, 1) == '-' {
+            if l->pos > 0 {
+                local prev: char = l->src[l->pos - 1]
+                local postfix: bool = zlex_is_expr_end_char(prev)
+                local prefix: bool = false
+                if not postfix {
+                    prefix = zlex_is_ident_start(zlex_peek(l, 2)) &&
+                             zlex_prefix_decrement_context(l)
+                }
+                if postfix || prefix {
+                    local start: i32 = l->pos
+                    local line: i32 = l->line
+                    local col: i32 = l->column
+                    zlex_take(l)
+                    zlex_take(l)
+                    return zlex_make_token(l, 43, start, line, col)
+                }
+            }
+            while not zlex_at_end(l) && zlex_peek(l, 0) ~= '\n' {
+                zlex_take(l)
+            }
+            continue
+        }
+        break
+    }
+
+    local start: i32 = l->pos
+    local line: i32 = l->line
+    local col: i32 = l->column
+    local c: char = zlex_peek(l, 0)
+
+    if c == '#' {
+        return zlex_directive(l, start, line, col)
+    }
+    if zlex_is_ident_start(c) {
+        return zlex_identifier(l, start, line, col)
+    }
+    if zlex_is_digit(c) ||
+       (c == '.' && zlex_is_digit(zlex_peek(l, 1))) {
+        return zlex_number(l, start, line, col)
+    }
+    if c == '"' || c == '\'' {
+        return zlex_quoted(l, start, line, col)
+    }
+    return zlex_operator(l, start, line, col)
+}
+
+fn zlex_new(src: str) -> char* {
+    if src == nil {
+        return nil
+    }
+    local l: ZLexer* = (ZLexer*)calloc(1, sizeof(ZLexer))
+    if l == nil {
+        return nil
+    }
+    l->src = src
+    l->src_len = (i32)strlen(src)
+    l->line = 1
+    l->column = 1
+    return (char*)l
+}
+
+fn zlex_free(handle: char*) {
+    if handle ~= nil {
+        free((void*)handle)
+    }
+}
+
+fn zlex_next(handle: char*, out_kind: i32*, out_start: str*,
+             out_len: i64*, out_line: i32*, out_col: i32*) {
+    if handle == nil {
+        if out_kind ~= nil {
+            out_kind[0] = 1
+        }
+        if out_len ~= nil {
+            out_len[0] = 0
+        }
+        return
+    }
+    local l: ZLexer* = (ZLexer*)handle
+    local t: ZToken = zlex_next_token(l)
+    if out_kind ~= nil {
+        out_kind[0] = t.kind
+    }
+    if out_start ~= nil {
+        out_start[0] = t.start
+    }
+    if out_len ~= nil {
+        out_len[0] = t.len
+    }
+    if out_line ~= nil {
+        out_line[0] = t.line
+    }
+    if out_col ~= nil {
+        out_col[0] = t.column
+    }
+}
+
+fn zlex_error(handle: char*) -> str {
+    if handle == nil {
+        return nil
+    }
+    local l: ZLexer* = (ZLexer*)handle
+    if not l->has_error {
+        return nil
+    }
+    return (str)&l->error[0]
+}

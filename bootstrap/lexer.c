@@ -1,3 +1,4 @@
+// Bootstrap seed lexer: builds build/zime-boot only.
 #include "lexer.h"
 
 #include <ctype.h>
@@ -304,6 +305,7 @@ static Token lex_operator(Lexer *l, const char *start, int line, int col) {
     TokenKind kind = TOK_ERROR;
     switch (c) {
         case ':': kind = TOK_COLON; break;
+        case '@': kind = TOK_AT; break;
         case ';': kind = TOK_SEMICOLON; break;
         case ',': kind = TOK_COMMA; break;
         case '.': kind = TOK_DOT; break;
@@ -420,4 +422,8 @@ Token next_token(Lexer *l) {
         return lex_quoted(l, start, line, col);
 
     return lex_operator(l, start, line, col);
+}
+
+void lexer_free(Lexer *l) {
+    (void)l;
 }

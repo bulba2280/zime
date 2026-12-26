@@ -13,6 +13,7 @@ typedef enum {
     TOK_STRING,
     TOK_CHAR,
     TOK_DIRECTIVE,
+    TOK_AT,
 
     TOK_COLON,
     TOK_SEMICOLON,
@@ -99,6 +100,7 @@ typedef struct {
 } Token;
 
 typedef struct {
+    void *impl;
     const char *src;
     size_t pos;
     int line;
@@ -108,4 +110,5 @@ typedef struct {
 } Lexer;
 
 void lexer_init(Lexer *l, const char *src);
+void lexer_free(Lexer *l);
 Token next_token(Lexer *l);

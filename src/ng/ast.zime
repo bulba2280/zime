@@ -1,0 +1,225 @@
+cimport "stdlib.h"
+cimport "string.h"
+
+import "std/str"
+import "util"
+
+struct NgNode {
+    kind: i32
+    text: str
+    first: i32
+    next: i32
+}
+
+struct NgTree {
+    nodes: NgNode*
+    count: i32
+    cap: i32
+    src: str
+    pos: i32
+    len: i32
+    error: bool
+}
+
+fn ng_ast_init(t: NgTree*) {
+    t->nodes = nil
+    t->count = 0
+    t->cap = 0
+    t->src = nil
+    t->pos = 0
+    t->len = 0
+    t->error = false
+}
+
+fn ng_ast_free(t: NgTree*) {
+    if t == nil {
+        return
+    }
+    local i: i32 = 0
+    while i < t->count {
+        if t->nodes[i].text ~= nil {
+            free((void*)t->nodes[i].text)
+        }
+        i++
+    }
+    if t->nodes ~= nil {
+        free((void*)t->nodes)
+    }
+    ng_ast_init(t)
+}
+
+fn ng_ast_skip_ws(t: NgTree*) {
+    while t->pos < t->len {
+        local c: i32 = (i32)t->src[t->pos]
+        if not ng_is_space(c) {
+            break
+        }
+        t->pos++
+    }
+}
+
+fn ng_ast_new_node(t: NgTree*, kind: i32, text: str) -> i32 {
+    if t->count == t->cap {
+        local cap: i32 = 64
+        if t->cap > 0 {
+            cap = t->cap * 2
+        }
+        local nodes: NgNode* = (NgNode*)realloc((void*)t->nodes, (usize)cap * sizeof(NgNode))
+        if nodes == nil {
+            t->error = true
+            return -1
+        }
+        t->nodes = nodes
+        t->cap = cap
+    }
+    local idx: i32 = t->count
+    t->count++
+    t->nodes[idx].kind = kind
+    t->nodes[idx].text = ng_dup(text)
+    t->nodes[idx].first = -1
+    t->nodes[idx].next = -1
+    return idx
+}
+
+fn ng_ast_append_child(t: NgTree*, parent: i32, child: i32) {
+    if parent < 0 || child < 0 {
+        return
+    }
+    if t->nodes[parent].first < 0 {
+        t->nodes[parent].first = child
+        return
+    }
+    local cur: i32 = t->nodes[parent].first
+    while t->nodes[cur].next >= 0 {
+        cur = t->nodes[cur].next
+    }
+    t->nodes[cur].next = child
+}
+
+fn ng_ast_read_token(t: NgTree*, buf: char*, max: i32) -> i32 {
+    local n: i32 = 0
+    while t->pos < t->len {
+        local c: char = t->src[t->pos]
+        if ng_is_space((i32)c) || c == '(' || c == ')' {
+            break
+        }
+        if n + 1 < max {
+            buf[n] = c
+            n++
+        }
+        t->pos++
+    }
+    buf[n] = 0
+    return n
+}
+
+fn ng_ast_parse_node(t: NgTree*) -> i32 {
+    if t->error {
+        return -1
+    }
+    ng_ast_skip_ws(t)
+    if t->pos >= t->len {
+        return -1
+    }
+    if t->src[t->pos] == ')' {
+        return -1
+    }
+    if t->src[t->pos] ~= '(' {
+        local atom: char[256]
+        local n: i32 = ng_ast_read_token(t, &atom[0], 256)
+        if n <= 0 {
+            t->error = true
+            return -1
+        }
+        return ng_ast_new_node(t, 0, (str)&atom[0])
+    }
+
+    t->pos++
+    ng_ast_skip_ws(t)
+    local kind: char[256]
+    local n: i32 = ng_ast_read_token(t, &kind[0], 256)
+    if n <= 0 {
+        t->error = true
+        return -1
+    }
+    local parent: i32 = ng_ast_new_node(t, 1, (str)&kind[0])
+    if parent < 0 {
+        return -1
+    }
+    while true {
+        ng_ast_skip_ws(t)
+        if t->pos >= t->len {
+            t->error = true
+            return -1
+        }
+        if t->src[t->pos] == ')' {
+            t->pos++
+            break
+        }
+        local child: i32 = ng_ast_parse_node(t)
+        if child < 0 {
+            t->error = true
+            return -1
+        }
+        ng_ast_append_child(t, parent, child)
+    }
+    return parent
+}
+
+fn ng_ast_parse(text: str, t: NgTree*) -> i32 {
+    ng_ast_init(t)
+    if text == nil {
+        return -1
+    }
+    t->src = text
+    t->len = str_len(text)
+    local root: i32 = ng_ast_parse_node(t)
+    if root < 0 || t->error {
+        return -1
+    }
+    ng_ast_skip_ws(t)
+    if t->pos < t->len {
+        t->error = true
+        return -1
+    }
+    return root
+}
+
+fn ng_node_child(t: NgTree*, node: i32, index: i32) -> i32 {
+    if node < 0 {
+        return -1
+    }
+    local cur: i32 = t->nodes[node].first
+    local i: i32 = 0
+    while cur >= 0 && i < index {
+        cur = t->nodes[cur].next
+        i++
+    }
+    return cur
+}
+
+fn ng_node_is(t: NgTree*, node: i32, kind: str) -> bool {
+    if node < 0 || t->nodes[node].kind ~= 1 {
+        return false
+    }
+    return strcmp(t->nodes[node].text, kind) == 0
+}
+
+fn ng_node_is_atom(t: NgTree*, node: i32) -> bool {
+    return node >= 0 && t->nodes[node].kind == 0
+}
+
+fn ng_node_atom(t: NgTree*, node: i32) -> str {
+    if node < 0 || t->nodes[node].kind ~= 0 {
+        return nil
+    }
+    return t->nodes[node].text
+}
+
+fn ng_node_int(t: NgTree*, node: i32) -> i32 {
+    local s: str = ng_node_atom(t, node)
+    if s == nil {
+        return 0
+    }
+    return str_to_i32(s)
+}
