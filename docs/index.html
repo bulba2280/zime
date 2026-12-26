@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zime | Zime</title>
-<meta name="description" content="Zime programming language documentation">
+<title>Zime documentation</title>
+<meta name="description" content="Zime documentation: a small compiled programming language with Lua-like syntax, transpiled to C23.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <script>
 try {
@@ -16,15 +16,12 @@ try {
 </head>
 <body>
 <header class="topbar">
-  <div class="topbar__left">
-    <a class="brand" href="index.html">zime</a>
-    <span class="crumb">/ docs</span>
-  </div>
-  <nav class="tabs" aria-label="Page">
+  <nav class="tabs tabs-left" aria-label="Page">
     <a class="tab active" href="#">Page</a>
     <a class="tab" href="https://github.com/bulba2280/zime/issues">Discussion</a>
   </nav>
   <div class="search-box">
+    <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
     <input id="site-search" type="search" placeholder="Search Zime" aria-label="Search Zime" autocomplete="off">
     <div id="search-results" class="search-results" hidden></div>
   </div>
@@ -32,6 +29,7 @@ try {
     <nav class="tabs" aria-label="View source">
       <a class="tab active" href="#">Read</a>
       <a class="tab" href="https://github.com/bulba2280/zime/blob/main/docs/zime.en.md">View source</a>
+      <a class="tab" href="https://github.com/bulba2280/zime/commits/main/docs/zime.en.md">History</a>
     </nav>
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme" title="Toggle theme">
       <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>
@@ -41,6 +39,16 @@ try {
 </header>
 <div class="layout">
   <aside class="sidebar">
+    <div class="sidebar-logo">
+      <a class="logo-link" href="index.html" aria-label="Zime">
+        <img class="logo-dark" src="assets/zime-white.svg" alt="" width="46" height="46">
+        <img class="logo-light" src="assets/zime.svg" alt="" width="46" height="46">
+      </a>
+      <div class="logo-text">
+        <a class="logo-title" href="index.html">Zime</a>
+        <div class="logo-sub">Zime Wiki</div>
+      </div>
+    </div>
     <nav class="sidebar-nav" aria-label="Navigation">
       <h3>Navigation</h3>
       <ul><li><a href="#installation">Installation</a></li><li><a href="#command-line">Command line</a></li><li><a href="#language">Language</a></li><li><a href="#standard-library">Standard library</a></li><li><a href="#building">Building</a></li><li><a href="#c-interoperability">C interoperability</a></li><li><a href="#neirog">NeiroG</a></li><li><a href="#examples">Examples</a></li><li><a href="#compiler-internals">Compiler internals</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#see-also">See also</a></li></ul>
@@ -64,9 +72,10 @@ try {
   <main class="page">
     <article class="content">
 <h1 id="top">Zime</h1>
+<div class="site-sub">From Zime Wiki</div>
 <p><strong>Languages:</strong> English | <a href="ru.html">Русский</a></p>
 <p>Zime is a compiled programming language with Lua-flavoured syntax and C23 semantics. Source code is transpiled to C and built with the system compiler (<code>gcc</code>, MinGW). There is no garbage collector, virtual machine, or global variables; the programmer manages memory. The built-in NeiroG (NG) ownership analyser can insert cleanup for C resources at compile time.</p>
-<nav class="toc" aria-label="Contents"><div class="toc-title">Contents</div><ol><li><a href="#installation">Installation</a><ol class="toc-sub"><li><a href="#installation-install-script">Install script</a></li><li><a href="#installation-building-from-source">Building from source</a></li></ol></li><li><a href="#command-line">Command line</a></li><li><a href="#language">Language</a><ol class="toc-sub"><li><a href="#language-comments-and-literals">Comments and literals</a></li><li><a href="#language-types">Types</a></li><li><a href="#language-declarations-and-scope">Declarations and scope</a></li><li><a href="#language-operators">Operators</a></li><li><a href="#language-control-flow">Control flow</a></li><li><a href="#language-functions">Functions</a></li><li><a href="#language-modules-and-imports">Modules and imports</a></li><li><a href="#language-pointers-and-arrays">Pointers and arrays</a></li><li><a href="#language-dynamic-memory">Dynamic memory</a></li><li><a href="#language-structs">Structs</a></li><li><a href="#language-neirog-annotations">NeiroG annotations</a></li></ol></li><li><a href="#standard-library">Standard library</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li></ol></li><li><a href="#building">Building</a><ol class="toc-sub"><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows-cross-compilation">Windows cross-compilation</a></li></ol></li><li><a href="#c-interoperability">C interoperability</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-modes">Modes</a></li><li><a href="#neirog-contracts">Contracts</a></li><li><a href="#neirog-commands-and-cache">Commands and cache</a></li><li><a href="#neirog-neural-fallback">Neural fallback</a></li><li><a href="#neirog-limitations">Limitations</a></li><li><a href="#neirog-example-examples-ng">Example: examples/ng</a></li></ol></li><li><a href="#examples">Examples</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-other-examples">Other examples</a></li></ol></li><li><a href="#compiler-internals">Compiler internals</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#see-also">See also</a></li></ol></nav>
+<nav class="toc" aria-label="Contents"><div class="toc-head"><span class="toc-title">Contents</span><button class="toc-toggle" type="button" aria-expanded="true" data-hide="[hide]" data-show="[show]">[hide]</button></div><ol><li><a href="#installation">Installation</a><ol class="toc-sub"><li><a href="#installation-install-script">Install script</a></li><li><a href="#installation-building-from-source">Building from source</a></li></ol></li><li><a href="#command-line">Command line</a></li><li><a href="#language">Language</a><ol class="toc-sub"><li><a href="#language-comments-and-literals">Comments and literals</a></li><li><a href="#language-types">Types</a></li><li><a href="#language-declarations-and-scope">Declarations and scope</a></li><li><a href="#language-operators">Operators</a></li><li><a href="#language-control-flow">Control flow</a></li><li><a href="#language-functions">Functions</a></li><li><a href="#language-modules-and-imports">Modules and imports</a></li><li><a href="#language-pointers-and-arrays">Pointers and arrays</a></li><li><a href="#language-dynamic-memory">Dynamic memory</a></li><li><a href="#language-structs">Structs</a></li><li><a href="#language-neirog-annotations">NeiroG annotations</a></li></ol></li><li><a href="#standard-library">Standard library</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li></ol></li><li><a href="#building">Building</a><ol class="toc-sub"><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows-cross-compilation">Windows cross-compilation</a></li></ol></li><li><a href="#c-interoperability">C interoperability</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-modes">Modes</a></li><li><a href="#neirog-contracts">Contracts</a></li><li><a href="#neirog-commands-and-cache">Commands and cache</a></li><li><a href="#neirog-neural-fallback">Neural fallback</a></li><li><a href="#neirog-limitations">Limitations</a></li><li><a href="#neirog-example-examples-ng">Example: examples/ng</a></li></ol></li><li><a href="#examples">Examples</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-other-examples">Other examples</a></li></ol></li><li><a href="#compiler-internals">Compiler internals</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#see-also">See also</a></li></ol></nav>
 <h2 id="installation">Installation</h2>
 <h3 id="installation-install-script">Install script</h3>
 <pre class="code"><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh</code></pre>
@@ -76,7 +85,7 @@ zime run main.zime</code></pre>
 <h3 id="installation-building-from-source">Building from source</h3>
 <p>Requirements: <code>gcc</code> with <code>-std=c23</code> support, <code>make</code>, <code>sh</code>. The <code>vendor/flib/lib/libflib.a</code> library is already in the repository.</p>
 <pre class="code"><code class="language-bash">make
-./bin/zime run examples/import/main.zime</code></pre>
+./bin/zime check src/main.zime</code></pre>
 <p><code>make</code> builds <code>bin/zime</code> and <code>bin/zime-ng</code>. To clean generated files:</p>
 <pre class="code"><code class="language-bash">make clean</code></pre>
 <p><code>make clean</code> removes only the generated directories <code>build/</code> and <code>src/ng/build/</code>.</p>
@@ -338,10 +347,10 @@ fn legacy_wrapper(p: void*) -&gt; i32 {
 <p><code>include</code>, <code>csrc</code>, <code>lib</code>, <code>define</code>, <code>flag</code>, <code>cflag</code>, <code>ldflag</code>, and <code>pkg</code> may be repeated. Unknown keys are ignored; an invalid <code>target</code> stops the build:</p>
 <pre class="code"><code class="language-text">Unknown target: plan9 (expected linux or windows)</code></pre>
 <p>Compiler argument order: compiler, <code>-std=...</code>, <code>-static</code> for Windows, <code>build/out.c</code>, <code>csrc</code>, <code>-I</code>, <code>-D</code>, <code>flag</code>, <code>lib</code>, <code>pkg-config --cflags --libs</code> output, <code>ldflag</code>, <code>-o out</code>. If the generated code includes <code>flib.h</code> and no paths were set, the <code>vendor/flib</code> include path and <code>libflib.a</code> are added automatically; <code>math.h</code> causes <code>-lm</code> to be appended.</p>
-<p>Repository root <code>build.zime</code>:</p>
-<pre class="code"><code class="language-lua">-- Example project configuration for examples/zfetch.
-entry    "examples/zfetch/main.zime"
-out      "build/zfetch"
+<p>Example <code>build.zime</code>:</p>
+<pre class="code"><code class="language-lua">-- Example project configuration.
+entry    "main.zime"
+out      "build/app"
 target   "linux"
 compiler "gcc"
 std      "c23"
@@ -546,8 +555,7 @@ fn main() -&gt; i32 {
     return 0
 }</code></pre>
 <p>Build and run:</p>
-<pre class="code"><code class="language-bash">cd examples/ng
-../../bin/zime build
+<pre class="code"><code class="language-bash">zime build
 ./build/ng_demo</code></pre>
 <p>Output:</p>
 <pre class="code"><code class="language-text">[lib] demo_buf_new(5, 10)
@@ -576,6 +584,7 @@ demo_buf_push = sinks(0)</code></pre>
 cat build/ng/plan.txt</code></pre>
 <p><code>main.zime</code> has no calls to <code>demo_buf_free</code>, yet the buffer is released both on the normal return from <code>report(5, 10)</code> and on the early return in <code>report(-1, 7)</code>.</p>
 <h2 id="examples">Examples</h2>
+<p>All examples are hosted on this page; the repository contains only the compiler, toolchain and standard library sources.</p>
 <h3 id="examples-examples-linux">examples/linux</h3>
 <p>Complete source of <code>examples/linux/main.zime</code>:</p>
 <pre class="code"><code class="language-lua">import "std/args"
@@ -643,9 +652,9 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
     args_free(&amp;a)
     return 0
 }</code></pre>
-<pre class="code"><code class="language-bash">./bin/zime run examples/linux/main.zime
-./bin/zime run examples/linux/main.zime -e PATH
-./bin/zime run examples/linux/main.zime --run "uname -a"</code></pre>
+<pre class="code"><code class="language-bash">zime run main.zime
+zime run main.zime -e PATH
+zime run main.zime --run "uname -a"</code></pre>
 <h3 id="examples-examples-zfetch">examples/zfetch</h3>
 <p><code>examples/zfetch/main.zime</code> uses <code>cimport</code> with the <code>flib</code> library, pointer arithmetic, and explicit memory release:</p>
 <pre class="code"><code class="language-lua">cimport "stdio.h"
@@ -723,11 +732,9 @@ fn main() -&gt; i32
 
     return 0
 end</code></pre>
-<pre class="code"><code class="language-bash">./bin/zime run examples/zfetch/main.zime
-./bin/zime build
-./build/zfetch</code></pre>
+<pre class="code"><code class="language-bash">zime run main.zime</code></pre>
 <h3 id="examples-other-examples">Other examples</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>File</th><th>Section</th></tr></thead><tbody><tr><td><code>examples/import/main.zime</code>, <code>examples/import/math.zime</code></td><td>"Modules and imports"</td></tr><tr><td><code>examples/linux/main.zime</code></td><td>"Examples: examples/linux"</td></tr><tr><td><code>examples/zfetch/main.zime</code></td><td>"Examples: examples/zfetch"</td></tr><tr><td><code>examples/ng/main.zime</code>, <code>build.zime</code>, <code>include/demo_buf.h</code>, <code>demo_buf.c</code></td><td>"NeiroG: examples/ng"</td></tr><tr><td><code>build.zime</code></td><td>"Building: build.zime"</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Example</th><th>Section</th></tr></thead><tbody><tr><td><code>examples/import/main.zime</code>, <code>examples/import/math.zime</code></td><td>"Modules and imports"</td></tr><tr><td><code>examples/linux/main.zime</code></td><td>"Examples: examples/linux"</td></tr><tr><td><code>examples/zfetch/main.zime</code></td><td>"Examples: examples/zfetch"</td></tr><tr><td><code>examples/ng/main.zime</code>, <code>build.zime</code>, <code>include/demo_buf.h</code>, <code>demo_buf.c</code></td><td>"NeiroG: examples/ng"</td></tr><tr><td><code>build.zime</code></td><td>"Building: build.zime"</td></tr></tbody></table></div>
 <h2 id="compiler-internals">Compiler internals</h2>
 <pre class="code"><code class="language-text">src/                  compiler core in Zime
   lexer.zime          lexer
@@ -754,7 +761,6 @@ src/ng/               self-hosted build and NG front end
 
 bootstrap/            C seed compiler (stage 0 only)
 std/                  standard library in Zime
-examples/             examples
 bin/                  built zime and zime-ng binaries</code></pre>
 <p>Program pipeline:</p>
 <ol><li><code>src/lexer.zime</code> splits source into tokens.</li><li><code>src/parser.zime</code> builds the AST and expands <code>import</code>.</li><li>With NG enabled, <code>bin/zime-ng</code> runs <code>zime __ast</code>, scans contracts, analyses the AST, and writes <code>build/ng/plan.txt</code>.</li><li><code>src/codegen.zime</code> emits <code>build/out.c</code>, applying the NG plan.</li><li>The selected C compiler builds <code>build/out.c</code> and <code>csrc</code> into <code>out</code>.</li></ol>
@@ -768,7 +774,7 @@ diff build/zime_main_gen.c build/self.c</code></pre>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <ul><li><strong><code>No file specified and build.zime not found</code></strong>: pass a file explicitly: <code>zime run main.zime</code> or <code>zime build main.zime</code>.</li><li><strong><code>Unknown target: ...</code></strong>: <code>target</code> accepts only <code>linux</code> and <code>windows</code>.</li><li><strong>Program arguments are not reaching <code>main</code></strong>: separate them with <code>--</code> when running from <code>build.zime</code>: <code>zime run -- --name zime</code>.</li><li><strong><code>Unknown NeiroG mode</code></strong>: valid modes are <code>off</code>, <code>auto</code>, <code>strict</code>.</li><li><strong><code>fopen</code>/<code>malloc</code> results are not cleaned up</strong>: enable <code>ng "auto"</code> or add a contract to <code>ng.contracts</code>; for functions with manual memory management use <code>@ng("off")</code>.</li><li><strong>A string is not freed</strong>: check the paired function in the "Dynamic memory" table.</li><li><strong><code>free</code> warns on <code>str</code></strong>: cast to <code>void*</code>: <code>free((void*)s)</code>.</li><li><strong>A comment <code>--text</code> is parsed as an operator</strong>: leave a space after <code>--</code> or use <code>//</code>.</li><li><strong>A variable named <code>step</code> fails to declare</strong>: <code>step</code> is reserved for <code>for</code> loops; use another name such as <code>stride</code>.</li><li><strong>Windows build basics</strong>: install <code>mingw-w64</code>, set <code>target "windows"</code>, and run the <code>.exe</code> under <code>wine</code>. <code>std/linux</code>, <code>std/fs</code>, and <code>vendor/flib</code> do not build for Windows.</li><li><strong><code>bin/zime-ng</code> is missing</strong>: run <code>make</code> or install with <code>install.sh</code>.</li><li><strong><code>std/windows</code> does not build on Linux</strong>: the module needs MinGW headers and <code>target "windows"</code> or <code>build-windows.sh</code>.</li></ul>
 <h2 id="see-also">See also</h2>
-<ul><li><a href="https://github.com/bulba2280/zime/blob/main/README.md">README (English)</a> | <a href="https://github.com/bulba2280/zime/blob/main/README.ru.md">README (Russian)</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/examples">Example sources</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/std">Standard library</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/editors/vscode">VS Code extension</a></li><li><a href="https://github.com/bulba2280/zime/blob/main/LICENSE">MIT license</a></li></ul>
+<ul><li><a href="https://github.com/bulba2280/zime/blob/main/README.md">README (English)</a> | <a href="https://github.com/bulba2280/zime/blob/main/README.ru.md">README (Russian)</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/std">Standard library</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/editors/vscode">VS Code extension</a></li><li><a href="https://github.com/bulba2280/zime/blob/main/LICENSE">MIT license</a></li></ul>
     </article>
     <footer class="footer">Zime documentation. MIT license.</footer>
   </main>

@@ -31,7 +31,7 @@ zime run main.zime
 
 ```bash
 make
-./bin/zime run examples/import/main.zime
+./bin/zime check src/main.zime
 ```
 
 `make` собирает `bin/zime` и `bin/zime-ng`. Очистка:
@@ -684,12 +684,12 @@ Unknown target: plan9 (expected linux or windows)
 автоматически добавляются путь и `libflib.a` из `vendor/flib`, если они не
 заданы; при наличии `math.h` добавляется `-lm`.
 
-Корневой `build.zime` репозитория:
+Пример `build.zime`:
 
 ```lua
--- Example project configuration for examples/zfetch.
-entry    "examples/zfetch/main.zime"
-out      "build/zfetch"
+-- Example project configuration.
+entry    "main.zime"
+out      "build/app"
 target   "linux"
 compiler "gcc"
 std      "c23"
@@ -1046,8 +1046,7 @@ fn main() -> i32 {
 Сборка и запуск:
 
 ```bash
-cd examples/ng
-../../bin/zime build
+zime build
 ./build/ng_demo
 ```
 
@@ -1103,6 +1102,9 @@ cat build/ng/plan.txt
 возврате `report(5, 10)`, и при раннем возврате в `report(-1, 7)`.
 
 ## Примеры
+
+Все примеры опубликованы на этой странице; в репозитории лежат только
+исходники компилятора, тулчейна и стандартной библиотеки.
 
 ### examples/linux
 
@@ -1177,9 +1179,9 @@ fn main(argc: i32, argv: str*) -> i32 {
 ```
 
 ```bash
-./bin/zime run examples/linux/main.zime
-./bin/zime run examples/linux/main.zime -e PATH
-./bin/zime run examples/linux/main.zime --run "uname -a"
+zime run main.zime
+zime run main.zime -e PATH
+zime run main.zime --run "uname -a"
 ```
 
 ### examples/zfetch
@@ -1266,14 +1268,12 @@ end
 ```
 
 ```bash
-./bin/zime run examples/zfetch/main.zime
-./bin/zime build
-./build/zfetch
+zime run main.zime
 ```
 
 ### Остальные примеры
 
-| Файл | Раздел |
+| Пример | Раздел |
 | :--- | :--- |
 | `examples/import/main.zime`, `examples/import/math.zime` | «Модули и импорт» |
 | `examples/linux/main.zime` | «Примеры: examples/linux» |
@@ -1309,7 +1309,6 @@ src/ng/               self-hosted фронтенд сборки и NG
 
 bootstrap/            C seed компилятора (только stage 0)
 std/                  стандартная библиотека на Zime
-examples/             примеры
 bin/                  собранные zime и zime-ng
 ```
 
@@ -1371,7 +1370,6 @@ diff build/zime_main_gen.c build/self.c
 ## См. также
 
 * [README (русский)](../README.ru.md) | [README (English)](../README.md)
-* [Исходники примеров](../examples)
 * [Стандартная библиотека](../std)
 * [Расширение VS Code](../editors/vscode)
 * [Лицензия MIT](../LICENSE)

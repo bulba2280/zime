@@ -1,5 +1,0 @@
-entry   "main.zime"
-out     "build/ng_demo"
-include "include"
-csrc    "demo_buf.c"
-ng      "auto"

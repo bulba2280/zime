@@ -14,7 +14,7 @@ PAGES = [
         "source": "zime.en.md",
         "output": "index.html",
         "lang": "en",
-        "title": "Zime",
+        "title": "Zime documentation",
         "toc": "Contents",
         "labels": {
             "navigation": "Navigation",
@@ -28,6 +28,11 @@ PAGES = [
             "issues": "Report an issue",
             "search": "Search Zime",
             "theme": "Toggle theme",
+            "site_sub": "From Zime Wiki",
+            "history": "History",
+            "toc_hide": "[hide]",
+            "toc_show": "[show]",
+            "description": "Zime documentation: a small compiled programming language with Lua-like syntax, transpiled to C23.",
             "footer": "Zime documentation. MIT license.",
             "source_file": "zime.en.md",
             "other_lang": "ru.html",
@@ -39,7 +44,7 @@ PAGES = [
         "source": "zime.ru.md",
         "output": "ru.html",
         "lang": "ru",
-        "title": "Zime",
+        "title": "Документация Zime",
         "toc": "Содержание",
         "labels": {
             "navigation": "Навигация",
@@ -53,6 +58,11 @@ PAGES = [
             "issues": "Сообщить об ошибке",
             "search": "Поиск по Zime",
             "theme": "Сменить тему",
+            "site_sub": "Материал из Zime Wiki",
+            "history": "История",
+            "toc_hide": "[скрыть]",
+            "toc_show": "[показать]",
+            "description": "Документация Zime: небольшой компилируемый язык с синтаксисом в духе Lua, транспилируемый в C23.",
             "footer": "Документация Zime. Лицензия MIT.",
             "source_file": "zime.ru.md",
             "other_lang": "index.html",
@@ -352,9 +362,18 @@ def build_page(page: dict) -> tuple[str, list[tuple[str, str]]]:
     toc_title = page["toc"]
     toc_html = (
         f'<nav class="toc" aria-label="{toc_title}">'
-        f'<div class="toc-title">{toc_title}</div><ol>{"".join(toc_items)}</ol></nav>'
+        f'<div class="toc-head"><span class="toc-title">{toc_title}</span>'
+        f'<button class="toc-toggle" type="button" aria-expanded="true" '
+        f'data-hide="{labels["toc_hide"]}" data-show="{labels["toc_show"]}">'
+        f'{labels["toc_hide"]}</button></div>'
+        f'<ol>{"".join(toc_items)}</ol></nav>'
     )
     body = re.sub(r"<!--TOC:\d+-->", lambda _: toc_html, body, count=1)
+    body = body.replace(
+        '<h1 id="top">Zime</h1>',
+        f'<h1 id="top">Zime</h1>\n<div class="site-sub">{labels["site_sub"]}</div>',
+        1,
+    )
 
     sidebar_links = "".join(
         f'<li><a href="#{hid}">{html.escape(title)}</a></li>' for hid, title in h2
@@ -368,8 +387,8 @@ def build_page(page: dict) -> tuple[str, list[tuple[str, str]]]:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(title_text)} | Zime</title>
-<meta name="description" content="Zime programming language documentation">
+<title>{html.escape(title_text)}</title>
+<meta name="description" content="{html.escape(labels['description'])}">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <script>
 try {{
@@ -381,15 +400,12 @@ try {{
 </head>
 <body>
 <header class="topbar">
-  <div class="topbar__left">
-    <a class="brand" href="{page['output']}">zime</a>
-    <span class="crumb">/ docs</span>
-  </div>
-  <nav class="tabs" aria-label="{labels['page']}">
+  <nav class="tabs tabs-left" aria-label="{labels['page']}">
     <a class="tab active" href="#">{labels['page']}</a>
     <a class="tab" href="{REPO}/issues">{labels['discussion']}</a>
   </nav>
   <div class="search-box">
+    <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
     <input id="site-search" type="search" placeholder="{labels['search']}" aria-label="{labels['search']}" autocomplete="off">
     <div id="search-results" class="search-results" hidden></div>
   </div>
@@ -397,6 +413,7 @@ try {{
     <nav class="tabs" aria-label="{labels['source']}">
       <a class="tab active" href="#">{labels['read']}</a>
       <a class="tab" href="{source_url}">{labels['source']}</a>
+      <a class="tab" href="{REPO}/commits/main/docs/{labels['source_file']}">{labels['history']}</a>
     </nav>
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="{labels['theme']}" title="{labels['theme']}">
       <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>
@@ -406,6 +423,16 @@ try {{
 </header>
 <div class="layout">
   <aside class="sidebar">
+    <div class="sidebar-logo">
+      <a class="logo-link" href="{page['output']}" aria-label="Zime">
+        <img class="logo-dark" src="assets/zime-white.svg" alt="" width="46" height="46">
+        <img class="logo-light" src="assets/zime.svg" alt="" width="46" height="46">
+      </a>
+      <div class="logo-text">
+        <a class="logo-title" href="{page['output']}">Zime</a>
+        <div class="logo-sub">Zime Wiki</div>
+      </div>
+    </div>
     <nav class="sidebar-nav" aria-label="{labels['navigation']}">
       <h3>{labels['navigation']}</h3>
       <ul>{sidebar_links}</ul>

@@ -29,6 +29,18 @@
     }
   });
 
+  const tocToggle = document.querySelector(".toc-toggle");
+  const tocList = document.querySelector(".toc > ol");
+  if (tocToggle && tocList) {
+    tocToggle.addEventListener("click", function () {
+      const expanded = tocToggle.getAttribute("aria-expanded") !== "false";
+      const next = !expanded;
+      tocToggle.setAttribute("aria-expanded", String(next));
+      tocList.hidden = !next;
+      tocToggle.textContent = next ? tocToggle.dataset.hide : tocToggle.dataset.show;
+    });
+  }
+
   const input = document.getElementById("site-search");
   const panel = document.getElementById("search-results");
   const content = document.querySelector(".content");
@@ -36,8 +48,8 @@
 
   const lang = root.lang || "en";
   const text = lang === "ru"
-    ? { results: "Найдено:", none: "Ничего не найдено", more: "показаны первые результаты" }
-    : { results: "Results:", none: "Nothing found", more: "showing top results" };
+    ? { results: "Найдено:", none: "Ничего не найдено", more: "показаны первые результаты", section: "раздел" }
+    : { results: "Results:", none: "Nothing found", more: "showing top results", section: "section" };
 
   const entries = [];
   let heading = {
@@ -117,7 +129,7 @@
         title.textContent = match.entry.title;
         const body = document.createElement("span");
         body.className = "result-snippet";
-        body.textContent = match.entry.heading ? "section" : snippet(match.entry.text, terms);
+        body.textContent = match.entry.heading ? text.section : snippet(match.entry.text, terms);
         link.append(title, body);
         link.addEventListener("click", function () {
           panel.hidden = true;

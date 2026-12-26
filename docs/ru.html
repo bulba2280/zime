@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zime | Zime</title>
-<meta name="description" content="Zime programming language documentation">
+<title>Документация Zime</title>
+<meta name="description" content="Документация Zime: небольшой компилируемый язык с синтаксисом в духе Lua, транспилируемый в C23.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <script>
 try {
@@ -16,15 +16,12 @@ try {
 </head>
 <body>
 <header class="topbar">
-  <div class="topbar__left">
-    <a class="brand" href="ru.html">zime</a>
-    <span class="crumb">/ docs</span>
-  </div>
-  <nav class="tabs" aria-label="Статья">
+  <nav class="tabs tabs-left" aria-label="Статья">
     <a class="tab active" href="#">Статья</a>
     <a class="tab" href="https://github.com/bulba2280/zime/issues">Обсуждение</a>
   </nav>
   <div class="search-box">
+    <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
     <input id="site-search" type="search" placeholder="Поиск по Zime" aria-label="Поиск по Zime" autocomplete="off">
     <div id="search-results" class="search-results" hidden></div>
   </div>
@@ -32,6 +29,7 @@ try {
     <nav class="tabs" aria-label="Исходник">
       <a class="tab active" href="#">Читать</a>
       <a class="tab" href="https://github.com/bulba2280/zime/blob/main/docs/zime.ru.md">Исходник</a>
+      <a class="tab" href="https://github.com/bulba2280/zime/commits/main/docs/zime.ru.md">История</a>
     </nav>
     <button id="theme-toggle" class="icon-btn" type="button" aria-label="Сменить тему" title="Сменить тему">
       <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/></svg>
@@ -41,6 +39,16 @@ try {
 </header>
 <div class="layout">
   <aside class="sidebar">
+    <div class="sidebar-logo">
+      <a class="logo-link" href="ru.html" aria-label="Zime">
+        <img class="logo-dark" src="assets/zime-white.svg" alt="" width="46" height="46">
+        <img class="logo-light" src="assets/zime.svg" alt="" width="46" height="46">
+      </a>
+      <div class="logo-text">
+        <a class="logo-title" href="ru.html">Zime</a>
+        <div class="logo-sub">Zime Wiki</div>
+      </div>
+    </div>
     <nav class="sidebar-nav" aria-label="Навигация">
       <h3>Навигация</h3>
       <ul><li><a href="#installation">Установка</a></li><li><a href="#command-line">Командная строка</a></li><li><a href="#language">Язык</a></li><li><a href="#standard-library">Стандартная библиотека</a></li><li><a href="#building">Сборка</a></li><li><a href="#c-interoperability">Взаимодействие с C</a></li><li><a href="#neirog">NeiroG</a></li><li><a href="#examples">Примеры</a></li><li><a href="#compiler-internals">Устройство компилятора</a></li><li><a href="#troubleshooting">Решение проблем</a></li><li><a href="#see-also">См. также</a></li></ul>
@@ -64,9 +72,10 @@ try {
   <main class="page">
     <article class="content">
 <h1 id="top">Zime</h1>
+<div class="site-sub">Материал из Zime Wiki</div>
 <p><strong>Языки:</strong> <a href="index.html">English</a> | Русский</p>
 <p>Zime: компилируемый язык программирования с синтаксисом в духе Lua и семантикой C23. Исходный код транспилируется в C и собирается системным компилятором (<code>gcc</code>, MinGW). Сборщика мусора, виртуальной машины и глобальных переменных нет; памятью управляет программа. Встроенный анализатор владения NeiroG (NG) умеет добавлять очистку ресурсов C на этапе компиляции.</p>
-<nav class="toc" aria-label="Содержание"><div class="toc-title">Содержание</div><ol><li><a href="#installation">Установка</a><ol class="toc-sub"><li><a href="#installation-sub-1">Готовый скрипт</a></li><li><a href="#installation-sub-2">Сборка из исходников</a></li></ol></li><li><a href="#command-line">Командная строка</a></li><li><a href="#language">Язык</a><ol class="toc-sub"><li><a href="#language-sub-1">Комментарии и литералы</a></li><li><a href="#language-sub-2">Типы</a></li><li><a href="#language-sub-3">Объявления и области видимости</a></li><li><a href="#language-sub-4">Операторы</a></li><li><a href="#language-sub-5">Управление потоком</a></li><li><a href="#language-sub-6">Функции</a></li><li><a href="#language-sub-7">Модули и импорт</a></li><li><a href="#language-sub-8">Указатели и массивы</a></li><li><a href="#language-sub-9">Динамическая память</a></li><li><a href="#language-sub-10">Структуры</a></li><li><a href="#language-neirog">Аннотации NeiroG</a></li></ol></li><li><a href="#standard-library">Стандартная библиотека</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li></ol></li><li><a href="#building">Сборка</a><ol class="toc-sub"><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows">Кросс-сборка для Windows</a></li></ol></li><li><a href="#c-interoperability">Взаимодействие с C</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-sub-1">Режимы</a></li><li><a href="#neirog-sub-2">Контракты</a></li><li><a href="#neirog-sub-3">Команды и кэш</a></li><li><a href="#neirog-fallback">Нейросетевой fallback</a></li><li><a href="#neirog-sub-5">Ограничения</a></li><li><a href="#neirog-examples-ng">Пример: examples/ng</a></li></ol></li><li><a href="#examples">Примеры</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-sub-3">Остальные примеры</a></li></ol></li><li><a href="#compiler-internals">Устройство компилятора</a></li><li><a href="#troubleshooting">Решение проблем</a></li><li><a href="#see-also">См. также</a></li></ol></nav>
+<nav class="toc" aria-label="Содержание"><div class="toc-head"><span class="toc-title">Содержание</span><button class="toc-toggle" type="button" aria-expanded="true" data-hide="[скрыть]" data-show="[показать]">[скрыть]</button></div><ol><li><a href="#installation">Установка</a><ol class="toc-sub"><li><a href="#installation-sub-1">Готовый скрипт</a></li><li><a href="#installation-sub-2">Сборка из исходников</a></li></ol></li><li><a href="#command-line">Командная строка</a></li><li><a href="#language">Язык</a><ol class="toc-sub"><li><a href="#language-sub-1">Комментарии и литералы</a></li><li><a href="#language-sub-2">Типы</a></li><li><a href="#language-sub-3">Объявления и области видимости</a></li><li><a href="#language-sub-4">Операторы</a></li><li><a href="#language-sub-5">Управление потоком</a></li><li><a href="#language-sub-6">Функции</a></li><li><a href="#language-sub-7">Модули и импорт</a></li><li><a href="#language-sub-8">Указатели и массивы</a></li><li><a href="#language-sub-9">Динамическая память</a></li><li><a href="#language-sub-10">Структуры</a></li><li><a href="#language-neirog">Аннотации NeiroG</a></li></ol></li><li><a href="#standard-library">Стандартная библиотека</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li></ol></li><li><a href="#building">Сборка</a><ol class="toc-sub"><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows">Кросс-сборка для Windows</a></li></ol></li><li><a href="#c-interoperability">Взаимодействие с C</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-sub-1">Режимы</a></li><li><a href="#neirog-sub-2">Контракты</a></li><li><a href="#neirog-sub-3">Команды и кэш</a></li><li><a href="#neirog-fallback">Нейросетевой fallback</a></li><li><a href="#neirog-sub-5">Ограничения</a></li><li><a href="#neirog-examples-ng">Пример: examples/ng</a></li></ol></li><li><a href="#examples">Примеры</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-sub-3">Остальные примеры</a></li></ol></li><li><a href="#compiler-internals">Устройство компилятора</a></li><li><a href="#troubleshooting">Решение проблем</a></li><li><a href="#see-also">См. также</a></li></ol></nav>
 <h2 id="installation">Установка</h2>
 <h3 id="installation-sub-1">Готовый скрипт</h3>
 <pre class="code"><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh</code></pre>
@@ -76,7 +85,7 @@ zime run main.zime</code></pre>
 <h3 id="installation-sub-2">Сборка из исходников</h3>
 <p>Требования: <code>gcc</code> с поддержкой <code>-std=c23</code>, <code>make</code>, <code>sh</code>. Библиотека <code>vendor/flib/lib/libflib.a</code> уже лежит в репозитории.</p>
 <pre class="code"><code class="language-bash">make
-./bin/zime run examples/import/main.zime</code></pre>
+./bin/zime check src/main.zime</code></pre>
 <p><code>make</code> собирает <code>bin/zime</code> и <code>bin/zime-ng</code>. Очистка:</p>
 <pre class="code"><code class="language-bash">make clean</code></pre>
 <p><code>make clean</code> удаляет только генерируемые каталоги <code>build/</code> и <code>src/ng/build/</code>.</p>
@@ -338,10 +347,10 @@ fn legacy_wrapper(p: void*) -&gt; i32 {
 <p><code>include</code>, <code>csrc</code>, <code>lib</code>, <code>define</code>, <code>flag</code>, <code>cflag</code>, <code>ldflag</code> и <code>pkg</code> можно указывать несколько раз. Неизвестные ключи игнорируются; неверный <code>target</code> останавливает сборку:</p>
 <pre class="code"><code class="language-text">Unknown target: plan9 (expected linux or windows)</code></pre>
 <p>Порядок аргументов компилятора: компилятор, <code>-std=...</code>, <code>-static</code> для Windows, <code>build/out.c</code>, <code>csrc</code>, <code>-I</code>, <code>-D</code>, <code>flag</code>, <code>lib</code>, вывод <code>pkg-config --cflags --libs</code>, <code>ldflag</code>, <code>-o out</code>. При наличии <code>flib.h</code> в сгенерированном коде автоматически добавляются путь и <code>libflib.a</code> из <code>vendor/flib</code>, если они не заданы; при наличии <code>math.h</code> добавляется <code>-lm</code>.</p>
-<p>Корневой <code>build.zime</code> репозитория:</p>
-<pre class="code"><code class="language-lua">-- Example project configuration for examples/zfetch.
-entry    "examples/zfetch/main.zime"
-out      "build/zfetch"
+<p>Пример <code>build.zime</code>:</p>
+<pre class="code"><code class="language-lua">-- Example project configuration.
+entry    "main.zime"
+out      "build/app"
 target   "linux"
 compiler "gcc"
 std      "c23"
@@ -546,8 +555,7 @@ fn main() -&gt; i32 {
     return 0
 }</code></pre>
 <p>Сборка и запуск:</p>
-<pre class="code"><code class="language-bash">cd examples/ng
-../../bin/zime build
+<pre class="code"><code class="language-bash">zime build
 ./build/ng_demo</code></pre>
 <p>Вывод:</p>
 <pre class="code"><code class="language-text">[lib] demo_buf_new(5, 10)
@@ -576,6 +584,7 @@ demo_buf_push = sinks(0)</code></pre>
 cat build/ng/plan.txt</code></pre>
 <p>В <code>main.zime</code> нет вызовов <code>demo_buf_free</code>, но буфер освобождается и при обычном возврате <code>report(5, 10)</code>, и при раннем возврате в <code>report(-1, 7)</code>.</p>
 <h2 id="examples">Примеры</h2>
+<p>Все примеры опубликованы на этой странице; в репозитории лежат только исходники компилятора, тулчейна и стандартной библиотеки.</p>
 <h3 id="examples-examples-linux">examples/linux</h3>
 <p>Полный исходник <code>examples/linux/main.zime</code>:</p>
 <pre class="code"><code class="language-lua">import "std/args"
@@ -643,9 +652,9 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
     args_free(&amp;a)
     return 0
 }</code></pre>
-<pre class="code"><code class="language-bash">./bin/zime run examples/linux/main.zime
-./bin/zime run examples/linux/main.zime -e PATH
-./bin/zime run examples/linux/main.zime --run "uname -a"</code></pre>
+<pre class="code"><code class="language-bash">zime run main.zime
+zime run main.zime -e PATH
+zime run main.zime --run "uname -a"</code></pre>
 <h3 id="examples-examples-zfetch">examples/zfetch</h3>
 <p><code>examples/zfetch/main.zime</code> использует <code>cimport</code> библиотеки <code>flib</code>, указательную арифметику и явное освобождение памяти:</p>
 <pre class="code"><code class="language-lua">cimport "stdio.h"
@@ -723,11 +732,9 @@ fn main() -&gt; i32
 
     return 0
 end</code></pre>
-<pre class="code"><code class="language-bash">./bin/zime run examples/zfetch/main.zime
-./bin/zime build
-./build/zfetch</code></pre>
+<pre class="code"><code class="language-bash">zime run main.zime</code></pre>
 <h3 id="examples-sub-3">Остальные примеры</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Файл</th><th>Раздел</th></tr></thead><tbody><tr><td><code>examples/import/main.zime</code>, <code>examples/import/math.zime</code></td><td>«Модули и импорт»</td></tr><tr><td><code>examples/linux/main.zime</code></td><td>«Примеры: examples/linux»</td></tr><tr><td><code>examples/zfetch/main.zime</code></td><td>«Примеры: examples/zfetch»</td></tr><tr><td><code>examples/ng/main.zime</code>, <code>build.zime</code>, <code>include/demo_buf.h</code>, <code>demo_buf.c</code></td><td>«NeiroG: examples/ng»</td></tr><tr><td><code>build.zime</code></td><td>«Сборка: build.zime»</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Пример</th><th>Раздел</th></tr></thead><tbody><tr><td><code>examples/import/main.zime</code>, <code>examples/import/math.zime</code></td><td>«Модули и импорт»</td></tr><tr><td><code>examples/linux/main.zime</code></td><td>«Примеры: examples/linux»</td></tr><tr><td><code>examples/zfetch/main.zime</code></td><td>«Примеры: examples/zfetch»</td></tr><tr><td><code>examples/ng/main.zime</code>, <code>build.zime</code>, <code>include/demo_buf.h</code>, <code>demo_buf.c</code></td><td>«NeiroG: examples/ng»</td></tr><tr><td><code>build.zime</code></td><td>«Сборка: build.zime»</td></tr></tbody></table></div>
 <h2 id="compiler-internals">Устройство компилятора</h2>
 <pre class="code"><code class="language-text">src/                  ядро компилятора на Zime
   lexer.zime          лексер
@@ -754,7 +761,6 @@ src/ng/               self-hosted фронтенд сборки и NG
 
 bootstrap/            C seed компилятора (только stage 0)
 std/                  стандартная библиотека на Zime
-examples/             примеры
 bin/                  собранные zime и zime-ng</code></pre>
 <p>Путь программы:</p>
 <ol><li><code>src/lexer.zime</code> разбивает исходник на токены.</li><li><code>src/parser.zime</code> строит AST и раскрывает <code>import</code>.</li><li>При включённом NG <code>bin/zime-ng</code> вызывает <code>zime __ast</code>, сканирует контракты, анализирует AST и пишет <code>build/ng/plan.txt</code>.</li><li><code>src/codegen.zime</code> генерирует <code>build/out.c</code>, применяя план NG.</li><li>Выбранный C-компилятор собирает <code>build/out.c</code> и <code>csrc</code> в <code>out</code>.</li></ol>
@@ -768,7 +774,7 @@ diff build/zime_main_gen.c build/self.c</code></pre>
 <h2 id="troubleshooting">Решение проблем</h2>
 <ul><li><strong><code>No file specified and build.zime not found</code></strong>: передайте файл явно: <code>zime run main.zime</code> или <code>zime build main.zime</code>.</li><li><strong><code>Unknown target: ...</code></strong>: в <code>target</code> допустимы только <code>linux</code> и <code>windows</code>.</li><li><strong>Аргументы программы не доходят до <code>main</code></strong>: при запуске через <code>build.zime</code> отделите их от команды: <code>zime run -- --name zime</code>.</li><li><strong><code>Unknown NeiroG mode</code></strong>: допустимы <code>off</code>, <code>auto</code>, <code>strict</code>.</li><li><strong><code>fopen</code>/<code>malloc</code> без очистки</strong>: включите <code>ng "auto"</code> или задайте контракт в <code>ng.contracts</code>; для функций с ручным управлением памятью используйте <code>@ng("off")</code>.</li><li><strong>Строка не освобождается</strong>: проверьте парную функцию в таблице раздела «Динамическая память».</li><li><strong><code>free</code> на <code>str</code> предупреждает</strong>: приводите к <code>void*</code>: <code>free((void*)s)</code>.</li><li><strong>Комментарий <code>--текст</code> разобран как оператор</strong>: после <code>--</code> нужен пробел или используйте <code>//</code>.</li><li><strong>Переменная <code>step</code> не объявляется</strong>: <code>step</code> зарезервировано для циклов <code>for</code>; используйте другое имя, например <code>stride</code>.</li><li><strong>Минимум для Windows</strong>: установите <code>mingw-w64</code>, задайте <code>target "windows"</code> и запускайте <code>.exe</code> через <code>wine</code>. <code>std/linux</code>, <code>std/fs</code> и <code>vendor/flib</code> не собираются под Windows.</li><li><strong><code>bin/zime-ng</code> отсутствует</strong>: выполните <code>make</code> или установите компилятор скриптом <code>install.sh</code>.</li><li><strong><code>std/windows</code> не собирается под Linux</strong>: модуль требует MinGW-заголовков и <code>target "windows"</code> или <code>build-windows.sh</code>.</li></ul>
 <h2 id="see-also">См. также</h2>
-<ul><li><a href="https://github.com/bulba2280/zime/blob/main/README.ru.md">README (русский)</a> | <a href="https://github.com/bulba2280/zime/blob/main/README.md">README (English)</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/examples">Исходники примеров</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/std">Стандартная библиотека</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/editors/vscode">Расширение VS Code</a></li><li><a href="https://github.com/bulba2280/zime/blob/main/LICENSE">Лицензия MIT</a></li></ul>
+<ul><li><a href="https://github.com/bulba2280/zime/blob/main/README.ru.md">README (русский)</a> | <a href="https://github.com/bulba2280/zime/blob/main/README.md">README (English)</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/std">Стандартная библиотека</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/editors/vscode">Расширение VS Code</a></li><li><a href="https://github.com/bulba2280/zime/blob/main/LICENSE">Лицензия MIT</a></li></ul>
     </article>
     <footer class="footer">Документация Zime. Лицензия MIT.</footer>
   </main>

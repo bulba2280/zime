@@ -32,7 +32,7 @@ Requirements: `gcc` with `-std=c23` support, `make`, `sh`. The
 
 ```bash
 make
-./bin/zime run examples/import/main.zime
+./bin/zime check src/main.zime
 ```
 
 `make` builds `bin/zime` and `bin/zime-ng`. To clean generated files:
@@ -685,12 +685,12 @@ output, `ldflag`, `-o out`. If the generated code includes `flib.h` and no
 paths were set, the `vendor/flib` include path and `libflib.a` are added
 automatically; `math.h` causes `-lm` to be appended.
 
-Repository root `build.zime`:
+Example `build.zime`:
 
 ```lua
--- Example project configuration for examples/zfetch.
-entry    "examples/zfetch/main.zime"
-out      "build/zfetch"
+-- Example project configuration.
+entry    "main.zime"
+out      "build/app"
 target   "linux"
 compiler "gcc"
 std      "c23"
@@ -1044,8 +1044,7 @@ fn main() -> i32 {
 Build and run:
 
 ```bash
-cd examples/ng
-../../bin/zime build
+zime build
 ./build/ng_demo
 ```
 
@@ -1102,6 +1101,9 @@ the normal return from `report(5, 10)` and on the early return in
 `report(-1, 7)`.
 
 ## Examples
+
+All examples are hosted on this page; the repository contains only the
+compiler, toolchain and standard library sources.
 
 ### examples/linux
 
@@ -1176,9 +1178,9 @@ fn main(argc: i32, argv: str*) -> i32 {
 ```
 
 ```bash
-./bin/zime run examples/linux/main.zime
-./bin/zime run examples/linux/main.zime -e PATH
-./bin/zime run examples/linux/main.zime --run "uname -a"
+zime run main.zime
+zime run main.zime -e PATH
+zime run main.zime --run "uname -a"
 ```
 
 ### examples/zfetch
@@ -1265,14 +1267,12 @@ end
 ```
 
 ```bash
-./bin/zime run examples/zfetch/main.zime
-./bin/zime build
-./build/zfetch
+zime run main.zime
 ```
 
 ### Other examples
 
-| File | Section |
+| Example | Section |
 | :--- | :--- |
 | `examples/import/main.zime`, `examples/import/math.zime` | "Modules and imports" |
 | `examples/linux/main.zime` | "Examples: examples/linux" |
@@ -1308,7 +1308,6 @@ src/ng/               self-hosted build and NG front end
 
 bootstrap/            C seed compiler (stage 0 only)
 std/                  standard library in Zime
-examples/             examples
 bin/                  built zime and zime-ng binaries
 ```
 
@@ -1368,7 +1367,6 @@ diff build/zime_main_gen.c build/self.c
 ## See also
 
 * [README (English)](../README.md) | [README (Russian)](../README.ru.md)
-* [Example sources](../examples)
 * [Standard library](../std)
 * [VS Code extension](../editors/vscode)
 * [MIT license](../LICENSE)
