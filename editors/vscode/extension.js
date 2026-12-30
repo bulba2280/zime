@@ -10,123 +10,198 @@ const output = vscode.window.createOutputChannel('zime');
 const diagnostics = vscode.languages.createDiagnosticCollection('zime');
 
 const KEYWORD_DOCS = {
-    local: 'Объявление локальной переменной.',
-    fn: 'Объявление функции.',
-    if: 'Условие. Ветка `else` необязательна.',
-    then: 'Начало блока `if`.',
-    else: 'Ветка иначе.',
-    elseif: 'Дополнительная ветка условия.',
-    while: 'Цикл с условием.',
-    do: 'Начало тела цикла `while`.',
-    for: 'Цикл по диапазону (`to`/`until`, `step`).',
-    to: 'Верхняя граница цикла включительно.',
-    until: 'Верхняя граница цикла исключительно.',
-    step: 'Шаг цикла `for`.',
-    return: 'Возврат из функции.',
-    break: 'Выход из цикла.',
-    continue: 'Переход к следующей итерации цикла.',
-    end: 'Закрывает конструкцию (`if`, `for`, `while`, `fn`, `struct`).',
-    cimport: 'Подключение C-заголовка.',
-    import: 'Подключение другого файла zime.',
-    struct: 'Объявление структуры.',
-    type: 'Псевдоним типа.',
-    declare: 'Предварительное объявление функции или структуры.',
-    and: 'Логическое И.',
-    or: 'Логическое ИЛИ.',
-    not: 'Логическое НЕ.',
-    nil: 'Нулевой указатель / пустое значение.',
-    true: 'Истина.',
-    false: 'Ложь.'
+    package: 'Optional package clause at the top of a file. Imports and declarations share one flat namespace.',
+    import: 'Import a Zime module or, with `import c`, a C header.',
+    func: 'Declare a function or method. Return type follows the parameter list.',
+    var: 'Declare a variable. The type may be omitted when an initializer is present.',
+    if: 'Conditional statement. Braces are required; else if and else are optional.',
+    else: 'Fallback branch of an if statement.',
+    for: 'Loop: `for i := range n`, `for init; cond; post`, or `for cond`.',
+    range: 'Iterate over 0..n-1 in `for i := range n`. The loop variable is i32.',
+    return: 'Return from the current function.',
+    break: 'Exit the nearest loop.',
+    continue: 'Skip to the next loop iteration.',
+    type: 'Declare a struct, a forward struct declaration, or a type alias.',
+    struct: 'Declare a structure type after `type Name struct`.',
+    nil: 'Null pointer value, emitted as nullptr.',
+    true: 'Boolean true.',
+    false: 'Boolean false.'
 };
 
 const TYPE_DOCS = {
-    i32: '32-битное целое.',
-    i64: '64-битное целое.',
-    u32: '32-битное беззнаковое целое.',
-    u64: '64-битное беззнаковое целое.',
-    u8: '8-битное беззнаковое целое.',
-    usize: 'Беззнаковый размер (size_t).',
-    f32: '32-битное число с плавающей точкой.',
-    f64: '64-битное число с плавающей точкой.',
-    str: 'Строка (указатель на `char`).',
-    bool: 'Логическое значение.',
-    void: 'Пустой тип.',
-    size_t: 'Беззнаковый размер.',
-    'int8_t': '8-битное знаковое целое.',
-    'int16_t': '16-битное знаковое целое.',
-    'int32_t': '32-битное знаковое целое.',
-    'int64_t': '64-битное знаковое целое.',
-    'uint8_t': '8-битное беззнаковое целое.',
-    'uint16_t': '16-битное беззнаковое целое.',
-    'uint32_t': '32-битное беззнаковое целое.',
-    'uint64_t': '64-битное беззнаковое целое.'
+    i32: '32-bit signed integer.',
+    i64: '64-bit signed integer.',
+    u32: '32-bit unsigned integer.',
+    u64: '64-bit unsigned integer.',
+    u8: '8-bit unsigned integer.',
+    usize: 'Unsigned size type (size_t).',
+    f32: '32-bit floating point number.',
+    f64: '64-bit floating point number.',
+    str: 'String (const char*).',
+    bool: 'Boolean value.',
+    void: 'No value.',
+    char: 'Character byte.',
+    size_t: 'Unsigned size type.',
+    int8_t: '8-bit signed integer.',
+    int16_t: '16-bit signed integer.',
+    int32_t: '32-bit signed integer.',
+    int64_t: '64-bit signed integer.',
+    uint8_t: '8-bit unsigned integer.',
+    uint16_t: '16-bit unsigned integer.',
+    uint32_t: '32-bit unsigned integer.',
+    uint64_t: '64-bit unsigned integer.'
 };
 
 const BUILTIN_FUNCTIONS_INFO = {
-    printf: { sig: 'int printf(const char *format, ...)', doc: 'Форматированный вывод в stdout.' },
-    fprintf: { sig: 'int fprintf(FILE *stream, const char *format, ...)', doc: 'Форматированный вывод в поток.' },
-    sprintf: { sig: 'int sprintf(char *buf, const char *format, ...)', doc: 'Форматирование в строку.' },
-    snprintf: { sig: 'int snprintf(char *buf, size_t size, const char *format, ...)', doc: 'Безопасное форматирование в буфер.' },
-    puts: { sig: 'int puts(const char *s)', doc: 'Вывод строки с переводом строки.' },
-    getchar: { sig: 'int getchar(void)', doc: 'Чтение одного символа из stdin.' },
-    fopen: { sig: 'FILE *fopen(const char *path, const char *mode)', doc: 'Открытие файла.' },
-    fclose: { sig: 'int fclose(FILE *stream)', doc: 'Закрытие файла.' },
-    fgets: { sig: 'char *fgets(char *buf, int size, FILE *stream)', doc: 'Чтение строки из файла.' },
-    fputs: { sig: 'int fputs(const char *s, FILE *stream)', doc: 'Запись строки в файл.' },
-    fread: { sig: 'size_t fread(void *buf, size_t size, size_t count, FILE *stream)', doc: 'Чтение блока данных.' },
-    fwrite: { sig: 'size_t fwrite(const void *buf, size_t size, size_t count, FILE *stream)', doc: 'Запись блока данных.' },
-    scanf: { sig: 'int scanf(const char *format, ...)', doc: 'Форматированный ввод из stdin.' },
-    sscanf: { sig: 'int sscanf(const char *str, const char *format, ...)', doc: 'Разбор строки по формату.' },
-    malloc: { sig: 'void *malloc(size_t size)', doc: 'Выделение памяти.' },
-    calloc: { sig: 'void *calloc(size_t count, size_t size)', doc: 'Выделение обнулённой памяти.' },
-    realloc: { sig: 'void *realloc(void *ptr, size_t size)', doc: 'Изменение размера блока памяти.' },
-    free: { sig: 'void free(void *ptr)', doc: 'Освобождение памяти.' },
-    memcpy: { sig: 'void *memcpy(void *dst, const void *src, size_t n)', doc: 'Копирование памяти.' },
-    memmove: { sig: 'void *memmove(void *dst, const void *src, size_t n)', doc: 'Копирование перекрывающейся памяти.' },
-    memset: { sig: 'void *memset(void *dst, int value, size_t n)', doc: 'Заполнение памяти байтом.' },
-    strlen: { sig: 'size_t strlen(const char *s)', doc: 'Длина строки.' },
-    strcmp: { sig: 'int strcmp(const char *a, const char *b)', doc: 'Сравнение строк.' },
-    strncmp: { sig: 'int strncmp(const char *a, const char *b, size_t n)', doc: 'Сравнение первых `n` символов.' },
-    strcpy: { sig: 'char *strcpy(char *dst, const char *src)', doc: 'Копирование строки.' },
-    strncpy: { sig: 'char *strncpy(char *dst, const char *src, size_t n)', doc: 'Копирование строки с ограничением.' },
-    strcat: { sig: 'char *strcat(char *dst, const char *src)', doc: 'Дописывание строки.' },
-    strstr: { sig: 'char *strstr(const char *haystack, const char *needle)', doc: 'Поиск подстроки.' },
-    strchr: { sig: 'char *strchr(const char *s, int c)', doc: 'Поиск символа в строке.' },
-    strtok: { sig: 'char *strtok(char *s, const char *delim)', doc: 'Разбиение строки на токены.' },
-    atoi: { sig: 'int atoi(const char *s)', doc: 'Строка в целое число.' },
-    atol: { sig: 'long atol(const char *s)', doc: 'Строка в длинное целое.' },
-    atof: { sig: 'double atof(const char *s)', doc: 'Строка в число с плавающей точкой.' },
-    strtol: { sig: 'long strtol(const char *s, char **end, int base)', doc: 'Строка в целое с основанием.' },
-    strtod: { sig: 'double strtod(const char *s, char **end)', doc: 'Строка в число с плавающей точкой.' },
-    getenv: { sig: 'char *getenv(const char *name)', doc: 'Значение переменной окружения.' },
-    system: { sig: 'int system(const char *command)', doc: 'Запуск команды оболочки.' },
-    exit: { sig: 'void exit(int code)', doc: 'Завершение программы.' },
-    qsort: { sig: 'void qsort(void *base, size_t count, size_t size, int (*cmp)(const void *, const void *))', doc: 'Сортировка массива.' },
-    file_Exists: { sig: 'int file_Exists(const char *path)', doc: 'Проверяет, существует ли файл или каталог.' },
-    read_File: { sig: 'char *read_File(const char *path)', doc: 'Читает весь файл в строку.' },
-    read_FileEx: { sig: 'char *read_FileEx(const char *path, size_t *out_size)', doc: 'Читает файл и возвращает размер.' },
-    info_File: { sig: 'int info_File(const char *path, FileInfo *info)', doc: 'Получает информацию о файле.' },
-    info_File_Free: { sig: 'void info_File_Free(FileInfo *info)', doc: 'Освобождает `FileInfo`.' },
-    info_File_Print: { sig: 'void info_File_Print(const FileInfo *info, FILE *out)', doc: 'Печатает информацию о файле.' },
-    read_Dir: { sig: 'int read_Dir(const char *path, DirList *list)', doc: 'Читает содержимое каталога.' },
-    read_DirText: { sig: 'char *read_DirText(const char *path)', doc: 'Возвращает список файлов каталога строкой.' },
-    read_Dir_Free: { sig: 'void read_Dir_Free(DirList *list)', doc: 'Освобождает `DirList`.' },
-    read_Dir_Print: { sig: 'void read_Dir_Print(const DirList *list, FILE *out)', doc: 'Печатает содержимое каталога.' },
-    make_Dir: { sig: 'int make_Dir(const char *path)', doc: 'Создаёт каталог.' },
-    copy_File: { sig: 'int copy_File(const char *src, const char *dst)', doc: 'Копирует файл.' },
-    copy_Dir: { sig: 'int copy_Dir(const char *src, const char *dst)', doc: 'Копирует каталог.' },
-    write_File: { sig: 'int write_File(const char *path, const void *data, size_t size)', doc: 'Записывает данные в файл.' },
-    append_File: { sig: 'int append_File(const char *path, const void *data, size_t size)', doc: 'Дописывает данные в файл.' },
-    remove_File: { sig: 'int remove_File(const char *path)', doc: 'Удаляет файл.' },
-    remove_Dir: { sig: 'int remove_Dir(const char *path)', doc: 'Удаляет каталог.' },
-    move_File: { sig: 'int move_File(const char *src, const char *dst)', doc: 'Перемещает файл.' },
-    move_Dir: { sig: 'int move_Dir(const char *src, const char *dst)', doc: 'Перемещает каталог.' },
-    print_File: { sig: 'int print_File(const char *path)', doc: 'Печатает содержимое файла.' },
-    file_Language: { sig: 'const char *file_Language(const char *path)', doc: 'Определяет язык программирования по расширению.' },
-    file_Type_Name: { sig: 'const char *file_Type_Name(FileType type)', doc: 'Имя типа файла.' },
-    time_Format: { sig: 'const char *time_Format(time_t t, char *buf, size_t bufsize)', doc: 'Форматирует время в строку.' },
-    flib_LastError: { sig: 'const char *flib_LastError(void)', doc: 'Последняя ошибка flib.' }
+    printf: { sig: 'int printf(const char *format, ...)', doc: 'Formatted output to stdout.' },
+    fprintf: { sig: 'int fprintf(FILE *stream, const char *format, ...)', doc: 'Formatted output to a stream.' },
+    sprintf: { sig: 'int sprintf(char *buf, const char *format, ...)', doc: 'Format into a buffer. Prefer snprintf.' },
+    snprintf: { sig: 'int snprintf(char *buf, size_t size, const char *format, ...)', doc: 'Bounded formatted output to a buffer.' },
+    puts: { sig: 'int puts(const char *s)', doc: 'Print a string followed by a newline.' },
+    getchar: { sig: 'int getchar(void)', doc: 'Read one byte from stdin.' },
+    fopen: { sig: 'FILE *fopen(const char *path, const char *mode)', doc: 'Open a file. NeiroG can insert fclose cleanup.' },
+    fclose: { sig: 'int fclose(FILE *stream)', doc: 'Close a file stream.' },
+    fgets: { sig: 'char *fgets(char *buf, int size, FILE *stream)', doc: 'Read a line from a file.' },
+    fputs: { sig: 'int fputs(const char *s, FILE *stream)', doc: 'Write a string to a stream.' },
+    fread: { sig: 'size_t fread(void *buf, size_t size, size_t count, FILE *stream)', doc: 'Read a block of data.' },
+    fwrite: { sig: 'size_t fwrite(const void *buf, size_t size, size_t count, FILE *stream)', doc: 'Write a block of data.' },
+    scanf: { sig: 'int scanf(const char *format, ...)', doc: 'Formatted input from stdin.' },
+    sscanf: { sig: 'int sscanf(const char *str, const char *format, ...)', doc: 'Parse a string with a format.' },
+    malloc: { sig: 'void *malloc(size_t size)', doc: 'Allocate memory. NeiroG can attach free cleanup.' },
+    calloc: { sig: 'void *calloc(size_t count, size_t size)', doc: 'Allocate zeroed memory.' },
+    realloc: { sig: 'void *realloc(void *ptr, size_t size)', doc: 'Resize an allocation.' },
+    free: { sig: 'void free(void *ptr)', doc: 'Release memory.' },
+    memcpy: { sig: 'void *memcpy(void *dst, const void *src, size_t n)', doc: 'Copy non-overlapping memory.' },
+    memmove: { sig: 'void *memmove(void *dst, const void *src, size_t n)', doc: 'Copy possibly overlapping memory.' },
+    memset: { sig: 'void *memset(void *dst, int value, size_t n)', doc: 'Fill memory with a byte value.' },
+    strlen: { sig: 'size_t strlen(const char *s)', doc: 'String length.' },
+    strcmp: { sig: 'int strcmp(const char *a, const char *b)', doc: 'Compare strings.' },
+    strncmp: { sig: 'int strncmp(const char *a, const char *b, size_t n)', doc: 'Compare the first n bytes.' },
+    strcpy: { sig: 'char *strcpy(char *dst, const char *src)', doc: 'Copy a string.' },
+    strncpy: { sig: 'char *strncpy(char *dst, const char *src, size_t n)', doc: 'Copy a bounded string.' },
+    strcat: { sig: 'char *strcat(char *dst, const char *src)', doc: 'Append a string.' },
+    strstr: { sig: 'char *strstr(const char *haystack, const char *needle)', doc: 'Find a substring.' },
+    strchr: { sig: 'char *strchr(const char *s, int c)', doc: 'Find a character in a string.' },
+    strtok: { sig: 'char *strtok(char *s, const char *delim)', doc: 'Split a string into tokens.' },
+    atoi: { sig: 'int atoi(const char *s)', doc: 'Parse an integer.' },
+    atol: { sig: 'long atol(const char *s)', doc: 'Parse a long integer.' },
+    atof: { sig: 'double atof(const char *s)', doc: 'Parse a floating point number.' },
+    strtol: { sig: 'long strtol(const char *s, char **end, int base)', doc: 'Parse an integer with a base.' },
+    strtod: { sig: 'double strtod(const char *s, char **end)', doc: 'Parse a floating point number.' },
+    getenv: { sig: 'char *getenv(const char *name)', doc: 'Read an environment variable.' },
+    system: { sig: 'int system(const char *command)', doc: 'Run a shell command.' },
+    exit: { sig: 'void exit(int code)', doc: 'Terminate the program.' },
+    qsort: { sig: 'void qsort(void *base, size_t count, size_t size, int (*cmp)(const void *, const void *))', doc: 'Sort an array.' },
+    file_Exists: { sig: 'int file_Exists(const char *path)', doc: 'Check whether a path exists (flib).' },
+    read_File: { sig: 'char *read_File(const char *path)', doc: 'Read a whole file into a string (flib).' },
+    read_FileEx: { sig: 'char *read_FileEx(const char *path, size_t *out_size)', doc: 'Read a file and report its size (flib).' },
+    info_File: { sig: 'int info_File(const char *path, FileInfo *info)', doc: 'Read file information (flib).' },
+    info_File_Free: { sig: 'void info_File_Free(FileInfo *info)', doc: 'Release FileInfo (flib).' },
+    info_File_Print: { sig: 'void info_File_Print(const FileInfo *info, FILE *out)', doc: 'Print FileInfo (flib).' },
+    read_Dir: { sig: 'int read_Dir(const char *path, DirList *list)', doc: 'List a directory (flib).' },
+    read_DirText: { sig: 'char *read_DirText(const char *path)', doc: 'Return a directory listing as text (flib).' },
+    read_Dir_Free: { sig: 'void read_Dir_Free(DirList *list)', doc: 'Release DirList (flib).' },
+    read_Dir_Print: { sig: 'void read_Dir_Print(const DirList *list, FILE *out)', doc: 'Print a directory listing (flib).' },
+    make_Dir: { sig: 'int make_Dir(const char *path)', doc: 'Create a directory (flib).' },
+    copy_File: { sig: 'int copy_File(const char *src, const char *dst)', doc: 'Copy a file (flib).' },
+    copy_Dir: { sig: 'int copy_Dir(const char *src, const char *dst)', doc: 'Copy a directory (flib).' },
+    write_File: { sig: 'int write_File(const char *path, const void *data, size_t size)', doc: 'Write data to a file (flib).' },
+    append_File: { sig: 'int append_File(const char *path, const void *data, size_t size)', doc: 'Append data to a file (flib).' },
+    remove_File: { sig: 'int remove_File(const char *path)', doc: 'Remove a file (flib).' },
+    remove_Dir: { sig: 'int remove_Dir(const char *path)', doc: 'Remove a directory (flib).' },
+    move_File: { sig: 'int move_File(const char *src, const char *dst)', doc: 'Move a file (flib).' },
+    move_Dir: { sig: 'int move_Dir(const char *src, const char *dst)', doc: 'Move a directory (flib).' },
+    print_File: { sig: 'int print_File(const char *path)', doc: 'Print a file (flib).' },
+    file_Language: { sig: 'const char *file_Language(const char *path)', doc: 'Guess a language from a file extension (flib).' },
+    file_Type_Name: { sig: 'const char *file_Type_Name(FileType type)', doc: 'Name of a file type (flib).' },
+    time_Format: { sig: 'const char *time_Format(time_t t, char *buf, size_t bufsize)', doc: 'Format a timestamp (flib).' },
+    flib_LastError: { sig: 'const char *flib_LastError(void)', doc: 'Last flib error.' },
+    path_join: { sig: 'str path_join(a str, b str)', doc: 'Join path components (std/path). Free with path_free.' },
+    path_basename: { sig: 'str path_basename(p str)', doc: 'Final path component (std/path).' },
+    path_dirname: { sig: 'str path_dirname(p str)', doc: 'Parent directory of a path (std/path).' },
+    path_extension: { sig: 'str path_extension(p str)', doc: 'File extension including the dot (std/path).' },
+    path_stem: { sig: 'str path_stem(p str)', doc: 'File name without its extension (std/path).' },
+    path_normalize: { sig: 'str path_normalize(p str)', doc: 'Collapse . and .. components (std/path).' },
+    env_get: { sig: 'str env_get(name str)', doc: 'Read an environment variable (std/env).' },
+    env_set: { sig: 'bool env_set(name str, value str)', doc: 'Set an environment variable (std/env).' },
+    env_unset: { sig: 'bool env_unset(name str)', doc: 'Remove an environment variable (std/env).' },
+    env_cwd: { sig: 'str env_cwd()', doc: 'Current working directory (std/env). Free with env_free.' },
+    json_parse: { sig: '*Json json_parse(text str)', doc: 'Parse JSON text (std/json).' },
+    json_parse_ex: { sig: '*Json json_parse_ex(text str, err *char, err_size i32)', doc: 'Parse JSON and report line/column errors (std/json).' },
+    json_stringify: { sig: 'str json_stringify(j *Json)', doc: 'Serialise a JSON value. Free with free (std/json).' },
+    json_free: { sig: 'void json_free(j *Json)', doc: 'Release a JSON tree (std/json).' },
+    json_get: { sig: '*Json json_get(object *Json, key str)', doc: 'Look up an object member (std/json).' },
+    json_new_object: { sig: '*Json json_new_object()', doc: 'Create an empty JSON object (std/json).' },
+    json_new_array: { sig: '*Json json_new_array()', doc: 'Create an empty JSON array (std/json).' },
+    browser_open: { sig: 'bool browser_open(url str)', doc: 'Open a URL in the system browser (std/browser).' },
+    browser_url_encode: { sig: 'str browser_url_encode(text str)', doc: 'Percent-encode text for URLs (std/browser).' },
+    browser_url_decode: { sig: 'str browser_url_decode(text str)', doc: 'Decode percent-encoded text (std/browser).' },
+    browser_html_escape: { sig: 'str browser_html_escape(text str)', doc: 'Escape HTML special characters (std/browser).' },
+    browser_query_value: { sig: 'str browser_query_value(url str, key str)', doc: 'Read a decoded query-string value (std/browser).' }
 };
+
+const SNIPPETS = [
+    {
+        label: 'main',
+        detail: 'main function returning i32',
+        insertText: 'func main() i32 {\n    ${1:return 0}\n}',
+        documentation: 'Create a program entry point.'
+    },
+    {
+        label: 'func',
+        detail: 'function declaration',
+        insertText: 'func ${1:name}(${2:arg i32}) ${3:i32} {\n    ${0}\n}',
+        documentation: 'Create a function.'
+    },
+    {
+        label: 'method',
+        detail: 'method declaration',
+        insertText: 'func (${1:r} *${2:Type}) ${3:name}() {\n    ${0}\n}',
+        documentation: 'Create a method with a pointer receiver.'
+    },
+    {
+        label: 'for-range',
+        detail: 'for loop over range',
+        insertText: 'for ${1:i} := range ${2:10} {\n    ${0}\n}',
+        documentation: 'Iterate over 0..n-1.'
+    },
+    {
+        label: 'for',
+        detail: 'C-style for loop',
+        insertText: 'for ${1:i} := 0; ${1:i} < ${2:10}; ${1:i}++ {\n    ${0}\n}',
+        documentation: 'Create a C-style for loop.'
+    },
+    {
+        label: 'if',
+        detail: 'if statement',
+        insertText: 'if ${1:condition} {\n    ${0}\n}',
+        documentation: 'Create a conditional branch.'
+    },
+    {
+        label: 'struct',
+        detail: 'struct type declaration',
+        insertText: 'type ${1:Name} struct {\n    ${2:field} ${3:i32}\n}',
+        documentation: 'Create a struct type.'
+    },
+    {
+        label: 'var',
+        detail: 'variable declaration',
+        insertText: 'var ${1:name} ${2:i32} = ${3:0}',
+        documentation: 'Declare a variable.'
+    },
+    {
+        label: 'func-literal',
+        detail: 'function literal',
+        insertText: 'var ${1:f} = func(${2:x i32}) i32 {\n    return ${3:x}\n}',
+        documentation: 'Create an anonymous function without closure capture.'
+    },
+    {
+        label: 'ng-auto',
+        detail: 'build.zime NeiroG mode',
+        insertText: 'ng "auto"',
+        documentation: 'Enable NeiroG contract analysis and cleanup insertion.'
+    }
+];
 
 let warnedMissingCompiler = false;
 const analysisCache = new WeakMap();
@@ -305,7 +380,7 @@ function runCheck(document) {
             cwd: getDocumentCwd(document)
         });
     } catch (err) {
-        output.appendLine(`[zime] не удалось запустить ${executable}: ${err.message}`);
+        output.appendLine(`[zime] failed to start ${executable}: ${err.message}`);
         return;
     }
 
@@ -323,14 +398,14 @@ function runCheck(document) {
         if (err.code === 'ENOENT') {
             if (!warnedMissingCompiler) {
                 warnedMissingCompiler = true;
-                output.appendLine(`[zime] компилятор не найден: ${executable}`);
-                output.appendLine('[zime] укажите путь в настройке zime.executablePath или добавьте zime в PATH');
+                output.appendLine(`[zime] compiler not found: ${executable}`);
+                output.appendLine('[zime] set zime.executablePath or add zime to PATH');
                 vscode.window.showWarningMessage(
-                    'zime: компилятор не найден. Укажите zime.executablePath в настройках расширения.'
+                    'zime: compiler not found. Set zime.executablePath in the extension settings.'
                 );
             }
         } else {
-            output.appendLine(`[zime] ошибка запуска ${executable}: ${err.message}`);
+            output.appendLine(`[zime] failed to run ${executable}: ${err.message}`);
         }
     });
 
@@ -377,13 +452,13 @@ function getPrefixBeforeCursor(document, position) {
 function getMemberChain(document, position, wordStart) {
     const lineText = document.lineAt(position.line).text;
     const before = lineText.slice(0, wordStart);
-    const opMatch = before.match(/(?:\.|->)\s*$/);
+    const opMatch = before.match(/\.\s*$/);
     if (!opMatch)
         return null;
 
     const beforeOp = before.slice(0, before.length - opMatch[0].length);
     const chainMatch = beforeOp.match(
-        /([A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?(?:\s*(?:\.|->)\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?)*)\s*$/
+        /([A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?)*)\s*$/
     );
     if (!chainMatch)
         return null;
@@ -430,7 +505,15 @@ function provideMemberCompletions(document, position, wordStart, analysis) {
             field.name,
             vscode.CompletionItemKind.Field,
             field.type,
-            `Поле структуры \`${structure.name}\` (строка ${field.line})`
+            `Field of \`${structure.name}\` (line ${field.line})`
+        ));
+    }
+    for (const method of structure.methods.values()) {
+        items.push(createCompletionItem(
+            method.name,
+            vscode.CompletionItemKind.Method,
+            analyzer.formatSignature(method),
+            `Method of \`${structure.name}\` (line ${method.line})`
         ));
     }
     return items;
@@ -462,12 +545,12 @@ function provideCompletions(document, position) {
 
     const { fn, variables } = getVisibleVariables(document, analysis, offset);
     for (const variable of variables) {
-        const origin = variable.kind === 'parameter' ? 'параметр' : 'локальная переменная';
+        const origin = variable.kind === 'parameter' ? 'parameter' : 'local variable';
         add(createCompletionItem(
             variable.name,
             vscode.CompletionItemKind.Variable,
             variable.type,
-            `${origin}${fn ? ` функции \`${fn.name}\`` : ''}`
+            `${origin}${fn ? ` of \`${fn.name}\`` : ''}`
         ));
     }
 
@@ -477,14 +560,14 @@ function provideCompletions(document, position) {
         add(createCompletionItem(
             item.name,
             vscode.CompletionItemKind.Function,
-            `функция -> ${item.returnType}`,
-            '```zime\n' + `fn ${analyzer.formatSignature(item)}` + '\n```'
+            item.returnType === 'void' ? 'func' : `func returns ${item.returnType}`,
+            codeBlock(analyzer.formatSignature(item))
         ));
     }
 
     for (const structure of analysis.structs.values()) {
         const fieldText = [...structure.fields.values()]
-            .map(field => `- \`${field.name}: ${field.type}\``)
+            .map(field => `- \`${field.name} ${field.type}\``)
             .join('\n');
         add(createCompletionItem(
             structure.name,
@@ -507,7 +590,7 @@ function provideCompletions(document, position) {
         add(createCompletionItem(
             keyword,
             vscode.CompletionItemKind.Keyword,
-            'ключевое слово',
+            'keyword',
             KEYWORD_DOCS[keyword] || ''
         ));
     }
@@ -516,7 +599,7 @@ function provideCompletions(document, position) {
         add(createCompletionItem(
             type,
             vscode.CompletionItemKind.TypeParameter,
-            'тип',
+            'type',
             TYPE_DOCS[type] || ''
         ));
     }
@@ -526,11 +609,20 @@ function provideCompletions(document, position) {
         add(createCompletionItem(
             name,
             vscode.CompletionItemKind.Function,
-            info ? 'C / flib' : 'встроенная функция',
+            info ? 'C / flib' : 'built-in function',
             info
                 ? '```c\n' + info.sig + '\n```\n\n' + info.doc
                 : ''
         ));
+    }
+
+    for (const snippet of SNIPPETS) {
+        const item = new vscode.CompletionItem(snippet.label, vscode.CompletionItemKind.Snippet);
+        item.detail = snippet.detail;
+        item.documentation = snippet.documentation;
+        item.insertText = new vscode.SnippetString(snippet.insertText);
+        item.range = range;
+        add(item);
     }
 
     return new vscode.CompletionList(items, false);
@@ -561,8 +653,8 @@ function provideHover(document, position) {
         const found = analyzer.findField(chainType, word, analysis);
         if (found) {
             const markdown = new vscode.MarkdownString(
-                `**поле** \`${found.field.name}: ${found.field.type}\`\n\n` +
-                `структура \`${found.owner.name}\``
+                `**field** \`${found.field.name}: ${found.field.type}\`\n\n` +
+                `structure \`${found.owner.name}\``
             );
             return new vscode.Hover(markdown, range);
         }
@@ -573,10 +665,10 @@ function provideHover(document, position) {
         const variable = variables[i];
         if (variable.name !== word)
             continue;
-        const origin = variable.kind === 'parameter' ? 'параметр' : 'локальная';
+        const origin = variable.kind === 'parameter' ? 'parameter' : 'local';
         const markdown = new vscode.MarkdownString(
-            `**${origin}** \`${variable.name}: ${variable.type}\`` +
-            (fn ? `\n\nфункция \`${fn.name}\`` : '')
+            `**${origin}** \`${variable.name} ${variable.type}\`` +
+            (fn ? `\n\nfunction \`${fn.name}\`` : '')
         );
         return new vscode.Hover(markdown, range);
     }
@@ -584,8 +676,8 @@ function provideHover(document, position) {
     const userFunction = analysis.functions.get(word);
     if (userFunction) {
         const markdown = new vscode.MarkdownString(
-            codeBlock(`fn ${analyzer.formatSignature(userFunction)}`) +
-            (userFunction.isPrototype ? '\n\nпредварительное объявление' : '')
+            codeBlock(analyzer.formatSignature(userFunction)) +
+            (userFunction.isPrototype ? '\n\nforward declaration' : '')
         );
         return new vscode.Hover(markdown, range);
     }
@@ -593,11 +685,11 @@ function provideHover(document, position) {
     const structure = analysis.structs.get(word);
     if (structure) {
         const fields = [...structure.fields.values()]
-            .map(field => `- \`${field.name}: ${field.type}\``)
+            .map(field => `- \`${field.name} ${field.type}\``)
             .join('\n');
         const markdown = new vscode.MarkdownString(
             `**struct ${structure.name}**` +
-            (fields ? '\n\n' + fields : '\n\n(поля не объявлены)')
+            (fields ? '\n\n' + fields : '\n\n(no fields declared)')
         );
         return new vscode.Hover(markdown, range);
     }
@@ -702,8 +794,8 @@ function provideSignatureHelp(document, position) {
 
     const userFunction = analysis.functions.get(name);
     if (userFunction) {
-        params = userFunction.params.map(param => `${param.name}: ${param.type}`);
-        signature = `${userFunction.name}(${params.join(', ')}) -> ${userFunction.returnType}`;
+        params = userFunction.params.map(param => `${param.name} ${param.type}`);
+        signature = analyzer.formatSignature(userFunction);
     } else if (BUILTIN_FUNCTIONS_INFO[name]) {
         signature = BUILTIN_FUNCTIONS_INFO[name].sig;
         params = splitSignatureParams(signature);
@@ -762,7 +854,7 @@ function activate(context) {
         vscode.languages.registerCompletionItemProvider(
             selector,
             { provideCompletionItems: provideCompletions },
-            '.', '>', ':'
+            '.', '@'
         ),
 
         vscode.languages.registerHoverProvider(

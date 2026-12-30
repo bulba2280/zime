@@ -4,10 +4,8 @@ const fs = require('fs');
 const path = require('path');
 
 const KEYWORDS = [
-    'local', 'fn', 'if', 'then', 'else', 'elseif', 'while', 'do',
-    'for', 'to', 'until', 'step', 'return', 'break', 'continue',
-    'end', 'cimport', 'import', 'struct', 'type', 'declare',
-    'and', 'or', 'not', 'nil', 'true', 'false'
+    'package', 'import', 'func', 'var', 'if', 'else', 'for', 'range',
+    'return', 'break', 'continue', 'type', 'struct', 'nil', 'true', 'false'
 ];
 
 const BUILTIN_TYPES = [
@@ -34,20 +32,31 @@ const BUILTIN_FUNCTIONS = [
     'fork', 'execv', 'execvp', 'execl', 'waitpid', 'pipe', 'poll',
     'read', 'write', 'close', 'open', 'dup', 'dup2', 'kill', 'raise',
     'signal', 'uname', 'getcwd', 'chdir', 'setenv', 'unsetenv',
-    'getenv', 'getpid', 'getppid', 'getuid', 'geteuid', 'getgid',
-    'getegid', 'sysconf', 'isatty', 'strerror', 'errno', '_exit'
+    'getpid', 'getppid', 'getuid', 'geteuid', 'getgid',
+    'getegid', 'sysconf', 'isatty', 'strerror', '_exit',
+    'path_join', 'path_basename', 'path_dirname', 'path_extension',
+    'path_stem', 'path_normalize', 'path_is_absolute',
+    'env_get', 'env_has', 'env_set', 'env_unset', 'env_cwd', 'env_home',
+    'json_parse', 'json_parse_ex', 'json_stringify', 'json_free',
+    'json_new_null', 'json_new_bool', 'json_new_number', 'json_new_string',
+    'json_new_array', 'json_new_object', 'json_array_push', 'json_object_set',
+    'json_get', 'json_get_index', 'json_type', 'json_object_index',
+    'browser_open', 'browser_open_file', 'browser_url_encode',
+    'browser_url_decode', 'browser_html_escape', 'browser_query_value',
+    'intvec_init', 'intvec_free', 'intvec_push', 'intvec_get', 'intvec_set',
+    'strvec_init', 'strvec_free', 'strvec_push', 'strvec_get', 'strvec_join',
+    'strmap_init', 'strmap_free', 'strmap_put', 'strmap_get', 'strmap_has'
 ];
 
 const KEYWORD_SET = new Set(KEYWORDS);
 const TYPE_WORD_SET = new Set(BUILTIN_TYPES);
-const TYPE_QUALIFIERS = new Set([
-    'const', 'struct', 'volatile', 'signed', 'unsigned',
-    'short', 'long', 'int', 'char', 'float', 'double', 'void'
+const TYPE_PREFIX_WORDS = new Set([
+    'const', 'volatile', 'unsigned', 'signed', 'long', 'short', 'struct'
 ]);
 
 const MULTI_OPS = [
-    '<<=', '>>=', '==', '!=', '~=', '<=', '>=', '<<', '>>',
-    '&&', '||', '++', '--', '->', '+=', '-=', '*=', '/=', '%=',
+    '<<=', '>>=', '==', '!=', '<=', '>=', '<<', '>>',
+    '&&', '||', '++', '--', ':=', '+=', '-=', '*=', '/=', '%=',
     '&=', '|=', '^='
 ];
 
@@ -57,20 +66,6 @@ function isWordStart(c) {
 
 function isWordChar(c) {
     return /[A-Za-z0-9_]/.test(c);
-}
-
-function isDecrement(source, i) {
-    const prev = i > 0 ? source[i - 1] : '';
-    if (prev && /[A-Za-z0-9_)\\]'"]/.test(prev))
-        return true;
-
-    let j = i - 1;
-    while (j >= 0 && /[ \t\r]/.test(source[j]))
-        j--;
-
-    const atStart = j < 0 || source[j] === '\n' ||
-        '=([,{;?:+-*/%&|^!~<>'.includes(source[j]);
-    return atStart && isWordStart(source[i + 2] || '');
 }
 
 function tokenize(source) {
@@ -106,9 +101,12 @@ function tokenize(source) {
             continue;
         }
 
-        if (c === '-' && source[i + 1] === '-' && !isDecrement(source, i)) {
-            while (i < length && source[i] !== '\n')
+        if (c === '/' && source[i + 1] === '*') {
+            consume(2);
+            while (i < length && !(source[i] === '*' && source[i + 1] === '/'))
                 consume(1);
+            if (i < length)
+                consume(2);
             continue;
         }
 
@@ -137,7 +135,8 @@ function tokenize(source) {
             if (i < length && source[i] === c)
                 consume(1);
             tokens.push({
-                type: 'string', text: source.slice(start, i),
+                type: c === '"' ? 'string' : 'char',
+                text: source.slice(start, i),
                 line: startLine, col: startCol, start, end: i
             });
             continue;
@@ -218,144 +217,182 @@ function findMatching(tokens, openIndex, openText, closeText, limit) {
     return -1;
 }
 
-function isStructDeclaration(tokens, index) {
-    const token = tokens[index];
-    if (token.text !== 'struct' || token.braceDepth !== 0)
-        return false;
-
-    const next = tokens[index + 1];
-    if (!next || next.type !== 'ident')
-        return false;
-
-    const prev = tokens[index - 1];
-    if (!prev)
-        return true;
-    if (prev.text === 'declare')
-        return true;
-    if ([':', '=', '->', ',', '(', 'struct'].includes(prev.text))
-        return false;
-    return prev.line < token.line || prev.text === ';' || prev.text === '}';
+function normalizeTypeText(text) {
+    return String(text).trim()
+        .replace(/\s+/g, ' ')
+        .replace(/\s*\*\s*/g, '*')
+        .replace(/\s*\[\s*/g, '[')
+        .replace(/\s*\]\s*/g, ']');
 }
 
-function readType(tokens, start, source) {
-    if (start >= tokens.length)
+function readType(tokens, start, source, limit) {
+    const end = limit === undefined ? tokens.length : limit;
+    if (start >= end)
         return { text: '', tokens: [], next: start };
 
-    const firstLine = tokens[start].line;
     let j = start;
-    let sawWord = false;
+    let sawPrefix = false;
 
-    while (j < tokens.length) {
-        const token = tokens[j];
-        if (token.type !== 'ident')
-            break;
-        if (token.line !== firstLine)
-            break;
-        if (token.text !== 'struct' && KEYWORD_SET.has(token.text))
-            break;
-        sawWord = true;
+    while (j < end && tokens[j].text === '*') {
         j++;
+        sawPrefix = true;
     }
 
-    if (!sawWord)
-        return { text: '', tokens: [], next: start };
-
-    while (j < tokens.length && tokens[j].text === '*')
-        j++;
-
-    while (j < tokens.length && tokens[j].text === '[') {
-        const close = findMatching(tokens, j, '[', ']');
+    while (j < end && tokens[j].text === '[') {
+        const close = findMatching(tokens, j, '[', ']', end);
         if (close < 0)
             break;
         j = close + 1;
+        sawPrefix = true;
+        while (j < end && tokens[j].text === '*') {
+            j++;
+        }
+    }
+
+    if (j >= end || tokens[j].type !== 'ident') {
+        if (!sawPrefix)
+            return { text: '', tokens: [], next: start };
+        const typeTokens = tokens.slice(start, j);
+        const raw = source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end);
+        return {
+            text: normalizeTypeText(raw),
+            tokens: typeTokens,
+            next: j
+        };
+    }
+
+    const first = tokens[j].text;
+    j++;
+    if (TYPE_PREFIX_WORDS.has(first)) {
+        while (j < end && tokens[j].type === 'ident') {
+            const previous = tokens[j - 1].text;
+            if (previous === 'struct' || previous === 'const' || previous === 'volatile' ||
+                previous === 'unsigned' || previous === 'signed' ||
+                previous === 'long' || previous === 'short') {
+                j++;
+                if (previous === 'struct' || previous === 'const' || previous === 'volatile')
+                    break;
+                if (j < end && tokens[j].type !== 'ident')
+                    break;
+                if (j - start > 6)
+                    break;
+                continue;
+            }
+            break;
+        }
     }
 
     const typeTokens = tokens.slice(start, j);
     const raw = source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end);
-    const text = raw.trim().replace(/\s+/g, ' ')
-        .replace(/\s*\*\s*/g, '*')
-        .replace(/\s*\[/g, '[');
-
-    return { text, tokens: typeTokens, next: j };
+    return {
+        text: normalizeTypeText(raw),
+        tokens: typeTokens,
+        next: j
+    };
 }
 
 function parseParams(tokens, start, end, source) {
     const params = [];
-    let partStart = start;
-    let parens = 0;
-    let brackets = 0;
-    let braces = 0;
+    let i = start;
 
-    function addPart(from, to) {
-        if (from >= to)
-            return;
-        const nameToken = tokens[from];
-        if (nameToken.type !== 'ident')
-            return;
-
-        let type = 'i32';
-        if (tokens[from + 1] && tokens[from + 1].text === ':') {
-            const parsed = readType(tokens, from + 2, source);
-            if (parsed.text)
-                type = parsed.text;
+    while (i < end) {
+        while (i < end && (tokens[i].text === ',' || tokens[i].text === ';'))
+            i++;
+        if (i >= end)
+            break;
+        if (tokens[i].type !== 'ident') {
+            i++;
+            continue;
         }
 
-        params.push({
-            name: nameToken.text,
-            type,
-            line: nameToken.line + 1,
-            col: nameToken.col + 1
-        });
+        const names = [tokens[i]];
+        i++;
+
+        while (i < end && tokens[i].text === ',') {
+            const next = tokens[i + 1];
+            const after = tokens[i + 2];
+            if (next && next.type === 'ident' && after &&
+                (after.text === ',' || after.type === 'ident' ||
+                 after.text === '*' || after.text === '[' || after.text === 'struct')) {
+                names.push(next);
+                i += 2;
+                continue;
+            }
+            break;
+        }
+
+        if (i >= end)
+            break;
+        const parsed = readType(tokens, i, source, end);
+        if (!parsed.text) {
+            while (i < end && tokens[i].text !== ',')
+                i++;
+            continue;
+        }
+        i = parsed.next;
+
+        for (const nameToken of names) {
+            params.push({
+                name: nameToken.text,
+                type: parsed.text,
+                line: nameToken.line + 1,
+                col: nameToken.col + 1
+            });
+        }
+
+        if (i < end && tokens[i].text === ',') {
+            i++;
+            continue;
+        }
+        if (i < end && tokens[i].type === 'ident') {
+            while (i < end && tokens[i].text !== ',')
+                i++;
+            continue;
+        }
+        break;
     }
 
-    for (let i = start; i < end; i++) {
-        const text = tokens[i].text;
-        if (text === '(') parens++;
-        else if (text === ')') parens--;
-        else if (text === '[') brackets++;
-        else if (text === ']') brackets--;
-        else if (text === '{') braces++;
-        else if (text === '}') braces--;
-        else if (text === ',' && parens === 0 && brackets === 0 && braces === 0) {
-            addPart(partStart, i);
-            partStart = i + 1;
-        }
-    }
-    addPart(partStart, end);
     return params;
 }
 
-function isTopLevelDeclaration(tokens, index) {
-    const token = tokens[index];
-    if (token.braceDepth !== 0)
-        return false;
+function parseReceiver(tokens, openParen, closeParen, source) {
+    let i = openParen + 1;
+    if (i >= closeParen)
+        return null;
 
-    if (token.text === 'fn' &&
+    if (tokens[i].type === 'ident' && i + 1 < closeParen) {
+        const parsed = readType(tokens, i + 1, source, closeParen);
+        if (parsed.text) {
+            return {
+                name: tokens[i].text,
+                type: parsed.text,
+                line: tokens[i].line + 1,
+                col: tokens[i].col + 1
+            };
+        }
+    }
+
+    const parsed = readType(tokens, i, source, closeParen);
+    if (!parsed.text)
+        return null;
+    return {
+        name: '',
+        type: parsed.text,
+        line: tokens[i].line + 1,
+        col: tokens[i].col + 1
+    };
+}
+
+function isStructTypeDecl(tokens, index) {
+    return tokens[index].text === 'type' &&
+        tokens[index].braceDepth === 0 &&
         tokens[index + 1] && tokens[index + 1].type === 'ident' &&
-        tokens[index + 2] && tokens[index + 2].text === '(')
-        return true;
-
-    if (token.text === 'declare' &&
-        ['fn', 'struct'].includes(tokens[index + 1] && tokens[index + 1].text))
-        return true;
-
-    if (token.text === 'cimport' || token.text === 'import')
-        return true;
-
-    if (token.text === 'struct' && isStructDeclaration(tokens, index))
-        return true;
-
-    if (token.text === 'type' &&
-        tokens[index + 1] && tokens[index + 1].type === 'ident' &&
-        tokens[index + 2] && tokens[index + 2].text === '=')
-        return true;
-
-    return false;
+        tokens[index + 2] && tokens[index + 2].text === 'struct';
 }
 
 function collectStructs(tokens, source, analysis) {
     for (let i = 0; i < tokens.length; i++) {
-        if (!isStructDeclaration(tokens, i))
+        if (!isStructTypeDecl(tokens, i))
             continue;
 
         const nameToken = tokens[i + 1];
@@ -365,53 +402,59 @@ function collectStructs(tokens, source, analysis) {
             structure = {
                 name,
                 fields: new Map(),
+                methods: new Map(),
                 complete: false,
-                line: tokens[i].line + 1,
-                col: tokens[i].col + 1
+                line: nameToken.line + 1,
+                col: nameToken.col + 1
             };
             analysis.structs.set(name, structure);
         }
 
-        const previous = tokens[i - 1];
-        const forward = (previous && previous.text === 'declare') ||
-            (tokens[i + 2] && tokens[i + 2].text === 'forward');
-        if (forward)
+        if (!tokens[i + 3] || tokens[i + 3].text !== '{')
             continue;
 
         structure.complete = true;
+        structure.line = nameToken.line + 1;
+        structure.col = nameToken.col + 1;
 
-        let bodyStart = i + 2;
-        let bodyEnd = tokens.length;
+        const openBrace = i + 3;
+        const closeBrace = findMatching(tokens, openBrace, '{', '}');
+        const bodyEnd = closeBrace < 0 ? tokens.length : closeBrace;
 
-        if (tokens[bodyStart] && tokens[bodyStart].text === '{') {
-            const close = findMatching(tokens, bodyStart, '{', '}', bodyEnd);
-            bodyStart++;
-            bodyEnd = close < 0 ? tokens.length : close;
-        } else {
-            let k = bodyStart;
-            while (k < tokens.length && tokens[k].text !== 'end')
-                k++;
-            bodyEnd = k;
-        }
-
-        let k = bodyStart;
+        let k = openBrace + 1;
         while (k < bodyEnd) {
-            const token = tokens[k];
-            if (token.type === 'ident' &&
-                tokens[k + 1] && tokens[k + 1].text === ':') {
-                const parsed = readType(tokens, k + 2, source);
-                if (parsed.text) {
-                    structure.fields.set(token.text, {
-                        name: token.text,
-                        type: parsed.text,
-                        line: token.line + 1,
-                        col: token.col + 1
-                    });
-                    k = parsed.next;
-                    continue;
-                }
+            while (k < bodyEnd && (tokens[k].text === ';' || tokens[k].text === ','))
+                k++;
+            if (k >= bodyEnd)
+                break;
+            if (tokens[k].type !== 'ident') {
+                k++;
+                continue;
             }
+
+            const names = [tokens[k]];
             k++;
+            while (k < bodyEnd && tokens[k].text === ',' &&
+                   tokens[k + 1] && tokens[k + 1].type === 'ident') {
+                names.push(tokens[k + 1]);
+                k += 2;
+            }
+
+            const parsed = readType(tokens, k, source, bodyEnd);
+            if (!parsed.text) {
+                k++;
+                continue;
+            }
+            k = parsed.next;
+
+            for (const fieldToken of names) {
+                structure.fields.set(fieldToken.text, {
+                    name: fieldToken.text,
+                    type: parsed.text,
+                    line: fieldToken.line + 1,
+                    col: fieldToken.col + 1
+                });
+            }
         }
     }
 }
@@ -423,18 +466,19 @@ function collectAliases(tokens, source, analysis) {
             continue;
         if (!tokens[i + 1] || tokens[i + 1].type !== 'ident')
             continue;
-        if (!tokens[i + 2] || tokens[i + 2].text !== '=')
+        if (tokens[i + 2] && tokens[i + 2].text === 'struct')
             continue;
 
-        const parsed = readType(tokens, i + 3, source);
+        const typeStart = tokens[i + 2] && tokens[i + 2].text === '=' ? i + 3 : i + 2;
+        const parsed = readType(tokens, typeStart, source);
         if (!parsed.text)
             continue;
 
         analysis.aliases.set(tokens[i + 1].text, {
             name: tokens[i + 1].text,
             type: parsed.text,
-            line: token.line + 1,
-            col: token.col + 1
+            line: tokens[i + 1].line + 1,
+            col: tokens[i + 1].col + 1
         });
     }
 }
@@ -442,69 +486,82 @@ function collectAliases(tokens, source, analysis) {
 function collectFunctions(tokens, source, analysis) {
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
-        if (token.braceDepth !== 0 || token.text !== 'fn')
+        if (token.braceDepth !== 0 || token.text !== 'func')
             continue;
-        if (!tokens[i + 1] || tokens[i + 1].type !== 'ident')
-            continue;
-        if (!tokens[i + 2] || tokens[i + 2].text !== '(')
+        if (!tokens[i + 1])
             continue;
 
-        const name = tokens[i + 1].text;
-        const closeParen = findMatching(tokens, i + 2, '(', ')');
+        let j = i + 1;
+        let receiver = null;
+
+        if (tokens[j].text === '(') {
+            const closeRecv = findMatching(tokens, j, '(', ')');
+            if (closeRecv < 0)
+                continue;
+            receiver = parseReceiver(tokens, j, closeRecv, source);
+            if (!receiver)
+                continue;
+            j = closeRecv + 1;
+        }
+
+        if (!tokens[j] || tokens[j].type !== 'ident')
+            continue;
+        const nameToken = tokens[j];
+        if (!tokens[j + 1] || tokens[j + 1].text !== '(')
+            continue;
+
+        const closeParen = findMatching(tokens, j + 1, '(', ')');
         if (closeParen < 0)
             continue;
 
-        const params = parseParams(tokens, i + 3, closeParen, source);
-        let j = closeParen + 1;
+        const params = parseParams(tokens, j + 2, closeParen, source);
+        let k = closeParen + 1;
         let returnType = 'void';
 
-        if (tokens[j] && tokens[j].text === '->') {
-            const parsed = readType(tokens, j + 1, source);
-            if (parsed.text)
+        if (k < tokens.length && tokens[k].text !== '{' &&
+            tokens[k].text !== ';' && tokens[k].type === 'ident' ||
+            (k < tokens.length && (tokens[k].text === '*' || tokens[k].text === '['))) {
+            const parsed = readType(tokens, k, source);
+            if (parsed.text) {
                 returnType = parsed.text;
-            j = parsed.next;
-        }
-
-        const isPrototype = i > 0 && tokens[i - 1].text === 'declare';
-        const fn = {
-            name,
-            params,
-            returnType,
-            line: token.line + 1,
-            col: token.col + 1,
-            startOffset: token.start,
-            endOffset: token.end,
-            fnIndex: i,
-            bodyTokenStart: j,
-            bodyTokenEnd: j,
-            isPrototype
-        };
-
-        if (!isPrototype) {
-            if (tokens[j] && tokens[j].text === '{') {
-                const closeBrace = findMatching(tokens, j, '{', '}');
-                const closeIndex = closeBrace < 0 ? tokens.length : closeBrace;
-                fn.bodyTokenStart = j + 1;
-                fn.bodyTokenEnd = closeIndex;
-                fn.endOffset = closeBrace < 0
-                    ? source.length + 1
-                    : tokens[closeBrace].start;
-            } else {
-                let k = j;
-                while (k < tokens.length && !isTopLevelDeclaration(tokens, k))
-                    k++;
-                fn.bodyTokenStart = j;
-                fn.bodyTokenEnd = k;
-                fn.endOffset = k < tokens.length
-                    ? tokens[k].start
-                    : source.length + 1;
+                k = parsed.next;
             }
         }
 
-        const existing = analysis.functions.get(name);
-        if (!existing || (!fn.isPrototype && existing.isPrototype))
-            analysis.functions.set(name, fn);
+        if (!tokens[k] || tokens[k].text !== '{')
+            continue;
+        const closeBrace = findMatching(tokens, k, '{', '}');
+        const closeIndex = closeBrace < 0 ? tokens.length - 1 : closeBrace;
+
+        const fn = {
+            name: nameToken.text,
+            params,
+            returnType,
+            receiver,
+            isMethod: receiver !== null,
+            isPrototype: false,
+            imported: false,
+            line: nameToken.line + 1,
+            col: nameToken.col + 1,
+            startOffset: token.start,
+            endOffset: closeBrace < 0 ? source.length : tokens[closeBrace].end,
+            fnIndex: i,
+            bodyTokenStart: k + 1,
+            bodyTokenEnd: closeIndex
+        };
+
+        if (!fn.isMethod) {
+            const existing = analysis.functions.get(fn.name);
+            if (!existing)
+                analysis.functions.set(fn.name, fn);
+        }
         analysis.functionList.push(fn);
+
+        if (fn.isMethod) {
+            const structure = resolveStruct(receiver.type, analysis);
+            if (structure)
+                structure.methods.set(fn.name, fn);
+        }
     }
 }
 
@@ -529,6 +586,8 @@ function resolveImportPath(importer, importName, options = {}) {
                 continue;
             for (const name of names)
                 candidates.push(path.resolve(base, name));
+            for (const name of names)
+                candidates.push(path.resolve(base, 'vendor', name));
         }
     }
 
@@ -554,12 +613,50 @@ function mergeImportedAnalysis(analysis, imported) {
             analysis.aliases.set(name, alias);
     }
     for (const fn of imported.functionList) {
-        if (analysis.functions.has(fn.name))
+        if (fn.isMethod || analysis.functions.has(fn.name))
             continue;
         fn.imported = true;
         analysis.functions.set(fn.name, fn);
         analysis.functionList.push(fn);
     }
+}
+
+function importPathsFrom(tokens, i) {
+    const paths = [];
+    const next = tokens[i + 1];
+    if (!next)
+        return paths;
+
+    if (next.text === '(') {
+        const close = findMatching(tokens, i + 1, '(', ')');
+        const end = close < 0 ? tokens.length : close;
+        let j = i + 2;
+        while (j < end) {
+            const token = tokens[j];
+            if (token.type === 'string') {
+                if (j > i + 2 && tokens[j - 1].text === 'c') {
+                    j++;
+                    continue;
+                }
+                if (token.text.length >= 2)
+                    paths.push(token.text.slice(1, -1));
+            }
+            j++;
+        }
+        return paths;
+    }
+
+    if (next.text === 'c')
+        return paths;
+    if (next.text === '.') {
+        const stringToken = tokens[i + 2];
+        if (stringToken && stringToken.type === 'string' && stringToken.text.length >= 2)
+            paths.push(stringToken.text.slice(1, -1));
+        return paths;
+    }
+    if (next.type === 'string' && next.text.length >= 2)
+        paths.push(next.text.slice(1, -1));
+    return paths;
 }
 
 function collectImports(source, tokens, options, analysis, state) {
@@ -570,28 +667,26 @@ function collectImports(source, tokens, options, analysis, state) {
         const token = tokens[i];
         if (token.text !== 'import' || token.braceDepth !== 0)
             continue;
-        const pathToken = tokens[i + 1];
-        if (!pathToken || pathToken.type !== 'string' || pathToken.text.length < 2)
-            continue;
 
-        const importName = pathToken.text.slice(1, -1);
-        const resolved = resolveImportPath(options.filename, importName, options);
-        if (!resolved || state.seen.has(resolved.path))
-            continue;
-        state.seen.add(resolved.path);
+        for (const importName of importPathsFrom(tokens, i)) {
+            const resolved = resolveImportPath(options.filename, importName, options);
+            if (!resolved || state.seen.has(resolved.path))
+                continue;
+            state.seen.add(resolved.path);
 
-        let importedSource;
-        try {
-            importedSource = fs.readFileSync(resolved.file, 'utf8');
-        } catch (_) {
-            continue;
+            let importedSource;
+            try {
+                importedSource = fs.readFileSync(resolved.file, 'utf8');
+            } catch (_) {
+                continue;
+            }
+            const imported = analyzeInternal(
+                importedSource,
+                { ...options, filename: resolved.path },
+                state
+            );
+            mergeImportedAnalysis(analysis, imported);
         }
-        const imported = analyzeInternal(
-            importedSource,
-            { ...options, filename: resolved.path },
-            state
-        );
-        mergeImportedAnalysis(analysis, imported);
     }
 }
 
@@ -644,9 +739,23 @@ function lookupVariableType(name, variables) {
     return '';
 }
 
-function typeWords(typeText) {
-    const withoutDims = String(typeText).replace(/\[[^\]]*\]/g, ' ');
-    return (withoutDims.match(/[A-Za-z_][A-Za-z0-9_]*/g) || []);
+function stripTypePrefixes(typeText) {
+    let text = String(typeText || '').trim();
+    while (true) {
+        const match = text.match(/^(?:\*+|\[[^\]]*\])\s*/);
+        if (!match)
+            break;
+        text = text.slice(match[0].length).trim();
+    }
+    return text;
+}
+
+function baseTypeName(typeText) {
+    const text = stripTypePrefixes(typeText);
+    if (!text || text.startsWith('struct '))
+        return '';
+    const match = text.match(/^[A-Za-z_][A-Za-z0-9_]*/);
+    return match ? match[0] : '';
 }
 
 function resolveStruct(typeText, analysis) {
@@ -657,24 +766,20 @@ function resolveStruct(typeText, analysis) {
     const seen = new Set();
 
     for (let round = 0; round < 16; round++) {
-        const words = typeWords(current)
-            .filter(word => !TYPE_QUALIFIERS.has(word));
-        let next = null;
-
-        for (let i = words.length - 1; i >= 0; i--) {
-            const word = words[i];
-            if (analysis.structs.has(word))
-                return analysis.structs.get(word);
-            if (analysis.aliases.has(word)) {
-                next = analysis.aliases.get(word).type;
-                break;
-            }
-        }
-
-        if (!next || seen.has(next))
+        const base = baseTypeName(current);
+        if (!base)
             return null;
-        seen.add(next);
-        current = next;
+        if (analysis.structs.has(base))
+            return analysis.structs.get(base);
+        if (analysis.aliases.has(base)) {
+            const next = analysis.aliases.get(base).type;
+            if (!next || seen.has(next))
+                return null;
+            seen.add(next);
+            current = next;
+            continue;
+        }
+        return null;
     }
 
     return null;
@@ -688,16 +793,92 @@ function findField(typeText, fieldName, analysis) {
     return field ? { owner: structure, field } : null;
 }
 
+function findMethod(typeText, methodName, analysis) {
+    const structure = resolveStruct(typeText, analysis);
+    if (!structure)
+        return null;
+    const method = structure.methods.get(methodName);
+    return method ? { owner: structure, method } : null;
+}
+
 function isKnownTypeText(text, analysis) {
-    if (!text)
+    const normalized = normalizeTypeText(text);
+    if (!normalized)
         return false;
-    if (text.includes('*'))
+    if (normalized.startsWith('struct '))
         return true;
-    const words = typeWords(text);
-    return words.some(word =>
-        TYPE_WORD_SET.has(word) ||
-        analysis.structs.has(word) ||
-        analysis.aliases.has(word));
+    const base = baseTypeName(normalized);
+    if (!base)
+        return false;
+    return TYPE_WORD_SET.has(base) ||
+        analysis.structs.has(base) ||
+        analysis.aliases.has(base);
+}
+
+function indexedType(typeText) {
+    const text = String(typeText || '').trim();
+    if (text.startsWith('*'))
+        return text.replace(/^\*+\s*/, '');
+    if (text.startsWith('[')) {
+        const close = text.indexOf(']');
+        if (close >= 0)
+            return text.slice(close + 1).trim();
+    }
+    return '';
+}
+
+function inferPostfixType(first, exprTokens, variables, analysis) {
+    if (first.text === 'func')
+        return 'func';
+
+    if (first.type === 'ident' && exprTokens[1] && exprTokens[1].text === '(') {
+        const fn = analysis.functions.get(first.text);
+        return fn ? fn.returnType : '';
+    }
+
+    let type = first.type === 'ident' ? lookupVariableType(first.text, variables) : '';
+    if (!type)
+        return '';
+
+    let i = 1;
+    while (i < exprTokens.length) {
+        const token = exprTokens[i];
+        if (token.text === '[') {
+            const close = findMatching(exprTokens, i, '[', ']');
+            if (close < 0)
+                return type;
+            type = indexedType(type);
+            if (!type)
+                return '';
+            i = close + 1;
+            continue;
+        }
+        if (token.text === '.' && exprTokens[i + 1] &&
+            exprTokens[i + 1].type === 'ident') {
+            const member = exprTokens[i + 1].text;
+            const found = findField(type, member, analysis);
+            if (found) {
+                type = found.field.type;
+                i += 2;
+                continue;
+            }
+            const method = findMethod(type, member, analysis);
+            if (method) {
+                type = method.method.returnType;
+                i += 2;
+                if (exprTokens[i] && exprTokens[i].text === '(') {
+                    const close = findMatching(exprTokens, i, '(', ')');
+                    if (close < 0)
+                        return type;
+                    i = close + 1;
+                }
+                continue;
+            }
+            return '';
+        }
+        break;
+    }
+    return type;
 }
 
 function inferInitializerType(exprTokens, variables, analysis, source) {
@@ -708,14 +889,12 @@ function inferInitializerType(exprTokens, variables, analysis, source) {
 
     if (first.text === '&') {
         const inner = inferInitializerType(exprTokens.slice(1), variables, analysis, source);
-        if (!inner)
-            return '';
-        return inner.endsWith('*') ? inner : inner + '*';
+        return inner ? '*' + inner : '';
     }
 
     if (first.text === '*') {
         const inner = inferInitializerType(exprTokens.slice(1), variables, analysis, source);
-        return inner ? inner.replace(/\*+$/, '') : '';
+        return inner ? inner.replace(/^\*+\s*/, '') : '';
     }
 
     if (first.text === '-' || first.text === '+' || first.text === '!' || first.text === '~') {
@@ -734,8 +913,9 @@ function inferInitializerType(exprTokens, variables, analysis, source) {
                 token.text === '*' || token.text === '[' ||
                 token.text === ']' || token.text === 'struct');
             if (onlyTypeTokens) {
-                const text = source.slice(inner[0].start, inner[inner.length - 1].end)
-                    .trim().replace(/\s+/g, ' ');
+                const text = normalizeTypeText(
+                    source.slice(inner[0].start, inner[inner.length - 1].end)
+                );
                 if (isKnownTypeText(text, analysis))
                     return text;
             }
@@ -754,47 +934,59 @@ function inferInitializerType(exprTokens, variables, analysis, source) {
 
     if (first.type === 'string')
         return 'str';
+    if (first.type === 'char')
+        return 'char';
     if (first.text === 'true' || first.text === 'false')
         return 'bool';
     if (first.text === 'nil')
         return '';
 
-    if (first.type === 'ident') {
-        if (exprTokens[1] && exprTokens[1].text === '(') {
-            const fn = analysis.functions.get(first.text);
-            return fn ? fn.returnType : '';
-        }
-
-        let type = lookupVariableType(first.text, variables);
-        if (!type)
-            return '';
-
-        let i = 1;
-        while (i < exprTokens.length) {
-            const token = exprTokens[i];
-            if (token.text === '[') {
-                const close = findMatching(exprTokens, i, '[', ']');
-                if (close < 0)
-                    return type;
-                type = type.replace(/\[[^\]]*\]\s*$/, '');
-                i = close + 1;
-                continue;
-            }
-            if ((token.text === '.' || token.text === '->') &&
-                exprTokens[i + 1] && exprTokens[i + 1].type === 'ident') {
-                const found = findField(type, exprTokens[i + 1].text, analysis);
-                if (!found)
-                    return '';
-                type = found.field.type;
-                i += 2;
-                continue;
-            }
-            break;
-        }
-        return type;
-    }
+    if (first.type === 'ident')
+        return inferPostfixType(first, exprTokens, variables, analysis);
 
     return '';
+}
+
+function collectExpressionTokens(tokens, start, limit) {
+    const out = [];
+    let parens = 0;
+    let brackets = 0;
+    let braces = 0;
+    let firstLine = null;
+
+    for (let k = start; k < limit; k++) {
+        const token = tokens[k];
+
+        if (parens === 0 && brackets === 0 && braces === 0) {
+            if (token.text === ';' || token.text === '}' || token.text === ')')
+                break;
+            if (out.length > 0 && firstLine !== null && token.line > firstLine)
+                break;
+        }
+
+        if (token.text === '(') parens++;
+        else if (token.text === ')') {
+            if (parens === 0)
+                break;
+            parens--;
+        } else if (token.text === '[') brackets++;
+        else if (token.text === ']') {
+            if (brackets === 0)
+                break;
+            brackets--;
+        } else if (token.text === '{') braces++;
+        else if (token.text === '}') {
+            if (braces === 0)
+                break;
+            braces--;
+        }
+
+        if (firstLine === null)
+            firstLine = token.line;
+        out.push(token);
+    }
+
+    return out;
 }
 
 function collectVisibleVariables(analysis, cursorOffset) {
@@ -802,12 +994,27 @@ function collectVisibleVariables(analysis, cursorOffset) {
     if (!fn)
         return { fn: null, variables: [] };
 
-    const variables = fn.params.map(param => ({
-        name: param.name,
-        type: param.type,
-        kind: 'parameter',
-        line: param.line
-    }));
+    const variables = [];
+
+    if (fn.receiver && fn.receiver.name) {
+        variables.push({
+            name: fn.receiver.name,
+            type: fn.receiver.type,
+            kind: 'parameter',
+            line: fn.receiver.line,
+            col: fn.receiver.col
+        });
+    }
+
+    for (const param of fn.params) {
+        variables.push({
+            name: param.name,
+            type: param.type,
+            kind: 'parameter',
+            line: param.line,
+            col: param.col
+        });
+    }
 
     const tokens = analysis.tokens;
     const start = fn.bodyTokenStart;
@@ -817,111 +1024,147 @@ function collectVisibleVariables(analysis, cursorOffset) {
         const token = tokens[i];
         if (token.start >= cursorOffset)
             break;
-        if (token.text !== 'local')
-            continue;
 
-        const nameToken = tokens[i + 1];
-        if (!nameToken || nameToken.type !== 'ident')
-            continue;
+        if (token.text === 'var') {
+            const nameToken = tokens[i + 1];
+            if (!nameToken || nameToken.type !== 'ident')
+                continue;
 
-        let j = i + 2;
-        let type = '';
+            let j = i + 2;
+            let type = '';
 
-        if (tokens[j] && tokens[j].text === ':') {
-            const parsed = readType(tokens, j + 1, analysis.source);
-            type = parsed.text;
-            j = parsed.next;
-        }
-
-        const initTokens = [];
-        if (tokens[j] && tokens[j].text === '=') {
-            let parens = 0;
-            let brackets = 0;
-            let braces = 0;
-            const statementLine = tokens[j].line;
-
-            for (let k = j + 1; k < end; k++) {
-                const item = tokens[k];
-                if (item.text === '(') parens++;
-                else if (item.text === ')') {
-                    if (parens === 0) break;
-                    parens--;
-                } else if (item.text === '[') brackets++;
-                else if (item.text === ']') {
-                    if (brackets === 0) break;
-                    brackets--;
-                } else if (item.text === '{') braces++;
-                else if (item.text === '}') {
-                    if (braces === 0) break;
-                    braces--;
+            if (tokens[j] && tokens[j].text !== '=' && tokens[j].text !== ';' &&
+                tokens[j].text !== '}' && tokens[j].text !== ')' &&
+                tokens[j].line === nameToken.line) {
+                const parsed = readType(tokens, j, analysis.source, end);
+                if (parsed.text) {
+                    type = parsed.text;
+                    j = parsed.next;
                 }
-
-                if (parens === 0 && brackets === 0 && braces === 0) {
-                    if (item.text === ';')
-                        break;
-                    if (item.line > statementLine)
-                        break;
-                }
-                initTokens.push(item);
             }
+
+            if (tokens[j] && tokens[j].text === '=') {
+                const initTokens = collectExpressionTokens(tokens, j + 1, end);
+                if (!type)
+                    type = inferInitializerType(initTokens, variables, analysis, analysis.source);
+            }
+            if (!type)
+                type = 'auto';
+
+            variables.push({
+                name: nameToken.text,
+                type,
+                kind: 'local',
+                line: nameToken.line + 1,
+                col: nameToken.col + 1
+            });
+            continue;
         }
 
-        if (!type && initTokens.length)
-            type = inferInitializerType(initTokens, variables, analysis, analysis.source);
-        if (!type)
-            type = 'auto';
+        if (token.type === 'ident' && tokens[i + 1] &&
+            tokens[i + 1].text === ':=') {
+            const previous = tokens[i - 1];
+            if (previous && previous.text === '.')
+                continue;
 
-        variables.push({
-            name: nameToken.text,
-            type,
-            kind: 'local',
-            line: nameToken.line + 1,
-            col: nameToken.col + 1
-        });
+            let type = '';
+            const initTokens = collectExpressionTokens(tokens, i + 2, end);
+            if (initTokens.length > 0 && initTokens[0].text === 'range') {
+                type = 'i32';
+            } else {
+                type = inferInitializerType(initTokens, variables, analysis, analysis.source);
+            }
+            if (!type)
+                type = 'auto';
+
+            variables.push({
+                name: token.text,
+                type,
+                kind: 'local',
+                line: token.line + 1,
+                col: token.col + 1
+            });
+        }
     }
 
     return { fn, variables };
 }
 
 function resolveChainType(chainText, variables, analysis) {
-    const first = chainText.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)/);
-    if (!first)
+    const text = String(chainText || '');
+    const firstMatch = text.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)/);
+    if (!firstMatch)
         return '';
 
-    let type = lookupVariableType(first[1], variables);
+    let type = lookupVariableType(firstMatch[1], variables);
     if (!type)
         return '';
 
-    let i = first[0].length;
-    while (i < chainText.length) {
-        const rest = chainText.slice(i);
+    let i = firstMatch[0].length;
+    while (i < text.length) {
+        const rest = text.slice(i);
 
         const index = rest.match(/^\s*\[[^\]]*\]/);
         if (index) {
             i += index[0].length;
-            type = type.replace(/\[[^\]]*\]\s*$/, '');
+            type = indexedType(type);
+            if (!type)
+                return '';
             continue;
         }
 
-        const member = rest.match(/^\s*(?:\.|->)\s*([A-Za-z_][A-Za-z0-9_]*)/);
+        const member = rest.match(/^\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)/);
         if (!member)
             return '';
 
         const found = findField(type, member[1], analysis);
-        if (!found)
+        if (found) {
+            type = found.field.type;
+            i += member[0].length;
+            continue;
+        }
+
+        const method = findMethod(type, member[1], analysis);
+        if (!method)
             return '';
-        type = found.field.type;
+        type = method.method.returnType;
         i += member[0].length;
+
+        const call = text.slice(i).match(/^\s*\(/);
+        if (call) {
+            let depth = 0;
+            let j = i;
+            while (j < text.length) {
+                if (text[j] === '(') depth++;
+                else if (text[j] === ')') {
+                    depth--;
+                    if (depth === 0) {
+                        j++;
+                        break;
+                    }
+                }
+                j++;
+            }
+            i = j;
+        }
     }
 
     return type;
 }
 
 function formatSignature(fn) {
+    let receiver = '';
+    if (fn.receiver) {
+        const recvText = (fn.receiver.name ? fn.receiver.name + ' ' : '') + fn.receiver.type;
+        receiver = `(${recvText}) `;
+    }
     const params = fn.params
-        .map(param => `${param.name}: ${param.type}`)
+        .map(param => `${param.name} ${param.type}`)
         .join(', ');
-    return `${fn.name}(${params}) -> ${fn.returnType}`;
+    const returnType = fn.returnType && fn.returnType !== 'void'
+        ? ' ' + fn.returnType
+        : '';
+    return `func ${receiver}${fn.name}(${params})${returnType}`;
 }
 
 function collectSemanticProblems(analysis) {
@@ -931,7 +1174,7 @@ function collectSemanticProblems(analysis) {
 
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
-        if (token.text !== '.' && token.text !== '->')
+        if (token.text !== '.')
             continue;
 
         const fieldToken = tokens[i + 1];
@@ -940,7 +1183,7 @@ function collectSemanticProblems(analysis) {
 
         const before = source.slice(0, token.start);
         const match = before.match(
-            /([A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?(?:\s*(?:\.|->)\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?)*)\s*$/
+            /([A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\[[^\]]*\])?)*)\s*$/
         );
         if (!match)
             continue;
@@ -954,11 +1197,12 @@ function collectSemanticProblems(analysis) {
         if (!structure || !structure.complete)
             continue;
 
-        if (!structure.fields.has(fieldToken.text)) {
+        if (!structure.fields.has(fieldToken.text) &&
+            !structure.methods.has(fieldToken.text)) {
             problems.push({
                 line: fieldToken.line + 1,
                 column: fieldToken.col + 1,
-                message: `у структуры ${structure.name} нет поля '${fieldToken.text}'`
+                message: `struct ${structure.name} has no field '${fieldToken.text}'`
             });
         }
     }
@@ -973,7 +1217,7 @@ function collectSemanticProblems(analysis) {
             continue;
 
         const prev = tokens[i - 1];
-        if (prev && (prev.text === 'fn' || prev.text === '.' || prev.text === '->'))
+        if (prev && (prev.text === 'func' || prev.text === '.'))
             continue;
 
         const fn = analysis.functions.get(token.text);
@@ -1008,7 +1252,7 @@ function collectSemanticProblems(analysis) {
             problems.push({
                 line: token.line + 1,
                 column: token.col + 1,
-                message: `функция ${fn.name} ожидает аргументов: ${expected}, передано: ${argumentsCount}`
+                message: `function ${fn.name} expects ${expected} argument(s), got ${argumentsCount}`
             });
         }
     }
@@ -1024,9 +1268,17 @@ function isInsideCommentOrString(source, offset) {
     for (let i = 0; i < end; i++) {
         const c = source[i];
 
-        if (state === 'comment') {
+        if (state === 'line-comment') {
             if (c === '\n')
                 state = 'normal';
+            continue;
+        }
+
+        if (state === 'block-comment') {
+            if (c === '*' && source[i + 1] === '/') {
+                state = 'normal';
+                i++;
+            }
             continue;
         }
 
@@ -1041,12 +1293,12 @@ function isInsideCommentOrString(source, offset) {
         }
 
         if (c === '/' && source[i + 1] === '/') {
-            state = 'comment';
+            state = 'line-comment';
             i++;
             continue;
         }
-        if (c === '-' && source[i + 1] === '-' && !isDecrement(source, i)) {
-            state = 'comment';
+        if (c === '/' && source[i + 1] === '*') {
+            state = 'block-comment';
             i++;
             continue;
         }
@@ -1068,6 +1320,7 @@ module.exports = {
     lookupVariableType,
     resolveStruct,
     findField,
+    findMethod,
     resolveChainType,
     collectVisibleVariables,
     formatSignature,

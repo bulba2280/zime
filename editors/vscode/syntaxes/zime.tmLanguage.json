@@ -4,12 +4,13 @@
   "scopeName": "source.zime",
   "patterns": [
     {
-      "name": "comment.line.double-slash.zime",
-      "match": "//.*$"
+      "name": "comment.block.zime",
+      "begin": "/\\*",
+      "end": "\\*/"
     },
     {
-      "name": "comment.line.double-dash.zime",
-      "match": "--(?=\\s|$).*$"
+      "name": "comment.line.double-slash.zime",
+      "match": "//.*$"
     },
     {
       "name": "string.quoted.double.zime",
@@ -38,6 +39,10 @@
       "match": "^\\s*#.*$"
     },
     {
+      "name": "meta.annotation.zime",
+      "match": "@[A-Za-z_][A-Za-z0-9_]*"
+    },
+    {
       "name": "constant.numeric.hex.zime",
       "match": "\\b0[xX][0-9a-fA-F]+[uUlL]*\\b"
     },
@@ -51,81 +56,95 @@
     },
     {
       "name": "constant.numeric.float.zime",
-      "match": "(?<![\\w.])(?:(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+)[fFlL]?(?![\\w.])"
+      "match": "(?<![\\w.])(?:(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+)[fFlL]?\\b"
     },
     {
       "name": "constant.numeric.integer.zime",
       "match": "\\b\\d+[uUlL]*\\b"
     },
     {
-      "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "name": "meta.import.c.zime",
+      "match": "\\b(import)\\s+(c)\\s+(\"[^\"]*\")",
       "captures": {
-        "1": { "name": "keyword.declaration.function.zime" },
-        "2": { "name": "entity.name.function.zime" }
+        "1": {
+          "name": "keyword.control.import.zime"
+        },
+        "2": {
+          "name": "support.function.c-header.zime"
+        },
+        "3": {
+          "name": "string.quoted.double.zime"
+        }
       }
     },
     {
-      "match": "\\b(struct)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "name": "meta.function.zime",
+      "match": "\\b(func)\\s+(?:\\(([^)]*)\\)\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
       "captures": {
-        "1": { "name": "keyword.declaration.type.zime" },
-        "2": { "name": "entity.name.type.struct.zime" }
+        "1": {
+          "name": "keyword.declaration.function.zime"
+        },
+        "2": {
+          "name": "meta.function.receiver.zime"
+        },
+        "3": {
+          "name": "entity.name.function.zime"
+        }
       }
     },
     {
-      "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "name": "meta.type.struct.zime",
+      "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(struct)\\b",
       "captures": {
-        "1": { "name": "keyword.declaration.type.zime" },
-        "2": { "name": "entity.name.type.zime" }
+        "1": {
+          "name": "keyword.declaration.type.zime"
+        },
+        "2": {
+          "name": "entity.name.type.zime"
+        },
+        "3": {
+          "name": "keyword.declaration.struct.zime"
+        }
+      }
+    },
+    {
+      "name": "meta.type.alias.zime",
+      "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)?",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.type.zime"
+        },
+        "2": {
+          "name": "entity.name.type.zime"
+        },
+        "3": {
+          "name": "keyword.operator.assignment.zime"
+        }
       }
     },
     {
       "name": "keyword.control.zime",
-      "match": "\\b(?:if|then|else|elseif|end|while|do|for|to|until|step|return|break|continue)\\b"
-    },
-    {
-      "name": "keyword.declaration.zime",
-      "match": "\\b(?:fn|local|struct|type|declare|cimport|import)\\b"
-    },
-    {
-      "name": "keyword.operator.word.zime",
-      "match": "\\b(?:and|or|not)\\b"
+      "match": "\\b(package|import|func|var|if|else|for|range|return|break|continue|type|struct)\\b"
     },
     {
       "name": "constant.language.zime",
-      "match": "\\b(?:true|false|nil)\\b"
+      "match": "\\b(nil|true|false)\\b"
     },
     {
-      "name": "support.type.primitive.zime",
-      "match": "\\b(?:i32|i64|u32|u64|u8|f32|f64|str|bool|usize|void|const|signed|unsigned|char|short|int|long|float|double|size_t|u?int(?:8|16|32|64)_t)\\b"
+      "name": "storage.type.zime",
+      "match": "\\b(i32|i64|u32|u64|u8|f32|f64|str|bool|void|usize|char|size_t|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|const|signed|unsigned|short|int|long|float|double)\\b"
     },
     {
-      "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
-      "captures": {
-        "1": { "name": "entity.name.function.zime" }
-      }
+      "name": "entity.name.function.call.zime",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
     },
     {
-      "match": "(\\.|->)\\s*([A-Za-z_][A-Za-z0-9_]*)",
-      "captures": {
-        "1": { "name": "punctuation.accessor.zime" },
-        "2": { "name": "variable.other.member.zime" }
-      }
+      "name": "variable.other.member.zime",
+      "match": "(?<=\\.)\\s*[A-Za-z_][A-Za-z0-9_]*"
     },
     {
       "name": "keyword.operator.zime",
-      "match": "==|!=|~=|<=|>=|<<=|>>=|<<|>>|&&|\\|\\||\\+\\+|--|->|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|[+\\-*/%&|^~!<>=?]"
-    },
-    {
-      "name": "punctuation.separator.zime",
-      "match": "[;,:]"
-    },
-    {
-      "name": "punctuation.section.zime",
-      "match": "[(){}\\[\\]]"
-    },
-    {
-      "name": "variable.other.zime",
-      "match": "[A-Za-z_][A-Za-z0-9_]*"
+      "match": "<<=|>>=|==|!=|<=|>=|<<|>>|&&|\\|\\||\\+\\+|--|:=|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|\\+|-|\\*|/|%|&|\\||\\^|~|!|=|<|>|\\.|\\?|:"
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "name": "zime",
-  "displayName": "zime",
-  "description": "Подсветка синтаксиса, иконка, умные подсказки и проверка кода для языка zime",
+  "displayName": "Zime",
+  "description": "Syntax highlighting, smart hints, completions and diagnostics for the Zime programming language.",
   "version": "0.1.0",
   "publisher": "zime-lang",
   "engines": {
@@ -44,17 +44,17 @@
       }
     ],
     "configuration": {
-      "title": "zime",
+      "title": "Zime",
       "properties": {
         "zime.executablePath": {
           "type": "string",
           "default": "zime",
-          "description": "Путь к исполняемому файлу zime. Если оставить \"zime\", используется бинарник из PATH, ./bin/zime или ./zime в корне проекта."
+          "description": "Path to the zime executable. When left as \"zime\", the extension looks in PATH, ./bin/zime and ./zime in the workspace."
         },
         "zime.enableDiagnostics": {
           "type": "boolean",
           "default": true,
-          "description": "Проверять .zime-файлы через `zime check` при открытии и изменении."
+          "description": "Run `zime check` on open, change and save."
         }
       }
     },
@@ -64,5 +64,8 @@
         "editor.insertSpaces": true
       }
     }
+  },
+  "scripts": {
+    "check": "node --check analyzer.js && node --check extension.js && node --check lsp-server.js"
   }
 }

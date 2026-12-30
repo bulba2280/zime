@@ -1,9 +1,9 @@
-# zime for VS Code
+# Zime for VS Code
 
-Подсветка синтаксиса, иконка файлов, умные подсказки и проверка кода для
-`.zime` в VS Code и VSCodium.
+Syntax highlighting, file icons, smart completions, hover hints, signature
+help and diagnostics for `.zime` files in VS Code and VSCodium.
 
-## Установка
+## Install
 
 ```sh
 # VS Code
@@ -15,30 +15,59 @@ mkdir -p ~/.vscode-oss/extensions/zime-lang.zime-0.1.0
 cp -r . ~/.vscode-oss/extensions/zime-lang.zime-0.1.0/
 ```
 
-Перезапустите редактор и откройте файл с расширением `.zime`.
+Restart the editor and open a file with the `.zime` extension.
 
-## Что внутри
+## Features
 
-- `syntaxes/zime.tmLanguage.json`: TextMate-грамматика;
-- `language-configuration.json`: скобки, комментарии, отступы;
-- `icons/`: иконка языка для светлой и тёмной темы и иконка расширения;
-- `analyzer.js`: разбор `.zime` для подсказок и семантических проверок;
-- `extension.js`: регистрация провайдеров и диагностика.
+- syntax highlighting for Go-like Zime syntax: `package`, `import` and
+  `import c`, `func` functions and methods, `var`, `:=`, `type Name struct`,
+  aliases, `if`/`else`, `for`/`range`, `nil`/`true`/`false`, and `@ng`
+  annotations;
+- completions for local variables and parameters, functions, structs, aliases,
+  fields and methods after `.`, keywords, built-in C and standard library
+  functions, and snippets;
+- hover information for variables, fields, function signatures, structs,
+  aliases, keywords, C functions and standard library helpers;
+- signature help while typing call arguments;
+- diagnostics from the local semantic analyzer and from `zime check -`:
+  unknown struct fields, wrong argument counts, parser errors and NeiroG strict
+  ownership conflicts.
 
-Возможности:
+## Files
 
-- автодополнение: локальные переменные и параметры, функции, структуры,
-  алиасы, поля после `.` / `->`, типы, ключевые слова, встроенные функции;
-- hover: тип переменной или поля, сигнатура функции, поля структуры, справка
-  по ключевым словам и встроенным функциям;
-- подсказка сигнатуры при вводе аргументов вызова;
-- диагностика при открытии, изменении и сохранении файла:
-  - синтаксис и ошибки парсера через `zime check -`;
-  - неизвестные поля у структур, объявленных в файле;
-  - неверное число аргументов у функций, объявленных в файле.
+- `syntaxes/zime.tmLanguage.json`: TextMate grammar;
+- `language-configuration.json`: brackets, comments, indentation rules;
+- `icons/`: language and extension icons;
+- `analyzer.js`: `.zime` parser used by completions, hover and semantic checks;
+- `extension.js`: VS Code providers and diagnostics;
+- `lsp-server.js`: standalone Language Server Protocol server for any editor
+  that supports LSP.
 
-Настройки:
+## Settings
 
-- `zime.executablePath`: путь к бинарнику `zime` (по умолчанию `zime`;
-  если в проекте есть `./bin/zime` или `./zime`, он будет найден сам);
-- `zime.enableDiagnostics`: включить проверку кода (по умолчанию включено).
+- `zime.executablePath`: path to the `zime` binary. The default `zime` looks in
+  `PATH` and also checks `./bin/zime` and `./zime` in the workspace;
+- `zime.enableDiagnostics`: run `zime check` on open, change and save (enabled
+  by default).
+
+## Standalone LSP server
+
+`lsp-server.js` speaks JSON-RPC 2.0 over stdio with `Content-Length` framing
+and has no npm dependencies beyond Node.js. It supports initialize/shutdown,
+text document sync, completion, hover, document symbols and go-to-definition,
+plus debounced `zime check` diagnostics.
+
+```sh
+node editors/vscode/lsp-server.js
+```
+
+Point an LSP-capable editor at that command for file type `zime`. Set
+`ZIME_PATH` if `zime` is not on `PATH`. The server looks for `ZIME_HOME`,
+`./bin/zime` and imports relative to the document and workspace.
+
+Check the JavaScript sources without a bundler:
+
+```sh
+cd editors/vscode
+npm run check
+```
