@@ -1,73 +1,73 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
 import "std/str"
 import "util"
 
-struct StrList {
-    items: str*
-    count: i32
-    cap: i32
+type StrList struct {
+    items *str
+    count i32
+    cap i32
 }
 
-fn strlist_init(list: StrList*) {
+func strlist_init(list *StrList) {
     if list == nil {
         return
     }
-    list->items = nil
-    list->count = 0
-    list->cap = 0
+    list.items = nil
+    list.count = 0
+    list.cap = 0
 }
 
-fn strlist_free(list: StrList*) {
+func strlist_free(list *StrList) {
     if list == nil {
         return
     }
-    local i: i32 = 0
-    while i < list->count {
-        if list->items[i] ~= nil {
-            free((void*)list->items[i])
+    var i i32 = 0
+    for i < list.count {
+        if list.items[i] != nil {
+            free((*void)list.items[i])
         }
         i++
     }
-    if list->items ~= nil {
-        free((void*)list->items)
+    if list.items != nil {
+        free((*void)list.items)
     }
     strlist_init(list)
 }
 
-fn strlist_add(list: StrList*, value: str) {
+func strlist_add(list *StrList, value str) {
     if list == nil || value == nil {
         return
     }
-    if list->count == list->cap {
-        local cap: i32 = 8
-        if list->cap > 0 {
-            cap = list->cap * 2
+    if list.count == list.cap {
+        var cap i32 = 8
+        if list.cap > 0 {
+            cap = list.cap * 2
         }
-        local items: str* = (str*)realloc((void*)list->items, (usize)cap * sizeof(str))
+        var items *str = (*str)realloc((*void)list.items, (usize)cap * sizeof(str))
         if items == nil {
             return
         }
-        list->items = items
-        list->cap = cap
+        list.items = items
+        list.cap = cap
     }
-    local copy: str = ng_dup(value)
+    var copy str = ng_dup(value)
     if copy == nil {
         return
     }
-    list->items[list->count] = copy
-    list->count++
+    list.items[list.count] = copy
+    list.count++
 }
 
-fn strlist_contains(list: StrList*, value: str) -> bool {
+func strlist_contains(list *StrList, value str) bool {
     if list == nil || value == nil {
         return false
     }
-    local i: i32 = 0
-    while i < list->count {
-        if strcmp(list->items[i], value) == 0 {
+    var i i32 = 0
+    for i < list.count {
+        if strcmp(list.items[i], value) == 0 {
             return true
         }
         i++
@@ -75,252 +75,313 @@ fn strlist_contains(list: StrList*, value: str) -> bool {
     return false
 }
 
-struct BuildConfig {
-    entry: str
-    out_bin: str
-    compiler: str
-    target: str
-    c_std: str
-    pkg_config: str
-    includes: StrList
-    c_sources: StrList
-    libs: StrList
-    flags: StrList
-    ldflags: StrList
-    defines: StrList
-    pkgs: StrList
-    ng_mode: str
+type BuildConfig struct {
+    entry str
+    out_bin str
+    compiler str
+    target str
+    c_std str
+    pkg_config str
+    includes StrList
+    c_sources StrList
+    libs StrList
+    flags StrList
+    ldflags StrList
+    defines StrList
+    pkgs StrList
+    deps StrList
+    ng_mode str
+    version str
+    description str
+    prebuild str
+    postbuild str
 }
 
-fn build_cfg_set_str(slot: str*, value: str) {
+func build_cfg_set_str(slot *str, value str) {
     if slot == nil || value == nil {
         return
     }
-    if slot[0] ~= nil {
-        free((void*)slot[0])
+    if slot[0] != nil {
+        free((*void)slot[0])
     }
     slot[0] = ng_dup(value)
 }
 
-fn build_cfg_init(cfg: BuildConfig*) {
+func build_cfg_init(cfg *BuildConfig) {
     if cfg == nil {
         return
     }
-    cfg->entry = ng_dup("main.zime")
-    cfg->out_bin = ng_dup("build/zime_out")
-    cfg->compiler = nil
-    cfg->target = ng_dup("linux")
-    cfg->c_std = ng_dup("c23")
-    cfg->pkg_config = ng_dup("pkg-config")
-    strlist_init(&cfg->includes)
-    strlist_init(&cfg->c_sources)
-    strlist_init(&cfg->libs)
-    strlist_init(&cfg->flags)
-    strlist_init(&cfg->ldflags)
-    strlist_init(&cfg->defines)
-    strlist_init(&cfg->pkgs)
-    cfg->ng_mode = ng_dup("off")
+    cfg.entry = ng_dup("main.zime")
+    cfg.out_bin = ng_dup("build/zime_out")
+    cfg.compiler = nil
+    cfg.target = ng_dup("linux")
+    cfg.c_std = ng_dup("c23")
+    cfg.pkg_config = ng_dup("pkg-config")
+    strlist_init(&cfg.includes)
+    strlist_init(&cfg.c_sources)
+    strlist_init(&cfg.libs)
+    strlist_init(&cfg.flags)
+    strlist_init(&cfg.ldflags)
+    strlist_init(&cfg.defines)
+    strlist_init(&cfg.pkgs)
+    strlist_init(&cfg.deps)
+    cfg.ng_mode = ng_dup("off")
+    cfg.version = ng_dup("0.1.0")
+    cfg.description = nil
+    cfg.prebuild = nil
+    cfg.postbuild = nil
 }
 
-fn build_cfg_free(cfg: BuildConfig*) {
+func build_cfg_free(cfg *BuildConfig) {
     if cfg == nil {
         return
     }
-    if cfg->entry ~= nil {
-        free((void*)cfg->entry)
-        cfg->entry = nil
+    if cfg.entry != nil {
+        free((*void)cfg.entry)
+        cfg.entry = nil
     }
-    if cfg->out_bin ~= nil {
-        free((void*)cfg->out_bin)
-        cfg->out_bin = nil
+    if cfg.out_bin != nil {
+        free((*void)cfg.out_bin)
+        cfg.out_bin = nil
     }
-    if cfg->compiler ~= nil {
-        free((void*)cfg->compiler)
-        cfg->compiler = nil
+    if cfg.compiler != nil {
+        free((*void)cfg.compiler)
+        cfg.compiler = nil
     }
-    if cfg->target ~= nil {
-        free((void*)cfg->target)
-        cfg->target = nil
+    if cfg.target != nil {
+        free((*void)cfg.target)
+        cfg.target = nil
     }
-    if cfg->c_std ~= nil {
-        free((void*)cfg->c_std)
-        cfg->c_std = nil
+    if cfg.c_std != nil {
+        free((*void)cfg.c_std)
+        cfg.c_std = nil
     }
-    if cfg->pkg_config ~= nil {
-        free((void*)cfg->pkg_config)
-        cfg->pkg_config = nil
+    if cfg.pkg_config != nil {
+        free((*void)cfg.pkg_config)
+        cfg.pkg_config = nil
     }
-    strlist_free(&cfg->includes)
-    strlist_free(&cfg->c_sources)
-    strlist_free(&cfg->libs)
-    strlist_free(&cfg->flags)
-    strlist_free(&cfg->ldflags)
-    strlist_free(&cfg->defines)
-    strlist_free(&cfg->pkgs)
-    if cfg->ng_mode ~= nil {
-        free((void*)cfg->ng_mode)
-        cfg->ng_mode = nil
+    strlist_free(&cfg.includes)
+    strlist_free(&cfg.c_sources)
+    strlist_free(&cfg.libs)
+    strlist_free(&cfg.flags)
+    strlist_free(&cfg.ldflags)
+    strlist_free(&cfg.defines)
+    strlist_free(&cfg.pkgs)
+    strlist_free(&cfg.deps)
+    if cfg.ng_mode != nil {
+        free((*void)cfg.ng_mode)
+        cfg.ng_mode = nil
+    }
+    if cfg.version != nil {
+        free((*void)cfg.version)
+        cfg.version = nil
+    }
+    if cfg.description != nil {
+        free((*void)cfg.description)
+        cfg.description = nil
+    }
+    if cfg.prebuild != nil {
+        free((*void)cfg.prebuild)
+        cfg.prebuild = nil
+    }
+    if cfg.postbuild != nil {
+        free((*void)cfg.postbuild)
+        cfg.postbuild = nil
     }
 }
 
-fn build_cfg_key(p: str, key: str) -> bool {
+func build_cfg_key(p str, key str) bool {
     if p == nil || key == nil {
         return false
     }
-    local n: i32 = str_len(key)
-    if strncmp(p, key, (usize)n) ~= 0 {
+    var n i32 = str_len(key)
+    if strncmp(p, key, (usize)n) != 0 {
         return false
     }
-    local c: char = p[n]
+    var c char = p[n]
     return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0
 }
 
-fn build_cfg_load(path: str, cfg: BuildConfig*) -> i32 {
+func build_cfg_load(path str, cfg *BuildConfig) i32 {
     if cfg == nil || path == nil {
         return -1
     }
-    local f: FILE* = fopen(path, "r")
+    var f *FILE = fopen(path, "r")
     if f == nil {
         return -1
     }
-    local line: char[8192]
-    while fgets(&line[0], 8192, f) ~= nil {
-        local text: char* = ng_trim_inplace(&line[0])
+    var line [8192]char
+    for fgets(&line[0], 8192, f) != nil {
+        var text *char = ng_trim_inplace(&line[0])
         if text[0] == 0 {
             continue
         }
-        if text[0] == '-' && text[1] == '-' {
+        if (text[0] == '-' && text[1] == '-') ||
+           (text[0] == '/' && text[1] == '/') || text[0] == '#' {
             continue
         }
-        local open: char* = (char*)strchr((str)text, '"')
+        var open *char = (*char)strchr((str)text, '"')
         if open == nil {
             continue
         }
-        local close: char* = (char*)strchr(open + 1, '"')
+        var close *char = (*char)strchr(open + 1, '"')
         if close == nil {
             continue
         }
         close[0] = 0
-        local key: str = (str)text
-        local val: str = (str)(open + 1)
+        var key str = (str)text
+        var val str = (str)(open + 1)
         if build_cfg_key(key, "entry") {
-            build_cfg_set_str(&cfg->entry, val)
-        } elseif build_cfg_key(key, "out") {
-            build_cfg_set_str(&cfg->out_bin, val)
-        } elseif build_cfg_key(key, "compiler") || build_cfg_key(key, "cc") {
-            build_cfg_set_str(&cfg->compiler, val)
-        } elseif build_cfg_key(key, "target") {
-            build_cfg_set_str(&cfg->target, val)
-        } elseif build_cfg_key(key, "std") {
-            build_cfg_set_str(&cfg->c_std, val)
-        } elseif build_cfg_key(key, "pkgconfig") {
-            build_cfg_set_str(&cfg->pkg_config, val)
-        } elseif build_cfg_key(key, "include") {
-            strlist_add(&cfg->includes, val)
-        } elseif build_cfg_key(key, "csrc") {
-            strlist_add(&cfg->c_sources, val)
-        } elseif build_cfg_key(key, "lib") {
-            strlist_add(&cfg->libs, val)
-        } elseif build_cfg_key(key, "flag") || build_cfg_key(key, "cflag") {
-            strlist_add(&cfg->flags, val)
-        } elseif build_cfg_key(key, "ldflag") {
-            strlist_add(&cfg->ldflags, val)
-        } elseif build_cfg_key(key, "define") {
-            strlist_add(&cfg->defines, val)
-        } elseif build_cfg_key(key, "pkg") {
-            strlist_add(&cfg->pkgs, val)
-        } elseif build_cfg_key(key, "ng") {
-            build_cfg_set_str(&cfg->ng_mode, val)
+            build_cfg_set_str(&cfg.entry, val)
+        } else if build_cfg_key(key, "out") {
+            build_cfg_set_str(&cfg.out_bin, val)
+        } else if build_cfg_key(key, "compiler") || build_cfg_key(key, "cc") {
+            build_cfg_set_str(&cfg.compiler, val)
+        } else if build_cfg_key(key, "target") {
+            build_cfg_set_str(&cfg.target, val)
+        } else if build_cfg_key(key, "std") {
+            build_cfg_set_str(&cfg.c_std, val)
+        } else if build_cfg_key(key, "pkgconfig") {
+            build_cfg_set_str(&cfg.pkg_config, val)
+        } else if build_cfg_key(key, "include") {
+            strlist_add(&cfg.includes, val)
+        } else if build_cfg_key(key, "csrc") {
+            strlist_add(&cfg.c_sources, val)
+        } else if build_cfg_key(key, "lib") {
+            strlist_add(&cfg.libs, val)
+        } else if build_cfg_key(key, "flag") || build_cfg_key(key, "cflag") {
+            strlist_add(&cfg.flags, val)
+        } else if build_cfg_key(key, "ldflag") {
+            strlist_add(&cfg.ldflags, val)
+        } else if build_cfg_key(key, "define") {
+            strlist_add(&cfg.defines, val)
+        } else if build_cfg_key(key, "pkg") {
+            strlist_add(&cfg.pkgs, val)
+        } else if build_cfg_key(key, "ng") {
+            build_cfg_set_str(&cfg.ng_mode, val)
+        } else if build_cfg_key(key, "version") {
+            build_cfg_set_str(&cfg.version, val)
+        } else if build_cfg_key(key, "description") {
+            build_cfg_set_str(&cfg.description, val)
+        } else if build_cfg_key(key, "prebuild") || build_cfg_key(key, "script") {
+            build_cfg_set_str(&cfg.prebuild, val)
+        } else if build_cfg_key(key, "postbuild") {
+            build_cfg_set_str(&cfg.postbuild, val)
+        } else if build_cfg_key(key, "dep") || build_cfg_key(key, "dependency") {
+            strlist_add(&cfg.deps, val)
         }
     }
     fclose(f)
     return 0
 }
 
-fn build_cfg_is_windows(cfg: BuildConfig*) -> bool {
-    if cfg == nil || cfg->target == nil {
+func build_cfg_is_windows(cfg *BuildConfig) bool {
+    if cfg == nil || cfg.target == nil {
         return false
     }
-    return strcmp(cfg->target, "windows") == 0
+    return strcmp(cfg.target, "windows") == 0
 }
 
-fn build_cfg_finalize(cfg: BuildConfig*) -> i32 {
+func build_cfg_is_android(cfg *BuildConfig) bool {
+    if cfg == nil || cfg.target == nil {
+        return false
+    }
+    return strcmp(cfg.target, "android") == 0
+}
+
+func build_cfg_finalize(cfg *BuildConfig) i32 {
     if cfg == nil {
         return 1
     }
-    if cfg->target == nil || cfg->target[0] == 0 {
-        build_cfg_set_str(&cfg->target, "linux")
+    if cfg.target == nil || cfg.target[0] == 0 {
+        build_cfg_set_str(&cfg.target, "linux")
     }
-    if strcmp(cfg->target, "linux") ~= 0 &&
-       strcmp(cfg->target, "windows") ~= 0 {
-        fprintf(stderr, "Unknown target: %s (expected linux or windows)\n",
-                cfg->target)
+    if strcmp(cfg.target, "linux") != 0 &&
+       strcmp(cfg.target, "windows") != 0 &&
+       strcmp(cfg.target, "android") != 0 {
+        fprintf(stderr, "Unknown target: %s (expected linux, windows or android)\n",
+                cfg.target)
         return 1
     }
     if build_cfg_is_windows(cfg) {
-        if cfg->out_bin == nil || cfg->out_bin[0] == 0 {
-            build_cfg_set_str(&cfg->out_bin, "build/zime_out")
+        if cfg.out_bin == nil || cfg.out_bin[0] == 0 {
+            build_cfg_set_str(&cfg.out_bin, "build/zime_out")
         }
-        local len: i32 = str_len(cfg->out_bin)
-        if len < 4 || strcmp(cfg->out_bin + (len - 4), ".exe") ~= 0 {
-            local n: i32 = len + 5
-            local buf: char* = (char*)malloc((usize)n)
+        var len i32 = str_len(cfg.out_bin)
+        if len < 4 || strcmp(cfg.out_bin + (len - 4), ".exe") != 0 {
+            var n i32 = len + 5
+            var buf *char = (*char)malloc((usize)n)
             if buf == nil {
                 return 1
             }
-            snprintf(buf, (usize)n, "%s.exe", cfg->out_bin)
-            build_cfg_set_str(&cfg->out_bin, (str)buf)
-            free((void*)buf)
+            snprintf(buf, (usize)n, "%s.exe", cfg.out_bin)
+            build_cfg_set_str(&cfg.out_bin, (str)buf)
+            free((*void)buf)
         }
     }
     return 0
 }
 
-fn build_cfg_compiler(cfg: BuildConfig*) -> str {
-    if cfg ~= nil && cfg->compiler ~= nil && cfg->compiler[0] ~= 0 {
-        return cfg->compiler
+func build_cfg_compiler(cfg *BuildConfig) str {
+    if cfg != nil && cfg.compiler != nil && cfg.compiler[0] != 0 {
+        return cfg.compiler
     }
     if build_cfg_is_windows(cfg) {
         return "x86_64-w64-mingw32-gcc"
     }
+    if build_cfg_is_android(cfg) {
+        var env_cc str = getenv("ANDROID_CC")
+        if env_cc != nil && env_cc[0] != 0 {
+            return env_cc
+        }
+        return "aarch64-linux-android-clang"
+    }
     return "gcc"
 }
 
-fn build_cfg_make_cmd(cfg: BuildConfig*, gen_c: str) -> str {
+func build_cfg_make_cmd(cfg *BuildConfig, gen_c str) str {
     if cfg == nil || gen_c == nil {
         return nil
     }
-    local b: StrBuf = strbuf_new()
+    var b StrBuf = strbuf_new()
     strbuf_append(&b, build_cfg_compiler(cfg))
     strbuf_append(&b, " -std=")
-    if cfg->c_std ~= nil && cfg->c_std[0] ~= 0 {
-        strbuf_append(&b, cfg->c_std)
+    if cfg.c_std != nil && cfg.c_std[0] != 0 {
+        strbuf_append(&b, cfg.c_std)
     } else {
         strbuf_append(&b, "c23")
     }
     if build_cfg_is_windows(cfg) &&
-       not strlist_contains(&cfg->flags, "-static") &&
-       not strlist_contains(&cfg->ldflags, "-static") {
+       ! strlist_contains(&cfg.flags, "-static") &&
+       ! strlist_contains(&cfg.ldflags, "-static") {
         strbuf_append(&b, " -static")
+    }
+    if build_cfg_is_android(cfg) {
+        if ! strlist_contains(&cfg.flags, "-fPIE") {
+            strbuf_append(&b, " -fPIE")
+        }
+        if ! strlist_contains(&cfg.ldflags, "-pie") {
+            strbuf_append(&b, " -pie")
+        }
     }
     strbuf_append_char(&b, ' ')
     strbuf_append(&b, gen_c)
-    local i: i32 = 0
-    while i < cfg->c_sources.count {
+    var i i32 = 0
+    for i < cfg.c_sources.count {
         strbuf_append_char(&b, ' ')
-        strbuf_append(&b, cfg->c_sources.items[i])
+        strbuf_append(&b, cfg.c_sources.items[i])
         i++
     }
     i = 0
-    while i < cfg->includes.count {
+    for i < cfg.includes.count {
         strbuf_append(&b, " -I")
-        strbuf_append(&b, cfg->includes.items[i])
+        strbuf_append(&b, cfg.includes.items[i])
         i++
     }
     i = 0
-    while i < cfg->defines.count {
-        local def: str = cfg->defines.items[i]
-        if def ~= nil && def[0] == '-' {
+    for i < cfg.defines.count {
+        var def str = cfg.defines.items[i]
+        if def != nil && def[0] == '-' {
             strbuf_append_char(&b, ' ')
             strbuf_append(&b, def)
         } else {
@@ -330,40 +391,40 @@ fn build_cfg_make_cmd(cfg: BuildConfig*, gen_c: str) -> str {
         i++
     }
     i = 0
-    while i < cfg->flags.count {
+    for i < cfg.flags.count {
         strbuf_append_char(&b, ' ')
-        strbuf_append(&b, cfg->flags.items[i])
+        strbuf_append(&b, cfg.flags.items[i])
         i++
     }
     i = 0
-    while i < cfg->libs.count {
+    for i < cfg.libs.count {
         strbuf_append_char(&b, ' ')
-        strbuf_append(&b, cfg->libs.items[i])
+        strbuf_append(&b, cfg.libs.items[i])
         i++
     }
-    if cfg->pkgs.count > 0 {
-        local pkg_cmd: str = "pkg-config"
-        if cfg->pkg_config ~= nil && cfg->pkg_config[0] ~= 0 {
-            pkg_cmd = cfg->pkg_config
+    if cfg.pkgs.count > 0 {
+        var pkg_cmd str = "pkg-config"
+        if cfg.pkg_config != nil && cfg.pkg_config[0] != 0 {
+            pkg_cmd = cfg.pkg_config
         }
         strbuf_append(&b, " $(")
         strbuf_append(&b, pkg_cmd)
         strbuf_append(&b, " --cflags --libs")
         i = 0
-        while i < cfg->pkgs.count {
+        for i < cfg.pkgs.count {
             strbuf_append_char(&b, ' ')
-            strbuf_append(&b, cfg->pkgs.items[i])
+            strbuf_append(&b, cfg.pkgs.items[i])
             i++
         }
         strbuf_append_char(&b, ')')
     }
     i = 0
-    while i < cfg->ldflags.count {
+    for i < cfg.ldflags.count {
         strbuf_append_char(&b, ' ')
-        strbuf_append(&b, cfg->ldflags.items[i])
+        strbuf_append(&b, cfg.ldflags.items[i])
         i++
     }
     strbuf_append(&b, " -o ")
-    strbuf_append(&b, cfg->out_bin)
+    strbuf_append(&b, cfg.out_bin)
     return strbuf_finish(&b)
 }

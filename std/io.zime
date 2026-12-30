@@ -1,22 +1,22 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
-fn io_write(s: str) -> i32 {
+func io_write(s str) i32 {
     if s == nil {
         return 0
     }
     return (i32)fwrite(s, 1, strlen(s), stdout)
 }
 
-fn io_print(s: str) {
+func io_print(s str) {
     if s == nil {
         return
     }
     fwrite(s, 1, strlen(s), stdout)
 }
 
-fn io_println(s: str) {
+func io_println(s str) {
     if s == nil {
         printf("\n")
         return
@@ -24,14 +24,14 @@ fn io_println(s: str) {
     printf("%s\n", s)
 }
 
-fn io_eprint(s: str) {
+func io_eprint(s str) {
     if s == nil {
         return
     }
     fwrite(s, 1, strlen(s), stderr)
 }
 
-fn io_eprintln(s: str) {
+func io_eprintln(s str) {
     if s == nil {
         fprintf(stderr, "\n")
         return
@@ -39,56 +39,56 @@ fn io_eprintln(s: str) {
     fprintf(stderr, "%s\n", s)
 }
 
-fn io_print_i32(x: i32) {
+func io_print_i32(x i32) {
     printf("%d", x)
 }
 
-fn io_println_i32(x: i32) {
+func io_println_i32(x i32) {
     printf("%d\n", x)
 }
 
-fn io_eprintln_i32(x: i32) {
+func io_eprintln_i32(x i32) {
     fprintf(stderr, "%d\n", x)
 }
 
-fn io_print_i64(x: i64) {
+func io_print_i64(x i64) {
     printf("%lld", (long long)x)
 }
 
-fn io_println_i64(x: i64) {
+func io_println_i64(x i64) {
     printf("%lld\n", (long long)x)
 }
 
-fn io_print_f64(x: f64) {
+func io_print_f64(x f64) {
     printf("%g", x)
 }
 
-fn io_println_f64(x: f64) {
+func io_println_f64(x f64) {
     printf("%g\n", x)
 }
 
-fn io_flush() {
+func io_flush() {
     fflush(stdout)
 }
 
-fn io_read_line() -> str {
-    local cap: i32 = 64
-    local len: i32 = 0
-    local buf: char* = (char*)malloc((usize)cap)
+func io_read_line() str {
+    var cap i32 = 64
+    var len i32 = 0
+    var buf *char = (*char)malloc((usize)cap)
     if buf == nil {
         return nil
     }
 
-    local c: i32 = fgetc(stdin)
+    var c i32 = fgetc(stdin)
     if c == -1 {
         free(buf)
         return nil
     }
 
-    while c != -1 && c != '\n' {
+    for c != -1 && c != '\n' {
         if len + 1 >= cap {
             cap = cap * 2
-            local next: char* = (char*)realloc(buf, (usize)cap)
+            var next *char = (*char)realloc(buf, (usize)cap)
             if next == nil {
                 free(buf)
                 return nil
@@ -107,19 +107,19 @@ fn io_read_line() -> str {
     return (str)buf
 }
 
-fn io_read_all() -> str {
-    local cap: i32 = 1024
-    local len: i32 = 0
-    local buf: char* = (char*)malloc((usize)cap)
+func io_read_all() str {
+    var cap i32 = 1024
+    var len i32 = 0
+    var buf *char = (*char)malloc((usize)cap)
     if buf == nil {
         return nil
     }
 
-    local c: i32 = fgetc(stdin)
-    while c != -1 {
+    var c i32 = fgetc(stdin)
+    for c != -1 {
         if len + 1 >= cap {
             cap = cap * 2
-            local next: char* = (char*)realloc(buf, (usize)cap)
+            var next *char = (*char)realloc(buf, (usize)cap)
             if next == nil {
                 free(buf)
                 return nil
@@ -135,14 +135,14 @@ fn io_read_all() -> str {
     return (str)buf
 }
 
-fn io_prompt(text: str) -> str {
+func io_prompt(text str) str {
     io_print(text)
     io_flush()
     return io_read_line()
 }
 
-fn io_free(s: str) {
+func io_free(s str) {
     if s != nil {
-        free((void*)s)
+        free((*void)s)
     }
 }

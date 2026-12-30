@@ -1,14 +1,14 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "unistd.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
 
-fn zime_path_has_layout(dir: str) -> bool {
+func zime_path_has_layout(dir str) bool {
     if dir == nil || dir[0] == 0 {
         return false
     }
-    local path: char[4096]
-    local n: i32 = snprintf(&path[0], 4096, "%s/std", dir)
+    var path [4096]char
+    var n i32 = snprintf(&path[0], 4096, "%s/std", dir)
     if n > 0 && n < 4096 && access((str)&path[0], 0) == 0 {
         return true
     }
@@ -20,11 +20,11 @@ fn zime_path_has_layout(dir: str) -> bool {
     return n > 0 && n < 4096 && access((str)&path[0], 0) == 0
 }
 
-fn zime_home() -> str {
-    local env: str = getenv("ZIME_HOME")
-    if env ~= nil && env[0] ~= 0 {
-        local n: i32 = (i32)strlen(env) + 1
-        local copy: char* = (char*)malloc((usize)n)
+func zime_home() str {
+    var env str = getenv("ZIME_HOME")
+    if env != nil && env[0] != 0 {
+        var n i32 = (i32)strlen(env) + 1
+        var copy *char = (*char)malloc((usize)n)
         if copy == nil {
             return nil
         }
@@ -32,29 +32,29 @@ fn zime_home() -> str {
         return (str)copy
     }
 
-    local exe: char[4096]
-    local len: i64 = (i64)readlink("/proc/self/exe", &exe[0], 4095)
+    var exe [4096]char
+    var len i64 = (i64)readlink("/proc/self/exe", &exe[0], 4095)
     if len <= 0 {
         return nil
     }
     exe[(i32)len] = 0
 
-    local slash: char* = (char*)strrchr((str)&exe[0], '/')
+    var slash *char = (*char)strrchr((str)&exe[0], '/')
     if slash == nil {
         return nil
     }
-    if slash == (char*)&exe[0] {
+    if slash == (*char)&exe[0] {
         slash[1] = 0
     } else {
         slash[0] = 0
     }
 
-    local bin_dir: char[4096]
+    var bin_dir [4096]char
     snprintf(&bin_dir[0], 4096, "%s", (str)&exe[0])
 
     if zime_path_has_layout((str)&exe[0]) {
-        local n: i32 = (i32)strlen((str)&exe[0]) + 1
-        local copy: char* = (char*)malloc((usize)n)
+        var n i32 = (i32)strlen((str)&exe[0]) + 1
+        var copy *char = (*char)malloc((usize)n)
         if copy == nil {
             return nil
         }
@@ -62,16 +62,16 @@ fn zime_home() -> str {
         return (str)copy
     }
 
-    local parent: char* = (char*)strrchr((str)&exe[0], '/')
-    if parent ~= nil {
-        if parent == (char*)&exe[0] {
+    var parent *char = (*char)strrchr((str)&exe[0], '/')
+    if parent != nil {
+        if parent == (*char)&exe[0] {
             parent[1] = 0
         } else {
             parent[0] = 0
         }
         if zime_path_has_layout((str)&exe[0]) {
-            local n: i32 = (i32)strlen((str)&exe[0]) + 1
-            local copy: char* = (char*)malloc((usize)n)
+            var n i32 = (i32)strlen((str)&exe[0]) + 1
+            var copy *char = (*char)malloc((usize)n)
             if copy == nil {
                 return nil
             }
@@ -80,8 +80,8 @@ fn zime_home() -> str {
         }
     }
 
-    local n: i32 = (i32)strlen((str)&bin_dir[0]) + 1
-    local copy: char* = (char*)malloc((usize)n)
+    var n i32 = (i32)strlen((str)&bin_dir[0]) + 1
+    var copy *char = (*char)malloc((usize)n)
     if copy == nil {
         return nil
     }
@@ -89,9 +89,9 @@ fn zime_home() -> str {
     return (str)copy
 }
 
-fn zime_path_dirname(path: str) -> str {
+func zime_path_dirname(path str) str {
     if path == nil || path[0] == 0 {
-        local d: char* = (char*)malloc(2)
+        var d *char = (*char)malloc(2)
         if d == nil {
             return nil
         }
@@ -99,9 +99,9 @@ fn zime_path_dirname(path: str) -> str {
         d[1] = 0
         return (str)d
     }
-    local slash: char* = (char*)strrchr(path, '/')
+    var slash *char = (*char)strrchr(path, '/')
     if slash == nil {
-        local d: char* = (char*)malloc(2)
+        var d *char = (*char)malloc(2)
         if d == nil {
             return nil
         }
@@ -109,8 +109,8 @@ fn zime_path_dirname(path: str) -> str {
         d[1] = 0
         return (str)d
     }
-    if slash == (char*)path {
-        local d: char* = (char*)malloc(2)
+    if slash == (*char)path {
+        var d *char = (*char)malloc(2)
         if d == nil {
             return nil
         }
@@ -118,8 +118,8 @@ fn zime_path_dirname(path: str) -> str {
         d[1] = 0
         return (str)d
     }
-    local n: i32 = (i32)(slash - path)
-    local d: char* = (char*)malloc((usize)(n + 1))
+    var n i32 = (i32)(slash - path)
+    var d *char = (*char)malloc((usize)(n + 1))
     if d == nil {
         return nil
     }

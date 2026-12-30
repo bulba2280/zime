@@ -1,17 +1,17 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "unistd.h"
-cimport "sys/stat.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
+import c "sys/stat.h"
 
 import "std/str"
 
-fn ng_dup(s: str) -> str {
+func ng_dup(s str) str {
     if s == nil {
         return nil
     }
-    local n: usize = strlen(s) + 1
-    local p: char* = (char*)malloc(n)
+    var n usize = strlen(s) + 1
+    var p *char = (*char)malloc(n)
     if p == nil {
         return nil
     }
@@ -19,11 +19,11 @@ fn ng_dup(s: str) -> str {
     return (str)p
 }
 
-fn ng_read_file(path: str) -> str {
+func ng_read_file(path str) str {
     if path == nil {
         return nil
     }
-    local f: FILE* = fopen(path, "rb")
+    var f *FILE = fopen(path, "rb")
     if f == nil {
         return nil
     }
@@ -31,28 +31,28 @@ fn ng_read_file(path: str) -> str {
         fclose(f)
         return nil
     }
-    local size: i64 = ftell(f)
+    var size i64 = ftell(f)
     if size < 0 {
         fclose(f)
         return nil
     }
     rewind(f)
-    local buf: char* = (char*)malloc((usize)size + 1)
+    var buf *char = (*char)malloc((usize)size + 1)
     if buf == nil {
         fclose(f)
         return nil
     }
-    local n: usize = fread(buf, 1, (usize)size, f)
+    var n usize = fread(buf, 1, (usize)size, f)
     fclose(f)
     buf[n] = 0
     return (str)buf
 }
 
-fn ng_write_file(path: str, text: str) -> bool {
+func ng_write_file(path str, text str) bool {
     if path == nil || text == nil {
         return false
     }
-    local f: FILE* = fopen(path, "w")
+    var f *FILE = fopen(path, "w")
     if f == nil {
         return false
     }
@@ -60,33 +60,33 @@ fn ng_write_file(path: str, text: str) -> bool {
     return fclose(f) == 0
 }
 
-fn ng_file_exists(path: str) -> bool {
+func ng_file_exists(path str) bool {
     if path == nil {
         return false
     }
     return access(path, 0) == 0
 }
 
-fn ng_mkdir_p(path: str) -> bool {
+func ng_mkdir_p(path str) bool {
     if path == nil || path[0] == 0 {
         return false
     }
     if mkdir(path, 493) == 0 {
         return true
     }
-    local st: struct stat
+    var st struct stat
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode)
 }
 
-fn ng_path_join(a: str, b: str) -> str {
+func ng_path_join(a str, b str) str {
     if a == nil || a[0] == 0 {
         return ng_dup(b)
     }
     if b == nil || b[0] == 0 {
         return ng_dup(a)
     }
-    local n: i32 = str_len(a) + str_len(b) + 2
-    local buf: char* = (char*)malloc((usize)n)
+    var n i32 = str_len(a) + str_len(b) + 2
+    var buf *char = (*char)malloc((usize)n)
     if buf == nil {
         return nil
     }
@@ -94,62 +94,62 @@ fn ng_path_join(a: str, b: str) -> str {
     return (str)buf
 }
 
-fn ng_trim_inplace(s: char*) -> char* {
+func ng_trim_inplace(s *char) *char {
     if s == nil {
         return nil
     }
-    local start: char* = s
-    while start[0] != 0 && (start[0] == ' ' || start[0] == '\t' || start[0] == '\n' || start[0] == '\r') {
+    var start *char = s
+    for start[0] != 0 && (start[0] == ' ' || start[0] == '\t' || start[0] == '\n' || start[0] == '\r') {
         start++
     }
-    local stop: char* = start + strlen((str)start)
-    while stop > start && (stop[-1] == ' ' || stop[-1] == '\t' || stop[-1] == '\n' || stop[-1] == '\r') {
+    var stop *char = start + strlen((str)start)
+    for stop > start && (stop[-1] == ' ' || stop[-1] == '\t' || stop[-1] == '\n' || stop[-1] == '\r') {
         stop--
     }
     stop[0] = 0
     return start
 }
 
-fn ng_is_space(c: i32) -> bool {
+func ng_is_space(c i32) bool {
     return c == 32 || c == 9 || c == 10 || c == 13 || c == 11 || c == 12
 }
 
-fn ng_is_alpha(c: i32) -> bool {
+func ng_is_alpha(c i32) bool {
     return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
 }
 
-fn ng_is_digit(c: i32) -> bool {
+func ng_is_digit(c i32) bool {
     return c >= 48 && c <= 57
 }
 
-fn ng_is_alnum(c: i32) -> bool {
+func ng_is_alnum(c i32) bool {
     return ng_is_alpha(c) || ng_is_digit(c)
 }
 
-fn ng_is_upper(c: i32) -> bool {
+func ng_is_upper(c i32) bool {
     return c >= 65 && c <= 90
 }
 
-fn ng_is_lower(c: i32) -> bool {
+func ng_is_lower(c i32) bool {
     return c >= 97 && c <= 122
 }
 
-fn ng_is_ident_char(c: i32) -> bool {
+func ng_is_ident_char(c i32) bool {
     return ng_is_alnum(c) || c == 95
 }
 
-fn ng_sb_append_cap(b: StrBuf*, c: char, cap: i32) {
-    if b == nil || b->len >= cap {
+func ng_sb_append_cap(b *StrBuf, c char, cap i32) {
+    if b == nil || b.len >= cap {
         return
     }
     strbuf_append_char(b, c)
 }
 
-fn ng_strndup(s: str, n: i32) -> str {
+func ng_strndup(s str, n i32) str {
     if s == nil || n < 0 {
         return nil
     }
-    local buf: char* = (char*)malloc((usize)(n + 1))
+    var buf *char = (*char)malloc((usize)(n + 1))
     if buf == nil {
         return nil
     }
@@ -160,6 +160,6 @@ fn ng_strndup(s: str, n: i32) -> str {
     return (str)buf
 }
 
-fn ng_pointer_diff(a: char*, b: char*) -> i32 {
+func ng_pointer_diff(a *char, b *char) i32 {
     return (i32)(a - b)
 }

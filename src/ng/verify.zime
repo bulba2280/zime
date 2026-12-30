@@ -1,22 +1,22 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "sys/stat.h"
-cimport "sys/wait.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "sys/stat.h"
+import c "sys/wait.h"
 
 import "std/str"
 import "util"
 import "contracts"
 
-fn ng_verify_safe_name(src: str) -> str {
-    local len: i32 = str_len(src)
-    local out: char* = (char*)malloc((usize)(len + 1))
+func ng_verify_safe_name(src str) str {
+    var len i32 = str_len(src)
+    var out *char = (*char)malloc((usize)(len + 1))
     if out == nil {
         return nil
     }
-    local i: i32 = 0
-    while i < len {
-        local c: i32 = (i32)src[i]
+    var i i32 = 0
+    for i < len {
+        var c i32 = (i32)src[i]
         if ng_is_alnum(c) || c == 95 {
             out[i] = (char)c
         } else {
@@ -28,7 +28,7 @@ fn ng_verify_safe_name(src: str) -> str {
     return (str)out
 }
 
-fn ng_verify_select_probe(name: str, free_fn: str) -> i32 {
+func ng_verify_select_probe(name str, free_fn str) i32 {
     if name == nil {
         return 0
     }
@@ -56,13 +56,13 @@ fn ng_verify_select_probe(name: str, free_fn: str) -> i32 {
     if strcmp(name, "g_strdup") == 0 || strcmp(name, "g_strndup") == 0 || strcmp(name, "g_strconcat") == 0 || strcmp(name, "g_strjoin") == 0 {
         return 8
     }
-    if free_fn ~= nil && strcmp(free_fn, "g_free") == 0 && (str_starts_with(name, "g_") || strcmp(name, "jsc_value_to_string") == 0) {
+    if free_fn != nil && strcmp(free_fn, "g_free") == 0 && (str_starts_with(name, "g_") || strcmp(name, "jsc_value_to_string") == 0) {
         return 9
     }
     return 0
 }
 
-fn ng_verify_probe_template(kind: i32) -> str {
+func ng_verify_probe_template(kind i32) str {
     if kind == 1 {
         return "#include <stdlib.h>\n\nint main(void) {\n    void *p = malloc(64);\n    if (!p) return 0;\n    %s(p);\n    return 0;\n}\n"
     }
@@ -93,16 +93,16 @@ fn ng_verify_probe_template(kind: i32) -> str {
     return nil
 }
 
-fn ng_verify_write_probe(f: FILE*, template: str, free_fn: str) {
+func ng_verify_write_probe(f *FILE, template str, free_fn str) {
     if f == nil || template == nil || free_fn == nil {
         return
     }
-    local mark: str = strstr(template, "%s")
+    var mark str = strstr(template, "%s")
     if mark == nil {
         fputs(template, f)
         return
     }
-    local n: i32 = (i32)(mark - template)
+    var n i32 = (i32)(mark - template)
     if n > 0 {
         fwrite(template, 1, (usize)n, f)
     }
@@ -110,11 +110,11 @@ fn ng_verify_write_probe(f: FILE*, template: str, free_fn: str) {
     fputs(mark + 2, f)
 }
 
-fn ng_verify_run_command(cmd: str) -> i32 {
+func ng_verify_run_command(cmd str) i32 {
     if cmd == nil {
         return -1
     }
-    local status: i32 = system(cmd)
+    var status i32 = system(cmd)
     if status == -1 {
         return -1
     }
@@ -127,131 +127,131 @@ fn ng_verify_run_command(cmd: str) -> i32 {
     return -1
 }
 
-fn ng_verify_find_problem(log: str) -> str {
+func ng_verify_find_problem(log str) str {
     if log == nil {
         return nil
     }
-    if strstr(log, "LeakSanitizer") ~= nil {
+    if strstr(log, "LeakSanitizer") != nil {
         return "LeakSanitizer"
     }
-    if strstr(log, "AddressSanitizer") ~= nil {
+    if strstr(log, "AddressSanitizer") != nil {
         return "AddressSanitizer"
     }
-    if strstr(log, "heap-use-after-free") ~= nil {
+    if strstr(log, "heap-use-after-free") != nil {
         return "heap-use-after-free"
     }
-    if strstr(log, "double-free") ~= nil {
+    if strstr(log, "double-free") != nil {
         return "double-free"
     }
-    if strstr(log, "invalid free") ~= nil {
+    if strstr(log, "invalid free") != nil {
         return "invalid free"
     }
-    if strstr(log, "ERROR:") ~= nil {
+    if strstr(log, "ERROR:") != nil {
         return "ERROR:"
     }
     return nil
 }
 
-fn ng_verify_one(contract: NgContract*, quiet: bool) -> i32 {
-    if contract == nil || not contract->returns_alloc || contract->free_fn == nil {
-        if not quiet && contract ~= nil {
-            printf("ng verify %s: skipped (no probe)\n", contract->name)
+func ng_verify_one(contract *NgContract, quiet bool) i32 {
+    if contract == nil || ! contract.returns_alloc || contract.free_fn == nil {
+        if ! quiet && contract != nil {
+            printf("ng verify %s: skipped (no probe)\n", contract.name)
         }
         return 0
     }
-    local kind: i32 = ng_verify_select_probe(contract->name, contract->free_fn)
+    var kind i32 = ng_verify_select_probe(contract.name, contract.free_fn)
     if kind == 0 {
-        if not quiet {
-            printf("ng verify %s: skipped (no probe)\n", contract->name)
+        if ! quiet {
+            printf("ng verify %s: skipped (no probe)\n", contract.name)
         }
         return 0
     }
-    local template: str = ng_verify_probe_template(kind)
+    var template str = ng_verify_probe_template(kind)
     if template == nil {
-        if not quiet {
-            printf("ng verify %s: skipped (no probe)\n", contract->name)
+        if ! quiet {
+            printf("ng verify %s: skipped (no probe)\n", contract.name)
         }
         return 0
     }
 
     mkdir("build", 493)
     mkdir("build/ng", 493)
-    local safe: str = ng_verify_safe_name(contract->name)
+    var safe str = ng_verify_safe_name(contract.name)
     if safe == nil {
         return 1
     }
-    local src_path: char[512]
-    local bin_path: char[512]
-    local log_path: char[512]
+    var src_path [512]char
+    var bin_path [512]char
+    var log_path [512]char
     snprintf(&src_path[0], 512, "build/ng/verify_%s.c", safe)
     snprintf(&bin_path[0], 512, "build/ng/verify_%s", safe)
     snprintf(&log_path[0], 512, "build/ng/verify_%s.log", safe)
 
-    local src: FILE* = fopen((str)&src_path[0], "w")
+    var src *FILE = fopen((str)&src_path[0], "w")
     if src == nil {
         fprintf(stderr, "ng verify: cannot write %s\n", (str)&src_path[0])
-        free((void*)safe)
+        free((*void)safe)
         return 1
     }
-    ng_verify_write_probe(src, template, contract->free_fn)
+    ng_verify_write_probe(src, template, contract.free_fn)
     fclose(src)
 
-    local glib: bool = kind == 7 || kind == 8 || kind == 9
-    local cmd: char[2048]
+    var glib bool = kind == 7 || kind == 8 || kind == 9
+    var cmd [2048]char
     if glib {
         snprintf(&cmd[0], 2048, "gcc -std=c23 -fsanitize=address,leak -g %s -o %s $(pkg-config --cflags --libs glib-2.0 2>/dev/null) > %s 2>&1", (str)&src_path[0], (str)&bin_path[0], (str)&log_path[0])
     } else {
         snprintf(&cmd[0], 2048, "gcc -std=c23 -fsanitize=address,leak -g %s -o %s > %s 2>&1", (str)&src_path[0], (str)&bin_path[0], (str)&log_path[0])
     }
-    local rc: i32 = ng_verify_run_command((str)&cmd[0])
-    if rc ~= 0 {
-        contract->status = 2
-        if not quiet {
-            printf("ng verify %s: conflict (compile failed)\n", contract->name)
+    var rc i32 = ng_verify_run_command((str)&cmd[0])
+    if rc != 0 {
+        contract.status = 2
+        if ! quiet {
+            printf("ng verify %s: conflict (compile failed)\n", contract.name)
         }
-        free((void*)safe)
+        free((*void)safe)
         return 1
     }
 
     snprintf(&cmd[0], 2048, "ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 %s > %s 2>&1", (str)&bin_path[0], (str)&log_path[0])
     rc = ng_verify_run_command((str)&cmd[0])
-    local log: str = ng_read_file((str)&log_path[0])
-    local problem: str = ng_verify_find_problem(log)
-    if rc ~= 0 || problem ~= nil {
-        contract->status = 2
-        if not quiet {
-            if problem ~= nil {
-                printf("ng verify %s: conflict (%s)\n", contract->name, problem)
+    var log str = ng_read_file((str)&log_path[0])
+    var problem str = ng_verify_find_problem(log)
+    if rc != 0 || problem != nil {
+        contract.status = 2
+        if ! quiet {
+            if problem != nil {
+                printf("ng verify %s: conflict (%s)\n", contract.name, problem)
             } else {
-                printf("ng verify %s: conflict (runtime failure)\n", contract->name)
+                printf("ng verify %s: conflict (runtime failure)\n", contract.name)
             }
         }
-        if log ~= nil {
-            free((void*)log)
+        if log != nil {
+            free((*void)log)
         }
-        free((void*)safe)
+        free((*void)safe)
         return 1
     }
-    if log ~= nil {
-        free((void*)log)
+    if log != nil {
+        free((*void)log)
     }
-    contract->status = 1
-    if not quiet {
-        printf("ng verify %s: verified\n", contract->name)
+    contract.status = 1
+    if ! quiet {
+        printf("ng verify %s: verified\n", contract.name)
     }
-    free((void*)safe)
+    free((*void)safe)
     return 0
 }
 
-fn ng_verify_update(contracts: NgContracts*, cache_path: str, names: str*, name_count: i32, quiet: bool) -> i32 {
-    local conflicts: i32 = 0
-    local verified: i32 = 0
+func ng_verify_update(contracts *NgContracts, cache_path str, names *str, name_count i32, quiet bool) i32 {
+    var conflicts i32 = 0
+    var verified i32 = 0
     if name_count > 0 {
-        local i: i32 = 0
-        while i < name_count {
-            local c: NgContract* = ng_contract_find(contracts, names[i])
+        var i i32 = 0
+        for i < name_count {
+            var c *NgContract = ng_contract_find(contracts, names[i])
             if c == nil {
-                if not quiet {
+                if ! quiet {
                     printf("ng verify %s: not found\n", names[i])
                 }
             } else {
@@ -261,21 +261,21 @@ fn ng_verify_update(contracts: NgContracts*, cache_path: str, names: str*, name_
             i++
         }
     } else {
-        local i: i32 = 0
-        while i < contracts->count {
-            local c: NgContract* = &contracts->items[i]
-            if c->returns_alloc {
+        var i i32 = 0
+        for i < contracts.count {
+            var c *NgContract = &contracts.items[i]
+            if c.returns_alloc {
                 conflicts = conflicts + ng_verify_one(c, quiet)
                 verified++
             }
             i++
         }
     }
-    if cache_path ~= nil && ng_contracts_save(cache_path, contracts) ~= 0 {
+    if cache_path != nil && ng_contracts_save(cache_path, contracts) != 0 {
         fprintf(stderr, "ng verify: cannot save %s\n", cache_path)
         return 1
     }
-    if not quiet {
+    if ! quiet {
         printf("ng verify: checked %d, conflicts %d\n", verified, conflicts)
     }
     if conflicts > 0 {

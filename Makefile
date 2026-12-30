@@ -21,7 +21,7 @@ NG_ZIME_SRC = std/neural.zime src/ng/util.zime src/ng/config.zime \
               src/ng/neural_ng.zime src/ng/driver.zime \
               src/ng/contracts.zime src/ng/ast.zime src/ng/analyze.zime \
               src/ng/scan.zime src/ng/verify.zime src/ng/main.zime \
-              src/ng/build.zime
+              src/ng/project.zime src/ng/build.zime
 
 all: $(OUT) $(NG_OUT)
 

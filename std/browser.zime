@@ -1,0 +1,276 @@
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+
+func browser_dup_n(text str, n i32) str {
+    if text == nil || n < 0 {
+        return nil
+    }
+    var buf *char = (*char)malloc((usize)(n + 1))
+    if buf == nil {
+        return nil
+    }
+    if n > 0 {
+        memcpy(buf, text, (usize)n)
+    }
+    buf[n] = 0
+    return (str)buf
+}
+
+func browser_free(text str) {
+    if text != nil {
+        free((*void)text)
+    }
+}
+
+func browser_shell_quote(text str) str {
+    if text == nil {
+        return browser_dup_n("''", 2)
+    }
+    var n i32 = 0
+    var i i32 = 0
+    for text[i] != 0 {
+        if text[i] == '\'' {
+            n += 4
+        } else {
+            n++
+        }
+        i++
+    }
+    var buf *char = (*char)malloc((usize)(n + 3))
+    if buf == nil {
+        return nil
+    }
+    var w i32 = 0
+    buf[w] = '\''
+    w++
+    i = 0
+    for text[i] != 0 {
+        if text[i] == '\'' {
+            buf[w] = '\''
+            w++
+            buf[w] = '\\'
+            w++
+            buf[w] = '\''
+            w++
+            buf[w] = '\''
+            w++
+        } else {
+            buf[w] = text[i]
+            w++
+        }
+        i++
+    }
+    buf[w] = '\''
+    w++
+    buf[w] = 0
+    return (str)buf
+}
+
+func browser_url_encode(text str) str {
+    if text == nil {
+        return nil
+    }
+    var hex str = "0123456789ABCDEF"
+    var cap i32 = (i32)strlen(text) * 3 + 1
+    var buf *char = (*char)malloc((usize)cap)
+    if buf == nil {
+        return nil
+    }
+    var w i32 = 0
+    var i i32 = 0
+    for text[i] != 0 {
+        var c char = text[i]
+        var byte i32 = (i32)(c & 255)
+        var safe bool = (c >= 'a' && c <= 'z') ||
+                           (c >= 'A' && c <= 'Z') ||
+                           (c >= '0' && c <= '9') ||
+                           c == '-' || c == '_' || c == '.' || c == '~'
+        if safe {
+            buf[w] = c
+            w++
+        } else {
+            buf[w] = '%'
+            buf[w + 1] = hex[(byte >> 4) & 15]
+            buf[w + 2] = hex[byte & 15]
+            w += 3
+        }
+        i++
+    }
+    buf[w] = 0
+    return (str)buf
+}
+
+func browser_hex_digit(c char) i32 {
+    if c >= '0' && c <= '9' {
+        return (i32)c - (i32)'0'
+    }
+    if c >= 'a' && c <= 'f' {
+        return (i32)c - (i32)'a' + 10
+    }
+    if c >= 'A' && c <= 'F' {
+        return (i32)c - (i32)'A' + 10
+    }
+    return -1
+}
+
+func browser_url_decode(text str) str {
+    if text == nil {
+        return nil
+    }
+    var n i32 = (i32)strlen(text)
+    var buf *char = (*char)malloc((usize)(n + 1))
+    if buf == nil {
+        return nil
+    }
+    var r i32 = 0
+    var w i32 = 0
+    for r < n {
+        var c char = text[r]
+        if c == '%' && r + 2 < n {
+            var hi i32 = browser_hex_digit(text[r+1])
+            var lo i32 = browser_hex_digit(text[r+2])
+            if hi >= 0 && lo >= 0 {
+                buf[w] = (char)(hi * 16 + lo)
+                w++
+                r += 3
+                continue
+            }
+        }
+        if c == '+' {
+            buf[w] = ' '
+            w++
+        } else {
+            buf[w] = c
+            w++
+        }
+        r++
+    }
+    buf[w] = 0
+    return (str)buf
+}
+
+func browser_html_escape(text str) str {
+    if text == nil {
+        return nil
+    }
+    var n i32 = (i32)strlen(text)
+    var buf *char = (*char)malloc((usize)(n * 6 + 1))
+    if buf == nil {
+        return nil
+    }
+    var w i32 = 0
+    var i i32 = 0
+    for i < n {
+        var c char = text[i]
+        if c == '&' {
+            memcpy(buf + w, "&amp;", 5)
+            w += 5
+        } else if c == '<' {
+            memcpy(buf + w, "&lt;", 4)
+            w += 4
+        } else if c == '>' {
+            memcpy(buf + w, "&gt;", 4)
+            w += 4
+        } else if c == '"' {
+            memcpy(buf + w, "&quot;", 6)
+            w += 6
+        } else if c == '\'' {
+            memcpy(buf + w, "&#39;", 5)
+            w += 5
+        } else {
+            buf[w] = c
+            w++
+        }
+        i++
+    }
+    buf[w] = 0
+    return (str)buf
+}
+
+@ng("off")
+func browser_open(url str) bool {
+    if url == nil || url[0] == 0 {
+        return false
+    }
+#ifdef _WIN32
+    var i i32 = 0
+    for url[i] != 0 {
+        var c char = url[i]
+        if c == '"' || c == '\r' || c == '\n' || c == '%' {
+            return false
+        }
+        i++
+    }
+    var n i32 = (i32)strlen(url) + 32
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        return false
+    }
+    snprintf(cmd, (usize)n, "cmd /C start \"\" \"%s\"", url)
+    var rc i32 = system(cmd)
+    free(cmd)
+    return rc == 0
+#else
+    var quoted str = browser_shell_quote(url)
+    if quoted == nil {
+        return false
+    }
+    var n i32 = (i32)strlen(quoted) + 128
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)quoted)
+        return false
+    }
+    snprintf(cmd, (usize)n,
+             "(xdg-open %s >/dev/null 2>&1 || termux-open %s >/dev/null 2>&1 || open %s >/dev/null 2>&1) &",
+             quoted, quoted, quoted)
+    var rc i32 = system(cmd)
+    free(cmd)
+    free((*void)quoted)
+    return rc == 0
+#endif
+}
+
+func browser_open_file(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    return browser_open(path)
+}
+
+func browser_query_value(url str, key str) str {
+    if url == nil || key == nil || key[0] == 0 {
+        return nil
+    }
+    var q *char = (*char)strchr(url, '?')
+    if q == nil {
+        return nil
+    }
+    var p *char = q + 1
+    var key_len i32 = (i32)strlen(key)
+    for p != nil && p[0] != 0 && p[0] != '#' {
+        var amp *char = (*char)strchr(p, '&')
+        var hash *char = (*char)strchr(p, '#')
+        var stop_ptr *char = amp
+        if stop_ptr == nil || (hash != nil && hash < stop_ptr) {
+            stop_ptr = hash
+        }
+        if stop_ptr == nil {
+            stop_ptr = p + strlen(p)
+        }
+        if (i32)(stop_ptr - p) > key_len && strncmp(p, key, (usize)key_len) == 0 && p[key_len] == '=' {
+            var raw str = browser_dup_n(p + key_len + 1, (i32)(stop_ptr - p) - key_len - 1)
+            var decoded str = browser_url_decode(raw)
+            if raw != nil {
+                free((*void)raw)
+            }
+            return decoded
+        }
+        if amp == nil {
+            break
+        }
+        p = amp + 1
+    }
+    return nil
+}

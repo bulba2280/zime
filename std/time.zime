@@ -1,54 +1,54 @@
-cimport "time.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "time.h"
+import c "stdlib.h"
+import c "string.h"
 
-fn time_now_s() -> i64 {
+func time_now_s() i64 {
     return (i64)time(nil)
 }
 
-fn time_now_ms() -> i64 {
-    local ts: struct timespec
+func time_now_ms() i64 {
+    var ts struct timespec
     if clock_gettime(CLOCK_REALTIME, &ts) != 0 {
         return 0
     }
     return (i64)ts.tv_sec * 1000 + (i64)(ts.tv_nsec / 1000000)
 }
 
-fn time_monotonic_ms() -> i64 {
-    local ts: struct timespec
+func time_monotonic_ms() i64 {
+    var ts struct timespec
     if clock_gettime(CLOCK_MONOTONIC, &ts) != 0 {
         return 0
     }
     return (i64)ts.tv_sec * 1000 + (i64)(ts.tv_nsec / 1000000)
 }
 
-fn time_sleep_ms(ms: i32) {
+func time_sleep_ms(ms i32) {
     if ms <= 0 {
         return
     }
-    local req: struct timespec
+    var req struct timespec
     req.tv_sec = (time_t)(ms / 1000)
     req.tv_nsec = (long)((ms % 1000) * 1000000)
     nanosleep(&req, nil)
 }
 
-fn time_sleep_s(seconds: i32) {
+func time_sleep_s(seconds i32) {
     if seconds <= 0 {
         return
     }
     time_sleep_ms(seconds * 1000)
 }
 
-fn time_format_at(ts: i64, fmt: str) -> str {
+func time_format_at(ts i64, fmt str) str {
     if fmt == nil {
         return nil
     }
-    local t: time_t = (time_t)ts
-    local tm: struct tm* = localtime(&t)
+    var t time_t = (time_t)ts
+    var tm *struct tm = localtime(&t)
     if tm == nil {
         return nil
     }
-    local buf: char* = (char*)malloc(128)
+    var buf *char = (*char)malloc(128)
     if buf == nil {
         return nil
     }
@@ -59,16 +59,16 @@ fn time_format_at(ts: i64, fmt: str) -> str {
     return (str)buf
 }
 
-fn time_format_utc_at(ts: i64, fmt: str) -> str {
+func time_format_utc_at(ts i64, fmt str) str {
     if fmt == nil {
         return nil
     }
-    local t: time_t = (time_t)ts
-    local tm: struct tm* = gmtime(&t)
+    var t time_t = (time_t)ts
+    var tm *struct tm = gmtime(&t)
     if tm == nil {
         return nil
     }
-    local buf: char* = (char*)malloc(128)
+    var buf *char = (*char)malloc(128)
     if buf == nil {
         return nil
     }
@@ -79,20 +79,20 @@ fn time_format_utc_at(ts: i64, fmt: str) -> str {
     return (str)buf
 }
 
-fn time_format(fmt: str) -> str {
+func time_format(fmt str) str {
     return time_format_at(time_now_s(), fmt)
 }
 
-fn time_iso() -> str {
+func time_iso() str {
     return time_format("%Y-%m-%d %H:%M:%S")
 }
 
-fn time_date() -> str {
+func time_date() str {
     return time_format("%Y-%m-%d")
 }
 
-fn time_free(s: str) {
+func time_free(s str) {
     if s != nil {
-        free((void*)s)
+        free((*void)s)
     }
 }

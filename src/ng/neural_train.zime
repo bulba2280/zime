@@ -1,20 +1,20 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
 import "std/neural"
 import "neural_ng"
 
-fn neural_train_add(xs: f64*, ys: i32*, count: i32*, capacity: i32, name: str, ret: str, args: str, comment: str, label: i32) {
+func neural_train_add(xs *f64, ys *i32, count *i32, capacity i32, name str, ret str, args str, comment str, label i32) {
     if xs == nil || ys == nil || count == nil || count[0] >= capacity {
         return
     }
-    local dim: i32 = ng_neural_input_dim()
-    local feat: f64[24]
+    var dim i32 = ng_neural_input_dim()
+    var feat [24]f64
     ng_neural_features(name, ret, args, comment, &feat[0])
-    local base: i32 = count[0] * dim
-    local k: i32 = 0
-    while k < dim {
+    var base i32 = count[0] * dim
+    var k i32 = 0
+    for k < dim {
         xs[base + k] = feat[k]
         k++
     }
@@ -22,9 +22,9 @@ fn neural_train_add(xs: f64*, ys: i32*, count: i32*, capacity: i32, name: str, r
     count[0] = count[0] + 1
 }
 
-fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
-    local count: i32 = 0
-    local bases: str[8]
+func neural_train_build_dataset(xs *f64, ys *i32, capacity i32) i32 {
+    var count i32 = 0
+    var bases [8]str
     bases[0] = "widget"
     bases[1] = "node"
     bases[2] = "buffer"
@@ -34,7 +34,7 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     bases[6] = "stream"
     bases[7] = "token"
 
-    local alloc_ops: str[12]
+    var alloc_ops [12]str
     alloc_ops[0] = "new"
     alloc_ops[1] = "create"
     alloc_ops[2] = "alloc"
@@ -48,7 +48,7 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     alloc_ops[10] = "load"
     alloc_ops[11] = "parse"
 
-    local sink_ops: str[12]
+    var sink_ops [12]str
     sink_ops[0] = "add"
     sink_ops[1] = "attach"
     sink_ops[2] = "append"
@@ -62,7 +62,7 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     sink_ops[10] = "sink"
     sink_ops[11] = "register"
 
-    local borrow_ops: str[8]
+    var borrow_ops [8]str
     borrow_ops[0] = "get"
     borrow_ops[1] = "peek"
     borrow_ops[2] = "view"
@@ -72,7 +72,7 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     borrow_ops[6] = "fetch"
     borrow_ops[7] = "read"
 
-    local none_ops: str[12]
+    var none_ops [12]str
     none_ops[0] = "count"
     none_ops[1] = "measure"
     none_ops[2] = "width"
@@ -86,32 +86,32 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     none_ops[10] = "compute"
     none_ops[11] = "describe"
 
-    local bi: i32 = 0
-    while bi < 8 {
-        local base: str = bases[bi]
-        local oi: i32 = 0
-        while oi < 12 {
-            local name: char[128]
-            local ret: char[128]
-            local args: char[256]
-            local comment: str = ""
+    var bi i32 = 0
+    for bi < 8 {
+        var base str = bases[bi]
+        var oi i32 = 0
+        for oi < 12 {
+            var name [128]char
+            var ret [128]char
+            var args [256]char
+            var comment str = ""
             snprintf(&name[0], 128, "%s_%s", base, alloc_ops[oi])
             if oi == 6 || oi == 7 || oi == 8 {
                 snprintf(&ret[0], 128, "char *")
             } else {
                 snprintf(&ret[0], 128, "%s *", base)
             }
-            local variant: i32 = (bi + oi) % 3
+            var variant i32 = (bi + oi) % 3
             if variant == 0 {
                 snprintf(&args[0], 256, "void")
-            } elseif variant == 1 {
+            } else if variant == 1 {
                 snprintf(&args[0], 256, "int n")
             } else {
                 snprintf(&args[0], 256, "const char *path")
             }
             if (bi + oi) % 3 == 0 {
                 comment = "caller owns returned value"
-            } elseif (bi + oi) % 3 == 1 {
+            } else if (bi + oi) % 3 == 1 {
                 comment = "must be freed by caller"
             }
             neural_train_add(xs, ys, &count, capacity, (str)&name[0], (str)&ret[0], (str)&args[0], comment, 1)
@@ -121,18 +121,18 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     }
 
     bi = 0
-    while bi < 8 {
-        local base: str = bases[bi]
-        local oi: i32 = 0
-        while oi < 12 {
-            local name: char[128]
-            local args: char[256]
-            local comment: str = ""
+    for bi < 8 {
+        var base str = bases[bi]
+        var oi i32 = 0
+        for oi < 12 {
+            var name [128]char
+            var args [256]char
+            var comment str = ""
             snprintf(&name[0], 128, "%s_%s", base, sink_ops[oi])
-            local variant: i32 = (bi + oi) % 3
+            var variant i32 = (bi + oi) % 3
             if variant == 0 {
                 snprintf(&args[0], 256, "%s *owner, %s *item", base, base)
-            } elseif variant == 1 {
+            } else if variant == 1 {
                 snprintf(&args[0], 256, "%s *owner, int flags, %s *item", base, base)
             } else {
                 snprintf(&args[0], 256, "%s *owner, %s *item, const char *name", base, base)
@@ -140,15 +140,15 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
             if (bi + oi) % 2 == 0 {
                 comment = "takes ownership of item"
             }
-            local ret: str = "void"
+            var ret str = "void"
             if oi % 4 == 0 {
                 ret = "int"
             }
             neural_train_add(xs, ys, &count, capacity, (str)&name[0], ret, (str)&args[0], comment, 2)
             oi++
         }
-        local set_child: char[128]
-        local set_args: char[256]
+        var set_child [128]char
+        var set_args [256]char
         snprintf(&set_child[0], 128, "%s_set_child", base)
         snprintf(&set_args[0], 256, "%s *owner, %s *child", base, base)
         neural_train_add(xs, ys, &count, capacity, (str)&set_child[0], "void", (str)&set_args[0], "", 2)
@@ -159,26 +159,26 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     }
 
     bi = 0
-    while bi < 8 {
-        local base: str = bases[bi]
-        local oi: i32 = 0
-        while oi < 8 {
-            local name: char[128]
-            local ret: char[128]
-            local args: char[256]
-            local comment: str = ""
+    for bi < 8 {
+        var base str = bases[bi]
+        var oi i32 = 0
+        for oi < 8 {
+            var name [128]char
+            var ret [128]char
+            var args [256]char
+            var comment str = ""
             snprintf(&name[0], 128, "%s_%s", base, borrow_ops[oi])
             if oi % 3 == 0 {
                 snprintf(&ret[0], 128, "const char *")
-            } elseif oi % 3 == 1 {
+            } else if oi % 3 == 1 {
                 snprintf(&ret[0], 128, "const %s *", base)
             } else {
                 snprintf(&ret[0], 128, "%s *", base)
             }
-            local variant: i32 = (bi + oi) % 3
+            var variant i32 = (bi + oi) % 3
             if variant == 0 {
                 snprintf(&args[0], 256, "%s *src", base)
-            } elseif variant == 1 {
+            } else if variant == 1 {
                 snprintf(&args[0], 256, "const %s *src", base)
             } else {
                 snprintf(&args[0], 256, "%s *src, int index", base)
@@ -189,8 +189,8 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
             neural_train_add(xs, ys, &count, capacity, (str)&name[0], (str)&ret[0], (str)&args[0], comment, 3)
             oi++
         }
-        local borrow_name: char[128]
-        local borrow_args: char[256]
+        var borrow_name [128]char
+        var borrow_args [256]char
         snprintf(&borrow_name[0], 128, "%s_borrow", base)
         snprintf(&borrow_args[0], 256, "%s *src", base)
         neural_train_add(xs, ys, &count, capacity, (str)&borrow_name[0], "void", (str)&borrow_args[0], "borrows source", 3)
@@ -198,38 +198,38 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     }
 
     bi = 0
-    while bi < 8 {
-        local base: str = bases[bi]
-        local oi: i32 = 0
-        while oi < 12 {
-            local name: char[128]
-            local args: char[256]
-            local comment: str = ""
+    for bi < 8 {
+        var base str = bases[bi]
+        var oi i32 = 0
+        for oi < 12 {
+            var name [128]char
+            var args [256]char
+            var comment str = ""
             snprintf(&name[0], 128, "%s_%s", base, none_ops[oi])
-            local variant: i32 = (bi + oi) % 4
+            var variant i32 = (bi + oi) % 4
             if variant == 0 {
                 snprintf(&args[0], 256, "const %s *obj", base)
-            } elseif variant == 1 {
+            } else if variant == 1 {
                 snprintf(&args[0], 256, "%s *obj", base)
-            } elseif variant == 2 {
+            } else if variant == 2 {
                 snprintf(&args[0], 256, "const %s *obj, int flags", base)
             } else {
                 snprintf(&args[0], 256, "const %s *a, const %s *b", base, base)
             }
-            local ret: str = "int"
+            var ret str = "int"
             if oi == 5 || oi == 6 || oi == 11 {
                 ret = "void"
             }
             neural_train_add(xs, ys, &count, capacity, (str)&name[0], ret, (str)&args[0], comment, 0)
             oi++
         }
-        local set_name: char[128]
-        local set_name_args: char[256]
+        var set_name [128]char
+        var set_name_args [256]char
         snprintf(&set_name[0], 128, "%s_set_name", base)
         snprintf(&set_name_args[0], 256, "%s *obj, const char *name", base)
         neural_train_add(xs, ys, &count, capacity, (str)&set_name[0], "void", (str)&set_name_args[0], "", 0)
-        local set_width: char[128]
-        local set_width_args: char[256]
+        var set_width [128]char
+        var set_width_args [256]char
         snprintf(&set_width[0], 128, "%s_set_width", base)
         snprintf(&set_width_args[0], 256, "%s *obj, int width", base)
         neural_train_add(xs, ys, &count, capacity, (str)&set_width[0], "void", (str)&set_width_args[0], "", 0)
@@ -238,52 +238,52 @@ fn neural_train_build_dataset(xs: f64*, ys: i32*, capacity: i32) -> i32 {
     return count
 }
 
-fn main(argc: i32, argv: str*) -> i32 {
-    local dim: i32 = ng_neural_input_dim()
-    local capacity: i32 = 600
-    local xs: f64* = (f64*)calloc((usize)(capacity * dim), sizeof(f64))
-    local ys: i32* = (i32*)calloc((usize)capacity, sizeof(i32))
+func main(argc i32, argv *str) i32 {
+    var dim i32 = ng_neural_input_dim()
+    var capacity i32 = 600
+    var xs *f64 = (*f64)calloc((usize)(capacity * dim), sizeof(f64))
+    var ys *i32 = (*i32)calloc((usize)capacity, sizeof(i32))
     if xs == nil || ys == nil {
         printf("neural_train: out of memory\n")
-        if xs ~= nil {
-            free((void*)xs)
+        if xs != nil {
+            free((*void)xs)
         }
-        if ys ~= nil {
-            free((void*)ys)
+        if ys != nil {
+            free((*void)ys)
         }
         return 1
     }
-    local count: i32 = neural_train_build_dataset(xs, ys, capacity)
+    var count i32 = neural_train_build_dataset(xs, ys, capacity)
     printf("neural_train: dataset %d samples\n", count)
 
-    local model: NeuralMlp
-    if neural_mlp_init(&model, dim, 16, 4) ~= 0 {
+    var model NeuralMlp
+    if neural_mlp_init(&model, dim, 16, 4) != 0 {
         printf("neural_train: model init failed\n")
-        free((void*)xs)
-        free((void*)ys)
+        free((*void)xs)
+        free((*void)ys)
         return 1
     }
     neural_mlp_randomize(&model, 20261226)
-    local before: f64 = neural_mlp_accuracy(&model, xs, ys, count)
-    local loss: f64 = neural_mlp_train(&model, xs, ys, count, 900, 0.08, 1701)
-    local after: f64 = neural_mlp_accuracy(&model, xs, ys, count)
+    var before f64 = neural_mlp_accuracy(&model, xs, ys, count)
+    var loss f64 = neural_mlp_train(&model, xs, ys, count, 900, 0.08, 1701)
+    var after f64 = neural_mlp_accuracy(&model, xs, ys, count)
     printf("neural_train: accuracy %.3f -> %.3f, loss %.5f\n", before, after, loss)
 
-    local out_path: str = "std/neural_ng.weights"
+    var out_path str = "std/neural_ng.weights"
     if argc > 1 {
         out_path = argv[1]
     }
-    if neural_mlp_save(&model, out_path) ~= 0 {
+    if neural_mlp_save(&model, out_path) != 0 {
         printf("neural_train: failed to save %s\n", out_path)
         neural_mlp_free(&model)
-        free((void*)xs)
-        free((void*)ys)
+        free((*void)xs)
+        free((*void)ys)
         return 1
     }
     printf("neural_train: saved %s\n", out_path)
     neural_mlp_free(&model)
-    free((void*)xs)
-    free((void*)ys)
+    free((*void)xs)
+    free((*void)ys)
     if after < 0.99 {
         return 1
     }

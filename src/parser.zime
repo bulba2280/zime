@@ -1,7 +1,7 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "unistd.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
 
 #define EXPR_IDENT 0
 #define EXPR_NUMBER 1
@@ -20,6 +20,7 @@ cimport "unistd.h"
 #define EXPR_CAST 14
 #define EXPR_POSTFIX 15
 #define EXPR_PAREN 16
+#define EXPR_LAMBDA 17
 
 #define OP_NONE 0
 #define OP_OR 1
@@ -87,12 +88,14 @@ import "paths"
 //  0 EOF, 1 ERROR, 2 NEWLINE, 3 IDENT, 4 INT, 5 FLOAT, 6 STRING, 7 CHAR
 //  8 DIRECTIVE, 9 AT, 10 COLON, 11 SEMICOLON, 12 COMMA, 13 DOT, 14 QUESTION
 // 15 LBRACKET, 16 RBRACKET, 17 LPAREN, 18 RPAREN, 19 LBRACE, 20 RBRACE
-// 21 ASSIGN ... 54 SHR_ASSIGN, 55 LOCAL ... 81 FALSE
+// 21 ASSIGN ... 54 SHR_ASSIGN, 55 COLONEQ, 56 PACKAGE, 57 IMPORT, 58 FUNC,
+// 59 VAR, 60 IF, 61 ELSE, 62 FOR, 63 RANGE, 64 RETURN, 65 BREAK, 66 CONTINUE,
+// 67 TYPE, 68 STRUCT, 69 NIL, 70 TRUE, 71 FALSE
 
 // Expression kinds.
 // 0 IDENT, 1 NUMBER, 2 STRING, 3 CHAR, 4 TRUE, 5 FALSE, 6 NIL
 // 7 UNARY, 8 BINARY, 9 ASSIGN, 10 COND, 11 CALL, 12 INDEX, 13 MEMBER
-// 14 CAST, 15 POSTFIX, 16 PAREN
+// 14 CAST, 15 POSTFIX, 16 PAREN, 17 LAMBDA
 // Statement kinds.
 // 0 BLOCK, 1 LOCAL, 2 EXPR, 3 IF, 4 WHILE, 5 FOR, 6 RETURN, 7 BREAK
 // 8 CONTINUE, 9 DIRECTIVE
@@ -106,231 +109,239 @@ import "paths"
 // 31 SUB_ASSIGN, 32 MUL_ASSIGN, 33 DIV_ASSIGN, 34 MOD_ASSIGN,
 // 35 AND_ASSIGN, 36 OR_ASSIGN, 37 XOR_ASSIGN, 38 SHL_ASSIGN, 39 SHR_ASSIGN
 
-struct ZArena {
-    blocks: char**
-    count: i32
-    cap: i32
+type ZArena struct {
+    blocks **char
+    count i32
+    cap i32
 }
 
-declare struct ZType
-declare struct ZExpr
-declare struct ZStmt
-declare struct ZDecl
-declare struct ZParam
-declare struct ZField
-declare struct ZIfBranch
+type ZType struct
+type ZExpr struct
+type ZStmt struct
+type ZDecl struct
+type ZParam struct
+type ZField struct
+type ZIfBranch struct
 
-struct ZExprList {
-    items: ZExpr**
-    count: i32
-    cap: i32
+type ZExprList struct {
+    items **ZExpr
+    count i32
+    cap i32
 }
 
-struct ZStmtList {
-    items: ZStmt**
-    count: i32
-    cap: i32
+type ZStmtList struct {
+    items **ZStmt
+    count i32
+    cap i32
 }
 
-struct ZParamList {
-    items: ZParam*
-    count: i32
-    cap: i32
+type ZParamList struct {
+    items *ZParam
+    count i32
+    cap i32
 }
 
-struct ZFieldList {
-    items: ZField*
-    count: i32
-    cap: i32
+type ZFieldList struct {
+    items *ZField
+    count i32
+    cap i32
 }
 
-struct ZBranchList {
-    items: ZIfBranch*
-    count: i32
-    cap: i32
+type ZBranchList struct {
+    items *ZIfBranch
+    count i32
+    cap i32
 }
 
-struct ZDeclList {
-    items: ZDecl**
-    count: i32
-    cap: i32
+type ZDeclList struct {
+    items **ZDecl
+    count i32
+    cap i32
 }
 
-struct ZExpr {
-    kind: i32
-    line: i32
-    column: i32
-    ident: str
-    literal: str
-    op: i32
-    operand: ZExpr*
-    left: ZExpr*
-    right: ZExpr*
-    target: ZExpr*
-    value: ZExpr*
-    cond: ZExpr*
-    then_expr: ZExpr*
-    else_expr: ZExpr*
-    callee: ZExpr*
-    args: ZExprList
-    object: ZExpr*
-    index_expr: ZExpr*
-    field: str
-    arrow: bool
-    ty: ZType*
+type ZExpr struct {
+    kind i32
+    line i32
+    column i32
+    ident str
+    literal str
+    op i32
+    operand *ZExpr
+    left *ZExpr
+    right *ZExpr
+    target *ZExpr
+    value *ZExpr
+    cond *ZExpr
+    then_expr *ZExpr
+    else_expr *ZExpr
+    callee *ZExpr
+    args ZExprList
+    object *ZExpr
+    index_expr *ZExpr
+    field str
+    arrow bool
+    ty *ZType
+    file str
+    lambda_params ZParamList
+    lambda_ret *ZType
+    lambda_body ZStmtList
+    lambda_expr *ZExpr
 }
 
-struct ZType {
-    name: str
-    pointers: i32
-    dims: ZExprList
-    line: i32
-    column: i32
+type ZType struct {
+    name str
+    pointers i32
+    dims ZExprList
+    line i32
+    column i32
 }
 
-struct ZIfBranch {
-    cond: ZExpr*
-    body: ZStmtList
+type ZIfBranch struct {
+    cond *ZExpr
+    body ZStmtList
 }
 
-struct ZStmt {
-    kind: i32
-    line: i32
-    column: i32
-    block: ZStmtList
-    name: str
-    ty: ZType*
-    init: ZExpr*
-    expr: ZExpr*
-    branches: ZBranchList
-    has_else: bool
-    else_body: ZStmtList
-    cond: ZExpr*
-    body: ZStmtList
-    var: str
-    start_expr: ZExpr*
-    end_expr: ZExpr*
-    inclusive: bool
-    step_expr: ZExpr*
-    ret: ZExpr*
-    directive: str
+type ZStmt struct {
+    kind i32
+    line i32
+    column i32
+    block ZStmtList
+    name str
+    ty *ZType
+    init *ZExpr
+    expr *ZExpr
+    branches ZBranchList
+    has_else bool
+    else_body ZStmtList
+    cond *ZExpr
+    body ZStmtList
+    for_init *ZStmt
+    for_cond *ZExpr
+    for_post *ZExpr
+    ret *ZExpr
+    directive str
+    file str
 }
 
-struct ZParam {
-    name: str
-    ty: ZType*
-    line: i32
-    column: i32
+type ZParam struct {
+    name str
+    ty *ZType
+    line i32
+    column i32
 }
 
-struct ZField {
-    name: str
-    ty: ZType*
-    line: i32
-    column: i32
+type ZField struct {
+    name str
+    ty *ZType
+    line i32
+    column i32
 }
 
-struct ZDecl {
-    kind: i32
-    line: i32
-    column: i32
-    name: str
-    params: ZParamList
-    ret: ZType*
-    body: ZStmtList
-    is_prototype: bool
-    ng_off: bool
-    fields: ZFieldList
-    is_forward: bool
-    ty: ZType*
-    cimport_path: str
-    import_path: str
-    directive: str
+type ZDecl struct {
+    kind i32
+    line i32
+    column i32
+    name str
+    params ZParamList
+    ret *ZType
+    body ZStmtList
+    is_prototype bool
+    ng_off bool
+    is_method bool
+    recv_name str
+    recv_ty *ZType
+    fields ZFieldList
+    is_forward bool
+    ty *ZType
+    cimport_path str
+    import_path str
+    directive str
+    file str
 }
 
-struct ZProgram {
-    decls: ZDeclList
+type ZProgram struct {
+    decls ZDeclList
 }
 
-struct ZImportState {
-    paths: str*
-    count: i32
-    cap: i32
+type ZImportState struct {
+    paths *str
+    count i32
+    cap i32
 }
 
-struct ZParser {
-    arena: ZArena*
-    src: str
-    filename: str
-    tokens: ZToken*
-    token_count: i32
-    token_cap: i32
-    pos: i32
-    imports: ZImportState*
-    import_depth: i32
-    failed: bool
+type ZParser struct {
+    arena *ZArena
+    src str
+    filename str
+    tokens *ZToken
+    token_count i32
+    token_cap i32
+    pos i32
+    imports *ZImportState
+    import_depth i32
+    failed bool
 }
 
-fn za_init(a: ZArena*) {
+func za_init(a *ZArena) {
     if a == nil {
         return
     }
-    a->blocks = nil
-    a->count = 0
-    a->cap = 0
+    a.blocks = nil
+    a.count = 0
+    a.cap = 0
 }
 
-fn za_free(a: ZArena*) {
+func za_free(a *ZArena) {
     if a == nil {
         return
     }
-    local i: i32 = 0
-    while i < a->count {
-        if a->blocks[i] ~= nil {
-            free((void*)a->blocks[i])
+    var i i32 = 0
+    for i < a.count {
+        if a.blocks[i] != nil {
+            free((*void)a.blocks[i])
         }
         i++
     }
-    if a->blocks ~= nil {
-        free((void*)a->blocks)
+    if a.blocks != nil {
+        free((*void)a.blocks)
     }
-    a->blocks = nil
-    a->count = 0
-    a->cap = 0
+    a.blocks = nil
+    a.count = 0
+    a.cap = 0
 }
 
-fn za_alloc(a: ZArena*, size: usize) -> char* {
+func za_alloc(a *ZArena, size usize) *char {
     if a == nil {
         return nil
     }
-    local p: char* = (char*)calloc(1, size)
+    var p *char = (*char)calloc(1, size)
     if p == nil {
         return nil
     }
-    if a->count == a->cap {
-        local cap: i32 = 16
-        if a->cap > 0 {
-            cap = a->cap * 2
+    if a.count == a.cap {
+        var cap i32 = 16
+        if a.cap > 0 {
+            cap = a.cap * 2
         }
-        local blocks: char** = (char**)realloc(
-            (void*)a->blocks, (usize)cap * sizeof(str))
+        var blocks **char = (**char)realloc(
+            (*void)a.blocks, (usize)cap * sizeof(str))
         if blocks == nil {
-            free((void*)p)
+            free((*void)p)
             return nil
         }
-        a->blocks = blocks
-        a->cap = cap
+        a.blocks = blocks
+        a.cap = cap
     }
-    a->blocks[a->count] = p
-    a->count++
+    a.blocks[a.count] = p
+    a.count++
     return p
 }
 
-fn za_strndup(a: ZArena*, s: str, n: i32) -> str {
+func za_strndup(a *ZArena, s str, n i32) str {
     if a == nil || s == nil || n < 0 {
         return nil
     }
-    local p: char* = za_alloc(a, (usize)(n + 1))
+    var p *char = za_alloc(a, (usize)(n + 1))
     if p == nil {
         return nil
     }
@@ -341,15 +352,15 @@ fn za_strndup(a: ZArena*, s: str, n: i32) -> str {
     return (str)p
 }
 
-fn za_strdup(a: ZArena*, s: str) -> str {
+func za_strdup(a *ZArena, s str) str {
     if s == nil {
         return nil
     }
     return za_strndup(a, s, (i32)strlen(s))
 }
 
-fn zp_print_error(filename: str, src: str, line: i32, column: i32, message: str) {
-    local fname: str = filename
+func zp_print_error(filename str, src str, line i32, column i32, message str) {
+    var fname str = filename
     if fname == nil {
         fname = "<input>"
     }
@@ -358,35 +369,35 @@ fn zp_print_error(filename: str, src: str, line: i32, column: i32, message: str)
         return
     }
 
-    local line_start: char* = (char*)src
-    local current: i32 = 1
-    while current < line && line_start[0] ~= 0 {
+    var line_start *char = (*char)src
+    var current i32 = 1
+    for current < line && line_start[0] != 0 {
         if line_start[0] == '\n' {
             current++
         }
         line_start++
     }
 
-    local line_end: char* = line_start
-    while line_end[0] ~= 0 && line_end[0] ~= '\n' {
+    var line_end *char = line_start
+    for line_end[0] != 0 && line_end[0] != '\n' {
         line_end++
     }
 
-    local length: i32 = (i32)(line_end - line_start)
+    var length i32 = (i32)(line_end - line_start)
     if length <= 0 {
         return
     }
 
     fprintf(stderr, "  %.*s\n  ", length, (str)line_start)
-    local caret: i32 = column
+    var caret i32 = column
     if caret < 1 {
         caret = 1
     }
     if caret > length + 1 {
         caret = length + 1
     }
-    local i: i32 = 1
-    while i < caret {
+    var i i32 = 1
+    for i < caret {
         if line_start[i - 1] == '\t' {
             fputc('\t', stderr)
         } else {
@@ -397,105 +408,133 @@ fn zp_print_error(filename: str, src: str, line: i32, column: i32, message: str)
     fputs("^\n", stderr)
 }
 
-fn zp_fail(p: ZParser*, line: i32, column: i32, message: str) {
-    if p == nil || p->failed {
+func zp_print_hint(message str) {
+    if message == nil {
         return
     }
-    p->failed = true
-    zp_print_error(p->filename, p->src, line, column, message)
+    var hint str = nil
+    if strstr(message, "expected ')'") != nil {
+        hint = "check for a missing ')' or an extra '('"
+    } else if strstr(message, "expected ']'") != nil {
+        hint = "check array subscripts and type dimensions"
+    } else if strstr(message, "unterminated") != nil {
+        hint = "check the matching opening delimiter and the block style"
+    } else if strstr(message, "expected '{'") != nil {
+        hint = "open the block with '{' and close it with '}'"
+    } else if strstr(message, "'->'") != nil {
+        hint = "use '.' for fields and methods"
+    } else if strstr(message, "expected declaration") != nil {
+        hint = "top-level statements must be inside a function"
+    } else if strstr(message, "left side of assignment") != nil {
+        hint = "assign to a variable, field, index or dereference"
+    } else if strstr(message, "cannot find imported file") != nil {
+        hint = "check the import path or place the dependency in vendor/"
+    } else if strstr(message, "expected newline or ';'") != nil {
+        hint = "add a newline or ';' after the statement"
+    } else if strstr(message, "expected expression") != nil {
+        hint = "check for a stray operator or a missing operand"
+    } else if strstr(message, "unknown annotation") != nil {
+        hint = "supported annotation: @ng(\"off\") or @ng(\"auto\")"
+    }
+    if hint != nil {
+        fprintf(stderr, "help: %s\n", hint)
+    }
 }
 
-fn zp_fail_expected(p: ZParser*, line: i32, column: i32, what: str) {
-    local msg: char[256]
+func zp_fail(p *ZParser, line i32, column i32, message str) {
+    if p == nil || p.failed {
+        return
+    }
+    p.failed = true
+    zp_print_error(p.filename, p.src, line, column, message)
+    zp_print_hint(message)
+}
+
+func zp_fail_expected(p *ZParser, line i32, column i32, what str) {
+    var msg [256]char
     snprintf(&msg[0], 256, "expected %s", what)
     zp_fail(p, line, column, (str)&msg[0])
 }
 
-fn zp_fail_close(p: ZParser*, line: i32, column: i32, what: str) {
-    local msg: char[256]
-    snprintf(&msg[0], 256, "expected 'end' to close %s", what)
-    zp_fail(p, line, column, (str)&msg[0])
-}
-
-fn zp_fail_unterminated(p: ZParser*, line: i32, column: i32, what: str) {
-    local msg: char[256]
+func zp_fail_unterminated(p *ZParser, line i32, column i32, what str) {
+    var msg [256]char
     snprintf(&msg[0], 256, "unterminated %s block; expected '}'", what)
     zp_fail(p, line, column, (str)&msg[0])
 }
 
-fn zp_peek(p: ZParser*) -> ZToken {
-    return p->tokens[p->pos]
+func zp_peek(p *ZParser) ZToken {
+    return p.tokens[p.pos]
 }
 
-fn zp_peek_n(p: ZParser*, offset: i32) -> ZToken {
-    local idx: i32 = p->pos + offset
-    if idx >= p->token_count {
-        idx = p->token_count - 1
+func zp_peek_n(p *ZParser, offset i32) ZToken {
+    var idx i32 = p.pos + offset
+    if idx >= p.token_count {
+        idx = p.token_count - 1
     }
     if idx < 0 {
         idx = 0
     }
-    return p->tokens[idx]
+    return p.tokens[idx]
 }
 
-fn zp_advance(p: ZParser*) -> ZToken {
-    local t: ZToken = zp_peek(p)
-    if p->pos + 1 < p->token_count {
-        p->pos++
+func zp_advance(p *ZParser) ZToken {
+    var t ZToken = zp_peek(p)
+    if p.pos + 1 < p.token_count {
+        p.pos++
     }
     return t
 }
 
-fn zp_check(p: ZParser*, kind: i32) -> bool {
+func zp_check(p *ZParser, kind i32) bool {
     return zp_peek(p).kind == kind
 }
 
-fn zp_match(p: ZParser*, kind: i32) -> bool {
-    if not zp_check(p, kind) {
+func zp_match(p *ZParser, kind i32) bool {
+    if ! zp_check(p, kind) {
         return false
     }
     zp_advance(p)
     return true
 }
 
-fn zp_expect(p: ZParser*, kind: i32, what: str) -> ZToken {
-    local t: ZToken = zp_peek(p)
-    if t.kind ~= kind {
+func zp_expect(p *ZParser, kind i32, what str) ZToken {
+    var t ZToken = zp_peek(p)
+    if t.kind != kind {
         zp_fail_expected(p, t.line, t.column, what)
         return t
     }
     return zp_advance(p)
 }
 
-fn zp_tok_is_word(t: ZToken*, word: str) -> bool {
-    if t == nil || word == nil || t->kind ~= 3 {
+func zp_tok_is_word(t *ZToken, word str) bool {
+    if t == nil || word == nil || t.kind != 3 {
         return false
     }
-    local n: i32 = (i32)strlen(word)
-    if t->len ~= (i64)n {
+    var n i32 = (i32)strlen(word)
+    if t.len != (i64)n {
         return false
     }
-    return memcmp(t->start, word, (usize)n) == 0
+    return memcmp(t.start, word, (usize)n) == 0
 }
 
-fn zp_skip_newlines(p: ZParser*) {
-    while zp_match(p, 2) {
+func zp_skip_newlines(p *ZParser) {
+    for zp_match(p, 2) {
     }
 }
 
-fn zp_skip_separators(p: ZParser*) {
-    while zp_check(p, 2) || zp_check(p, 11) {
+func zp_skip_separators(p *ZParser) {
+    for zp_check(p, 2) || zp_check(p, 11) {
         zp_advance(p)
     }
 }
 
-fn zp_skip_field_separators(p: ZParser*) {
-    while zp_check(p, 2) || zp_check(p, 11) || zp_check(p, 12) {
+func zp_skip_field_separators(p *ZParser) {
+    for zp_check(p, 2) || zp_check(p, 11) || zp_check(p, 12) {
         zp_advance(p)
     }
 }
 
-fn zp_end_statement(p: ZParser*) {
+func zp_end_statement(p *ZParser) {
     if zp_match(p, 11) {
         zp_skip_separators(p)
         return
@@ -504,251 +543,286 @@ fn zp_end_statement(p: ZParser*) {
         zp_skip_separators(p)
         return
     }
-    local t: ZToken = zp_peek(p)
-    local kind: i32 = t.kind
-    if kind == 0 || kind == 20 || kind == 70 || kind == 59 || kind == 60 {
+    var t ZToken = zp_peek(p)
+    var kind i32 = t.kind
+    if kind == 0 || kind == 20 {
         return
     }
     zp_fail(p, t.line, t.column, "expected newline or ';'")
 }
 
-fn zp_new_expr(p: ZParser*, kind: i32, line: i32, column: i32) -> ZExpr* {
-    local e: ZExpr* = (ZExpr*)za_alloc(p->arena, sizeof(ZExpr))
+func zp_new_expr(p *ZParser, kind i32, line i32, column i32) *ZExpr {
+    var e *ZExpr = (*ZExpr)za_alloc(p.arena, sizeof(ZExpr))
     if e == nil {
         zp_fail(p, line, column, "out of memory")
         return nil
     }
-    e->kind = kind
-    e->line = line
-    e->column = column
+    e.kind = kind
+    e.line = line
+    e.column = column
+    if p != nil {
+        e.file = p.filename
+    }
     return e
 }
 
-fn zp_new_stmt(p: ZParser*, kind: i32, at: ZToken*) -> ZStmt* {
-    local line: i32 = 0
-    local col: i32 = 0
-    if at ~= nil {
-        line = at->line
-        col = at->column
+func zp_new_stmt(p *ZParser, kind i32, at *ZToken) *ZStmt {
+    var line i32 = 0
+    var col i32 = 0
+    if at != nil {
+        line = at.line
+        col = at.column
     }
-    local s: ZStmt* = (ZStmt*)za_alloc(p->arena, sizeof(ZStmt))
+    var s *ZStmt = (*ZStmt)za_alloc(p.arena, sizeof(ZStmt))
     if s == nil {
         zp_fail(p, line, col, "out of memory")
         return nil
     }
-    s->kind = kind
-    s->line = line
-    s->column = col
+    s.kind = kind
+    s.line = line
+    s.column = col
+    if p != nil {
+        s.file = p.filename
+    }
     return s
 }
 
-fn zp_new_decl(p: ZParser*, kind: i32, at: ZToken*) -> ZDecl* {
-    local line: i32 = 0
-    local col: i32 = 0
-    if at ~= nil {
-        line = at->line
-        col = at->column
+func zp_new_decl(p *ZParser, kind i32, at *ZToken) *ZDecl {
+    var line i32 = 0
+    var col i32 = 0
+    if at != nil {
+        line = at.line
+        col = at.column
     }
-    local d: ZDecl* = (ZDecl*)za_alloc(p->arena, sizeof(ZDecl))
+    var d *ZDecl = (*ZDecl)za_alloc(p.arena, sizeof(ZDecl))
     if d == nil {
         zp_fail(p, line, col, "out of memory")
         return nil
     }
-    d->kind = kind
-    d->line = line
-    d->column = col
+    d.kind = kind
+    d.line = line
+    d.column = col
+    if p != nil {
+        d.file = p.filename
+    }
     return d
 }
 
-fn zp_new_type(p: ZParser*, line: i32, column: i32) -> ZType* {
-    local t: ZType* = (ZType*)za_alloc(p->arena, sizeof(ZType))
+func zp_new_type(p *ZParser, line i32, column i32) *ZType {
+    var t *ZType = (*ZType)za_alloc(p.arena, sizeof(ZType))
     if t == nil {
         zp_fail(p, line, column, "out of memory")
         return nil
     }
-    t->line = line
-    t->column = column
+    t.line = line
+    t.column = column
     return t
 }
 
-fn zp_expr_list_push(a: ZArena*, list: ZExprList*, e: ZExpr*) {
+func zp_expr_list_push(a *ZArena, list *ZExprList, e *ZExpr) {
     if list == nil || e == nil {
         return
     }
-    if list->count == list->cap {
-        local cap: i32 = 4
-        if list->cap > 0 {
-            cap = list->cap * 2
+    if list.count == list.cap {
+        var cap i32 = 4
+        if list.cap > 0 {
+            cap = list.cap * 2
         }
-        local items: ZExpr** = (ZExpr**)za_alloc(
+        var items **ZExpr = (**ZExpr)za_alloc(
             a, (usize)cap * sizeof(str))
         if items == nil {
             return
         }
-        if list->items ~= nil && list->count > 0 {
-            memcpy(items, list->items, (usize)list->count * sizeof(str))
+        if list.items != nil && list.count > 0 {
+            memcpy(items, list.items, (usize)list.count * sizeof(str))
         }
-        list->items = items
-        list->cap = cap
+        list.items = items
+        list.cap = cap
     }
-    list->items[list->count] = e
-    list->count++
+    list.items[list.count] = e
+    list.count++
 }
 
-fn zp_stmt_list_push(a: ZArena*, list: ZStmtList*, s: ZStmt*) {
+func zp_stmt_list_push(a *ZArena, list *ZStmtList, s *ZStmt) {
     if list == nil || s == nil {
         return
     }
-    if list->count == list->cap {
-        local cap: i32 = 4
-        if list->cap > 0 {
-            cap = list->cap * 2
+    if list.count == list.cap {
+        var cap i32 = 4
+        if list.cap > 0 {
+            cap = list.cap * 2
         }
-        local items: ZStmt** = (ZStmt**)za_alloc(
+        var items **ZStmt = (**ZStmt)za_alloc(
             a, (usize)cap * sizeof(str))
         if items == nil {
             return
         }
-        if list->items ~= nil && list->count > 0 {
-            memcpy(items, list->items, (usize)list->count * sizeof(str))
+        if list.items != nil && list.count > 0 {
+            memcpy(items, list.items, (usize)list.count * sizeof(str))
         }
-        list->items = items
-        list->cap = cap
+        list.items = items
+        list.cap = cap
     }
-    list->items[list->count] = s
-    list->count++
+    list.items[list.count] = s
+    list.count++
 }
 
-fn zp_decl_list_push(a: ZArena*, list: ZDeclList*, d: ZDecl*) {
+func zp_decl_list_push(a *ZArena, list *ZDeclList, d *ZDecl) {
     if list == nil || d == nil {
         return
     }
-    if list->count == list->cap {
-        local cap: i32 = 8
-        if list->cap > 0 {
-            cap = list->cap * 2
+    if list.count == list.cap {
+        var cap i32 = 8
+        if list.cap > 0 {
+            cap = list.cap * 2
         }
-        local items: ZDecl** = (ZDecl**)za_alloc(
+        var items **ZDecl = (**ZDecl)za_alloc(
             a, (usize)cap * sizeof(str))
         if items == nil {
             return
         }
-        if list->items ~= nil && list->count > 0 {
-            memcpy(items, list->items, (usize)list->count * sizeof(str))
+        if list.items != nil && list.count > 0 {
+            memcpy(items, list.items, (usize)list.count * sizeof(str))
         }
-        list->items = items
-        list->cap = cap
+        list.items = items
+        list.cap = cap
     }
-    list->items[list->count] = d
-    list->count++
+    list.items[list.count] = d
+    list.count++
 }
 
-fn zp_param_list_push(a: ZArena*, list: ZParamList*, name: str,
-                      ty: ZType*, line: i32, col: i32) {
+func zp_param_list_push(a *ZArena, list *ZParamList, name str, ty *ZType, line i32, col i32) {
     if list == nil || name == nil {
         return
     }
-    if list->count == list->cap {
-        local cap: i32 = 4
-        if list->cap > 0 {
-            cap = list->cap * 2
+    if list.count == list.cap {
+        var cap i32 = 4
+        if list.cap > 0 {
+            cap = list.cap * 2
         }
-        local items: ZParam* = (ZParam*)za_alloc(
+        var items *ZParam = (*ZParam)za_alloc(
             a, (usize)cap * sizeof(ZParam))
         if items == nil {
             return
         }
-        if list->items ~= nil && list->count > 0 {
-            memcpy(items, list->items, (usize)list->count * sizeof(ZParam))
+        if list.items != nil && list.count > 0 {
+            memcpy(items, list.items, (usize)list.count * sizeof(ZParam))
         }
-        list->items = items
-        list->cap = cap
+        list.items = items
+        list.cap = cap
     }
-    local item: ZParam* = &list->items[list->count]
-    item->name = name
-    item->ty = ty
-    item->line = line
-    item->column = col
-    list->count++
+    var item *ZParam = &list.items[list.count]
+    item.name = name
+    item.ty = ty
+    item.line = line
+    item.column = col
+    list.count++
 }
 
-fn zp_field_list_push(a: ZArena*, list: ZFieldList*, name: str,
-                      ty: ZType*, line: i32, col: i32) {
+func zp_field_list_push(a *ZArena, list *ZFieldList, name str, ty *ZType, line i32, col i32) {
     if list == nil || name == nil {
         return
     }
-    if list->count == list->cap {
-        local cap: i32 = 4
-        if list->cap > 0 {
-            cap = list->cap * 2
+    if list.count == list.cap {
+        var cap i32 = 4
+        if list.cap > 0 {
+            cap = list.cap * 2
         }
-        local items: ZField* = (ZField*)za_alloc(
+        var items *ZField = (*ZField)za_alloc(
             a, (usize)cap * sizeof(ZField))
         if items == nil {
             return
         }
-        if list->items ~= nil && list->count > 0 {
-            memcpy(items, list->items, (usize)list->count * sizeof(ZField))
+        if list.items != nil && list.count > 0 {
+            memcpy(items, list.items, (usize)list.count * sizeof(ZField))
         }
-        list->items = items
-        list->cap = cap
+        list.items = items
+        list.cap = cap
     }
-    local item: ZField* = &list->items[list->count]
-    item->name = name
-    item->ty = ty
-    item->line = line
-    item->column = col
-    list->count++
+    var item *ZField = &list.items[list.count]
+    item.name = name
+    item.ty = ty
+    item.line = line
+    item.column = col
+    list.count++
 }
 
-fn zp_branch_list_push(a: ZArena*, list: ZBranchList*, cond: ZExpr*,
-                       body: ZStmtList*) {
+func zp_branch_list_push(a *ZArena, list *ZBranchList, cond *ZExpr, body *ZStmtList) {
     if list == nil || cond == nil || body == nil {
         return
     }
-    if list->count == list->cap {
-        local cap: i32 = 2
-        if list->cap > 0 {
-            cap = list->cap * 2
+    if list.count == list.cap {
+        var cap i32 = 2
+        if list.cap > 0 {
+            cap = list.cap * 2
         }
-        local items: ZIfBranch* = (ZIfBranch*)za_alloc(
+        var items *ZIfBranch = (*ZIfBranch)za_alloc(
             a, (usize)cap * sizeof(ZIfBranch))
         if items == nil {
             return
         }
-        if list->items ~= nil && list->count > 0 {
-            memcpy(items, list->items,
-                   (usize)list->count * sizeof(ZIfBranch))
+        if list.items != nil && list.count > 0 {
+            memcpy(items, list.items,
+                   (usize)list.count * sizeof(ZIfBranch))
         }
-        list->items = items
-        list->cap = cap
+        list.items = items
+        list.cap = cap
     }
-    local item: ZIfBranch* = &list->items[list->count]
-    item->cond = cond
-    item->body.items = body->items
-    item->body.count = body->count
-    item->body.cap = body->cap
-    list->count++
+    var item *ZIfBranch = &list.items[list.count]
+    item.cond = cond
+    item.body.items = body.items
+    item.body.count = body.count
+    item.body.cap = body.cap
+    list.count++
 }
 
-declare fn zp_parse_expression(p: ZParser*) -> ZExpr*
-declare fn zp_parse_type(p: ZParser*) -> ZType*
-declare fn zp_parse_statement(p: ZParser*) -> ZStmt*
 
-fn zp_parse_type(p: ZParser*) -> ZType* {
-    local first: ZToken = zp_peek(p)
-    local name: char[512]
+
+
+
+
+func zp_parse_type(p *ZParser) *ZType {
+    var first ZToken = zp_peek(p)
+    var pointers i32 = 0
+    var dims ZExprList
+    dims.items = nil
+    dims.count = 0
+    dims.cap = 0
+
+    for zp_match(p, 32) {
+        pointers++
+    }
+
+    for zp_check(p, 15) {
+        var open ZToken = zp_advance(p)
+        zp_skip_newlines(p)
+        var dim *ZExpr = zp_parse_expression(p)
+        if p.failed || dim == nil {
+            return nil
+        }
+        zp_skip_newlines(p)
+        zp_expect(p, 16, "']'")
+        if p.failed {
+            return nil
+        }
+        zp_expr_list_push(p.arena, &dims, dim)
+        for zp_match(p, 32) {
+            pointers++
+        }
+    }
+
+    var name [512]char
     name[0] = 0
-    local length: i32 = 0
-    local got_name: bool = false
+    var length i32 = 0
+    var got_name bool = false
 
-    while zp_check(p, 3) || zp_check(p, 73) {
-        local t: ZToken = zp_advance(p)
+    for zp_check(p, 3) || zp_check(p, 68) {
+        var t ZToken = zp_advance(p)
         if got_name && length + 1 < 512 {
             name[length] = ' '
             length++
         }
-        local tlen: i32 = (i32)t.len
+        var tlen i32 = (i32)t.len
         if length + tlen < 512 {
             memcpy(&name[length], t.start, (usize)tlen)
             length += tlen
@@ -757,45 +831,29 @@ fn zp_parse_type(p: ZParser*) -> ZType* {
         got_name = true
     }
 
-    if not got_name {
+    if ! got_name {
         zp_fail_expected(p, first.line, first.column, "type name")
         return nil
     }
 
-    local ty: ZType* = zp_new_type(p, first.line, first.column)
+    var ty *ZType = zp_new_type(p, first.line, first.column)
     if ty == nil {
         return nil
     }
-    ty->name = za_strndup(p->arena, (str)&name[0], length)
-
-    while zp_match(p, 32) {
-        ty->pointers++
-    }
-
-    while zp_check(p, 15) {
-        zp_advance(p)
-        zp_skip_newlines(p)
-        local dim: ZExpr* = zp_parse_expression(p)
-        if p->failed {
-            return nil
-        }
-        zp_skip_newlines(p)
-        zp_expect(p, 16, "']'")
-        if p->failed {
-            return nil
-        }
-        zp_expr_list_push(p->arena, &ty->dims, dim)
-    }
-
+    ty.name = za_strndup(p.arena, (str)&name[0], length)
+    ty.pointers = pointers
+    ty.dims.items = dims.items
+    ty.dims.count = dims.count
+    ty.dims.cap = dims.cap
     return ty
 }
 
-fn zp_binary_op(kind: i32) -> i32 {
-    if kind == 77 || kind == 41 {
-        return 1
-    }
-    if kind == 76 || kind == 40 {
+func zp_binary_op(kind i32) i32 {
+    if kind == 40 {
         return 2
+    }
+    if kind == 41 {
+        return 1
     }
     if kind == 36 {
         return 3
@@ -848,12 +906,12 @@ fn zp_binary_op(kind: i32) -> i32 {
     return 0
 }
 
-fn zp_binary_precedence(kind: i32) -> i32 {
-    if kind == 77 || kind == 41 {
-        return 1
-    }
-    if kind == 76 || kind == 40 {
+func zp_binary_precedence(kind i32) i32 {
+    if kind == 40 {
         return 2
+    }
+    if kind == 41 {
+        return 1
     }
     if kind == 36 {
         return 3
@@ -882,7 +940,7 @@ fn zp_binary_precedence(kind: i32) -> i32 {
     return 0
 }
 
-fn zp_assignment_op(kind: i32) -> i32 {
+func zp_assignment_op(kind i32) i32 {
     if kind == 21 {
         return 29
     }
@@ -919,14 +977,14 @@ fn zp_assignment_op(kind: i32) -> i32 {
     return 0
 }
 
-fn zp_unary_op(kind: i32) -> i32 {
+func zp_unary_op(kind i32) i32 {
     if kind == 31 {
         return 20
     }
     if kind == 30 {
         return 21
     }
-    if kind == 39 || kind == 78 {
+    if kind == 39 {
         return 19
     }
     if kind == 38 {
@@ -947,152 +1005,313 @@ fn zp_unary_op(kind: i32) -> i32 {
     return 0
 }
 
-fn zp_is_lvalue(e: ZExpr*) -> bool {
+func zp_is_lvalue(e *ZExpr) bool {
     if e == nil {
         return false
     }
-    if e->kind == 0 || e->kind == 12 || e->kind == 13 {
+    if e.kind == 0 || e.kind == 12 || e.kind == 13 {
         return true
     }
-    if e->kind == 7 {
-        return e->op == 24
+    if e.kind == 7 {
+        return e.op == 24
     }
-    if e->kind == 16 {
-        return zp_is_lvalue(e->operand)
+    if e.kind == 16 {
+        return zp_is_lvalue(e.operand)
     }
     return false
 }
 
-fn zp_is_type_word(kind: i32) -> bool {
-    return kind == 3 || kind == 73
+func zp_is_builtin_type_word(t *ZToken) bool {
+    if t.kind != 3 {
+        return false
+    }
+    if zp_tok_is_word(t, "i32") || zp_tok_is_word(t, "i64") ||
+       zp_tok_is_word(t, "u32") || zp_tok_is_word(t, "u64") ||
+       zp_tok_is_word(t, "u8") || zp_tok_is_word(t, "f32") ||
+       zp_tok_is_word(t, "f64") || zp_tok_is_word(t, "char") ||
+       zp_tok_is_word(t, "bool") || zp_tok_is_word(t, "str") ||
+       zp_tok_is_word(t, "usize") || zp_tok_is_word(t, "void") ||
+       zp_tok_is_word(t, "FILE") || zp_tok_is_word(t, "size_t") ||
+       zp_tok_is_word(t, "ssize_t") || zp_tok_is_word(t, "int") ||
+       zp_tok_is_word(t, "long") || zp_tok_is_word(t, "short") ||
+       zp_tok_is_word(t, "unsigned") || zp_tok_is_word(t, "signed") ||
+       zp_tok_is_word(t, "float") || zp_tok_is_word(t, "double") ||
+       zp_tok_is_word(t, "uint") || zp_tok_is_word(t, "int32_t") ||
+       zp_tok_is_word(t, "int64_t") || zp_tok_is_word(t, "uint32_t") ||
+       zp_tok_is_word(t, "uint64_t") || zp_tok_is_word(t, "uint8_t") {
+        return true
+    }
+    return false
 }
 
-fn zp_is_cast_start(p: ZParser*) -> bool {
-    if not zp_check(p, 17) {
+func zp_is_cast_start(p *ZParser) bool {
+    if ! zp_check(p, 17) {
         return false
     }
-    local i: i32 = 1
-    if not zp_is_type_word(zp_peek_n(p, i).kind) {
-        return false
-    }
-    while zp_is_type_word(zp_peek_n(p, i).kind) {
-        i++
-    }
-    local had_star: bool = false
-    while zp_peek_n(p, i).kind == 32 {
+    var i i32 = 1
+    var had_star bool = false
+    var had_array bool = false
+    var first ZToken = zp_peek_n(p, i)
+
+    for zp_peek_n(p, i).kind == 32 {
         had_star = true
         i++
     }
-    if zp_peek_n(p, i).kind ~= 18 {
+    for zp_peek_n(p, i).kind == 15 {
+        had_array = true
+        var depth i32 = 0
+        for true {
+            var k i32 = zp_peek_n(p, i).kind
+            if k == 15 {
+                depth++
+            } else if k == 16 {
+                depth--
+            } else if k == 0 || k == 2 {
+                return false
+            }
+            i++
+            if depth == 0 {
+                break
+            }
+        }
+        for zp_peek_n(p, i).kind == 32 {
+            had_star = true
+            i++
+        }
+    }
+
+    first = zp_peek_n(p, i)
+    var words i32 = 0
+    for zp_peek_n(p, i).kind == 3 || zp_peek_n(p, i).kind == 68 {
+        words++
+        i++
+    }
+    if words == 0 {
         return false
     }
-    local after: i32 = zp_peek_n(p, i + 1).kind
+    if zp_peek_n(p, i).kind != 18 {
+        return false
+    }
+
+    var after i32 = zp_peek_n(p, i + 1).kind
     if after == 3 || after == 4 || after == 5 || after == 6 ||
-       after == 7 || after == 80 || after == 81 || after == 79 ||
-       after == 39 || after == 78 || after == 38 {
+       after == 7 || after == 69 || after == 70 || after == 71 ||
+       after == 58 || after == 39 || after == 38 || after == 17 ||
+       after == 42 || after == 43 {
         return true
     }
-    if after == 31 || after == 30 || after == 35 || after == 32 {
-        return had_star
+    if after == 30 || after == 31 || after == 35 || after == 32 {
+        if had_star || had_array || words > 1 {
+            return true
+        }
+        return zp_is_builtin_type_word(&first)
     }
     return false
 }
 
-fn zp_parse_primary(p: ZParser*) -> ZExpr* {
-    local t: ZToken = zp_peek(p)
+func zp_parse_primary(p *ZParser) *ZExpr {
+    var t ZToken = zp_peek(p)
     if t.kind == 3 {
         zp_advance(p)
-        local e: ZExpr* = zp_new_expr(p, 0, t.line, t.column)
+        var e *ZExpr = zp_new_expr(p, 0, t.line, t.column)
         if e == nil {
             return nil
         }
-        e->ident = za_strndup(p->arena, t.start, (i32)t.len)
+        e.ident = za_strndup(p.arena, t.start, (i32)t.len)
         return e
     }
     if t.kind == 4 || t.kind == 5 {
         zp_advance(p)
-        local e: ZExpr* = zp_new_expr(p, 1, t.line, t.column)
+        var e *ZExpr = zp_new_expr(p, 1, t.line, t.column)
         if e == nil {
             return nil
         }
-        e->literal = za_strndup(p->arena, t.start, (i32)t.len)
+        e.literal = za_strndup(p.arena, t.start, (i32)t.len)
         return e
     }
     if t.kind == 6 {
         zp_advance(p)
-        local e: ZExpr* = zp_new_expr(p, 2, t.line, t.column)
+        var e *ZExpr = zp_new_expr(p, 2, t.line, t.column)
         if e == nil {
             return nil
         }
-        e->literal = za_strndup(p->arena, t.start, (i32)t.len)
+        e.literal = za_strndup(p.arena, t.start, (i32)t.len)
         return e
     }
     if t.kind == 7 {
         zp_advance(p)
-        local e: ZExpr* = zp_new_expr(p, 3, t.line, t.column)
+        var e *ZExpr = zp_new_expr(p, 3, t.line, t.column)
         if e == nil {
             return nil
         }
-        e->literal = za_strndup(p->arena, t.start, (i32)t.len)
+        e.literal = za_strndup(p.arena, t.start, (i32)t.len)
         return e
     }
-    if t.kind == 80 {
+    if t.kind == 70 {
         zp_advance(p)
         return zp_new_expr(p, 4, t.line, t.column)
     }
-    if t.kind == 81 {
+    if t.kind == 71 {
         zp_advance(p)
         return zp_new_expr(p, 5, t.line, t.column)
     }
-    if t.kind == 79 {
+    if t.kind == 69 {
         zp_advance(p)
         return zp_new_expr(p, 6, t.line, t.column)
+    }
+    if t.kind == 58 {
+        return zp_parse_lambda(p)
     }
     if t.kind == 17 {
         zp_advance(p)
         zp_skip_newlines(p)
-        local inner: ZExpr* = zp_parse_expression(p)
-        if p->failed {
+        var inner *ZExpr = zp_parse_expression(p)
+        if p.failed {
             return nil
         }
         zp_skip_newlines(p)
         zp_expect(p, 18, "')'")
-        if p->failed {
+        if p.failed {
             return nil
         }
-        local e: ZExpr* = zp_new_expr(p, 16, t.line, t.column)
-        if e ~= nil {
-            e->operand = inner
+        var e *ZExpr = zp_new_expr(p, 16, t.line, t.column)
+        if e == nil {
+            return nil
         }
+        e.operand = inner
         return e
     }
     zp_fail(p, t.line, t.column, "expected expression")
     return nil
 }
 
-fn zp_parse_postfix(p: ZParser*) -> ZExpr* {
-    local expr: ZExpr* = zp_parse_primary(p)
-    if p->failed || expr == nil {
+func zp_parse_params(p *ZParser, out *ZParamList) {
+    zp_skip_newlines(p)
+    if zp_check(p, 18) {
+        return
+    }
+
+    for true {
+        zp_skip_newlines(p)
+        var first ZToken = zp_expect(p, 3, "parameter name")
+        if p.failed {
+            return
+        }
+        var names [64]ZToken
+        var count i32 = 1
+        names[0] = first
+
+        for zp_check(p, 12) {
+            var save i32 = p.pos
+            zp_advance(p)
+            zp_skip_newlines(p)
+            if ! zp_check(p, 3) {
+                p.pos = save
+                break
+            }
+            var next ZToken = zp_peek(p)
+            var after ZToken = zp_peek_n(p, 1)
+            if after.kind == 12 || after.kind == 3 || after.kind == 32 ||
+               after.kind == 15 || after.kind == 68 {
+                zp_advance(p)
+                if count < 64 {
+                    names[count] = next
+                    count++
+                }
+                continue
+            }
+            p.pos = save
+            break
+        }
+
+        var ty *ZType = zp_parse_type(p)
+        if p.failed {
+            return
+        }
+        var i i32 = 0
+        for i < count {
+            var nm ZToken = names[i]
+            zp_param_list_push(p.arena, out,
+                               za_strndup(p.arena, nm.start, (i32)nm.len),
+                               ty, nm.line, nm.column)
+            i++
+        }
+
+        zp_skip_newlines(p)
+        if zp_match(p, 12) {
+            zp_skip_newlines(p)
+            if zp_check(p, 18) {
+                break
+            }
+            continue
+        }
+        break
+    }
+}
+
+func zp_parse_lambda(p *ZParser) *ZExpr {
+    var start ZToken = zp_expect(p, 58, "'func'")
+    if p.failed {
+        return nil
+    }
+    zp_expect(p, 17, "'('")
+    if p.failed {
         return nil
     }
 
-    while true {
+    var e *ZExpr = zp_new_expr(p, 17, start.line, start.column)
+    if e == nil {
+        return nil
+    }
+
+    zp_parse_params(p, &e.lambda_params)
+    if p.failed {
+        return nil
+    }
+    zp_expect(p, 18, "')'")
+    if p.failed {
+        return nil
+    }
+
+    zp_skip_newlines(p)
+    if ! zp_check(p, 19) {
+        e.lambda_ret = zp_parse_type(p)
+        if p.failed {
+            return nil
+        }
+    }
+
+    zp_skip_newlines(p)
+    zp_parse_brace_block(p, "function literal", &e.lambda_body)
+    if p.failed {
+        return nil
+    }
+    return e
+}
+
+func zp_parse_postfix(p *ZParser) *ZExpr {
+    var expr *ZExpr = zp_parse_primary(p)
+    if p.failed || expr == nil {
+        return nil
+    }
+
+    for true {
         if zp_check(p, 17) {
-            local open: ZToken = zp_advance(p)
-            local call: ZExpr* = zp_new_expr(p, 11, open.line, open.column)
+            var open ZToken = zp_advance(p)
+            var call *ZExpr = zp_new_expr(p, 11, open.line, open.column)
             if call == nil {
                 return nil
             }
-            call->callee = expr
+            call.callee = expr
 
             zp_skip_newlines(p)
-            if not zp_check(p, 18) {
-                while true {
-                    local arg: ZExpr* = zp_parse_expression(p)
-                    if p->failed {
+            if ! zp_check(p, 18) {
+                for true {
+                    var arg *ZExpr = zp_parse_expression(p)
+                    if p.failed {
                         return nil
                     }
-                    zp_expr_list_push(p->arena, &call->args, arg)
+                    zp_expr_list_push(p.arena, &call.args, arg)
                     zp_skip_newlines(p)
                     if zp_match(p, 12) {
                         zp_skip_newlines(p)
@@ -1103,61 +1322,67 @@ fn zp_parse_postfix(p: ZParser*) -> ZExpr* {
             }
 
             zp_expect(p, 18, "')'")
-            if p->failed {
+            if p.failed {
                 return nil
             }
             expr = call
             continue
         }
         if zp_check(p, 15) {
-            local open: ZToken = zp_advance(p)
+            var open ZToken = zp_advance(p)
             zp_skip_newlines(p)
-            local index_expr: ZExpr* = zp_parse_expression(p)
-            if p->failed {
+            var index_expr *ZExpr = zp_parse_expression(p)
+            if p.failed {
                 return nil
             }
             zp_skip_newlines(p)
             zp_expect(p, 16, "']'")
-            if p->failed {
+            if p.failed {
                 return nil
             }
-            local e: ZExpr* = zp_new_expr(p, 12, open.line, open.column)
+            var e *ZExpr = zp_new_expr(p, 12, open.line, open.column)
             if e == nil {
                 return nil
             }
-            e->object = expr
-            e->index_expr = index_expr
+            e.object = expr
+            e.index_expr = index_expr
             expr = e
             continue
         }
-        if zp_check(p, 13) || zp_check(p, 44) {
-            local op: ZToken = zp_advance(p)
-            local field: ZToken = zp_expect(p, 3, "field name")
-            if p->failed {
+        if zp_check(p, 13) {
+            var op ZToken = zp_advance(p)
+            var field ZToken = zp_expect(p, 3, "field or method name")
+            if p.failed {
                 return nil
             }
-            local e: ZExpr* = zp_new_expr(p, 13, op.line, op.column)
+            var e *ZExpr = zp_new_expr(p, 13, op.line, op.column)
             if e == nil {
                 return nil
             }
-            e->object = expr
-            e->field = za_strndup(p->arena, field.start, (i32)field.len)
-            e->arrow = op.kind == 44
+            e.object = expr
+            e.field = za_strndup(p.arena, field.start, (i32)field.len)
+            e.arrow = false
             expr = e
             continue
+        }
+        if zp_check(p, 44) {
+            var op ZToken = zp_advance(p)
+            zp_fail(p, op.line, op.column,
+                    "'->' is not part of Zime; use '.' for fields")
+            return nil
         }
         if zp_check(p, 42) || zp_check(p, 43) {
-            local op: ZToken = zp_advance(p)
-            local e: ZExpr* = zp_new_expr(p, 15, op.line, op.column)
+            var op ZToken = zp_advance(p)
+            var e *ZExpr = zp_new_expr(p, 15, op.line, op.column)
             if e == nil {
                 return nil
             }
             if op.kind == 42 {
-                e->op = 27
+                e.op = 27
             } else {
-                e->op = 28
+                e.op = 28
             }
-            e->operand = expr
+            e.operand = expr
             expr = e
             continue
         }
@@ -1167,492 +1392,480 @@ fn zp_parse_postfix(p: ZParser*) -> ZExpr* {
     return expr
 }
 
-fn zp_parse_unary(p: ZParser*) -> ZExpr* {
-    local t: ZToken = zp_peek(p)
+func zp_parse_unary(p *ZParser) *ZExpr {
+    var t ZToken = zp_peek(p)
 
     if zp_is_cast_start(p) {
         zp_advance(p)
-        local ty: ZType* = zp_parse_type(p)
-        if p->failed {
+        var ty *ZType = zp_parse_type(p)
+        if p.failed {
             return nil
         }
         zp_expect(p, 18, "')'")
-        if p->failed {
+        if p.failed {
             return nil
         }
-        local value: ZExpr* = zp_parse_unary(p)
-        if p->failed {
+        var value *ZExpr = zp_parse_unary(p)
+        if p.failed {
             return nil
         }
-        local e: ZExpr* = zp_new_expr(p, 14, t.line, t.column)
+        var e *ZExpr = zp_new_expr(p, 14, t.line, t.column)
         if e == nil {
             return nil
         }
-        e->ty = ty
-        e->value = value
+        e.ty = ty
+        e.value = value
         return e
     }
 
-    local op: i32 = zp_unary_op(t.kind)
-    if op ~= 0 {
+    var op i32 = zp_unary_op(t.kind)
+    if op != 0 {
         zp_advance(p)
         zp_skip_newlines(p)
-        local operand: ZExpr* = zp_parse_unary(p)
-        if p->failed {
+        var operand *ZExpr = zp_parse_unary(p)
+        if p.failed {
             return nil
         }
-        local e: ZExpr* = zp_new_expr(p, 7, t.line, t.column)
+        var e *ZExpr = zp_new_expr(p, 7, t.line, t.column)
         if e == nil {
             return nil
         }
-        e->op = op
-        e->operand = operand
+        e.op = op
+        e.operand = operand
         return e
     }
 
     return zp_parse_postfix(p)
 }
 
-fn zp_parse_binary(p: ZParser*, min_precedence: i32) -> ZExpr* {
-    local left: ZExpr* = zp_parse_unary(p)
-    if p->failed || left == nil {
+func zp_parse_binary(p *ZParser, min_precedence i32) *ZExpr {
+    var left *ZExpr = zp_parse_unary(p)
+    if p.failed || left == nil {
         return nil
     }
 
-    while true {
-        local op: ZToken = zp_peek(p)
-        local precedence: i32 = zp_binary_precedence(op.kind)
+    for true {
+        var op ZToken = zp_peek(p)
+        var precedence i32 = zp_binary_precedence(op.kind)
         if precedence == 0 || precedence < min_precedence {
             break
         }
         zp_advance(p)
         zp_skip_newlines(p)
-        local right: ZExpr* = zp_parse_binary(p, precedence + 1)
-        if p->failed {
+        var right *ZExpr = zp_parse_binary(p, precedence + 1)
+        if p.failed {
             return nil
         }
-        local e: ZExpr* = zp_new_expr(p, 8, op.line, op.column)
+        var e *ZExpr = zp_new_expr(p, 8, op.line, op.column)
         if e == nil {
             return nil
         }
-        e->op = zp_binary_op(op.kind)
-        e->left = left
-        e->right = right
+        e.op = zp_binary_op(op.kind)
+        e.left = left
+        e.right = right
         left = e
     }
 
     return left
 }
 
-fn zp_parse_conditional(p: ZParser*) -> ZExpr* {
-    local cond: ZExpr* = zp_parse_binary(p, 1)
-    if p->failed || cond == nil {
+func zp_parse_assignment(p *ZParser) *ZExpr {
+    var left *ZExpr = zp_parse_binary(p, 1)
+    if p.failed || left == nil {
         return nil
     }
-    if not zp_check(p, 14) {
-        return cond
-    }
-
-    local question: ZToken = zp_advance(p)
-    zp_skip_newlines(p)
-    local then_expr: ZExpr* = zp_parse_expression(p)
-    if p->failed {
-        return nil
-    }
-    zp_expect(p, 10, "':'")
-    if p->failed {
-        return nil
-    }
-    zp_skip_newlines(p)
-    local else_expr: ZExpr* = zp_parse_conditional(p)
-    if p->failed {
-        return nil
-    }
-
-    local e: ZExpr* = zp_new_expr(p, 10, question.line, question.column)
-    if e == nil {
-        return nil
-    }
-    e->cond = cond
-    e->then_expr = then_expr
-    e->else_expr = else_expr
-    return e
-}
-
-fn zp_parse_assignment(p: ZParser*) -> ZExpr* {
-    local left: ZExpr* = zp_parse_conditional(p)
-    if p->failed || left == nil {
-        return nil
-    }
-    local op: ZToken = zp_peek(p)
-    local assign: i32 = zp_assignment_op(op.kind)
+    var op ZToken = zp_peek(p)
+    var assign i32 = zp_assignment_op(op.kind)
     if assign == 0 {
         return left
     }
 
     zp_advance(p)
-    if not zp_is_lvalue(left) {
+    if ! zp_is_lvalue(left) {
         zp_fail(p, op.line, op.column,
                 "left side of assignment is not assignable")
         return nil
     }
 
     zp_skip_newlines(p)
-    local right: ZExpr* = zp_parse_assignment(p)
-    if p->failed {
+    var right *ZExpr = zp_parse_assignment(p)
+    if p.failed {
         return nil
     }
 
-    local e: ZExpr* = zp_new_expr(p, 9, op.line, op.column)
+    var e *ZExpr = zp_new_expr(p, 9, op.line, op.column)
     if e == nil {
         return nil
     }
-    e->op = assign
-    e->target = left
-    e->value = right
+    e.op = assign
+    e.target = left
+    e.value = right
     return e
 }
 
-fn zp_parse_expression(p: ZParser*) -> ZExpr* {
+func zp_parse_expression(p *ZParser) *ZExpr {
     return zp_parse_assignment(p)
 }
 
-fn zp_parse_brace_contents(p: ZParser*, body: ZStmtList*) {
-    body->items = nil
-    body->count = 0
-    body->cap = 0
-    while true {
+func zp_parse_brace_contents(p *ZParser, body *ZStmtList) {
+    body.items = nil
+    body.count = 0
+    body.cap = 0
+    for true {
         zp_skip_separators(p)
         if zp_check(p, 20) || zp_check(p, 0) {
             break
         }
-        local stmt: ZStmt* = zp_parse_statement(p)
-        if p->failed || stmt == nil {
+        var stmt *ZStmt = zp_parse_statement(p)
+        if p.failed || stmt == nil {
             break
         }
-        zp_stmt_list_push(p->arena, body, stmt)
+        zp_stmt_list_push(p.arena, body, stmt)
     }
 }
 
-fn zp_parse_brace_block(p: ZParser*, what: str, body: ZStmtList*) {
+func zp_parse_brace_block(p *ZParser, what str, body *ZStmtList) {
+    zp_skip_newlines(p)
     zp_expect(p, 19, "'{'")
-    if p->failed {
+    if p.failed {
         return
     }
     zp_parse_brace_contents(p, body)
-    if p->failed {
+    if p.failed {
         return
     }
     if zp_check(p, 0) {
-        local t: ZToken = zp_peek(p)
+        var t ZToken = zp_peek(p)
         zp_fail_unterminated(p, t.line, t.column, what)
         return
     }
     zp_expect(p, 20, "'}'")
 }
 
-fn zp_parse_implicit_block(p: ZParser*, stop_at_else: bool, body: ZStmtList*) {
-    body->items = nil
-    body->count = 0
-    body->cap = 0
-    while true {
-        zp_skip_separators(p)
-        local kind: i32 = zp_peek(p).kind
-        if kind == 70 || kind == 0 {
-            break
-        }
-        if stop_at_else && (kind == 59 || kind == 60) {
-            break
-        }
-        if kind == 20 {
-            local t: ZToken = zp_peek(p)
-            zp_fail(p, t.line, t.column,
-                    "unexpected '}' (expected 'end')")
-            break
-        }
-        local stmt: ZStmt* = zp_parse_statement(p)
-        if p->failed || stmt == nil {
-            break
-        }
-        zp_stmt_list_push(p->arena, body, stmt)
-    }
-}
-
-fn zp_parse_function_body(p: ZParser*, what: str, body: ZStmtList*) {
-    if zp_check(p, 19) {
-        zp_parse_brace_block(p, what, body)
-        return
-    }
-    zp_parse_implicit_block(p, false, body)
-    if p->failed {
-        return
-    }
-    if zp_check(p, 0) {
-        local t: ZToken = zp_peek(p)
-        zp_fail_close(p, t.line, t.column, what)
-        return
-    }
-    zp_expect(p, 70, "'end'")
-}
-
-fn zp_parse_local(p: ZParser*) -> ZStmt* {
-    local start: ZToken = zp_expect(p, 55, "'local'")
-    if p->failed {
+func zp_make_local(p *ZParser, start ZToken, name str, ty *ZType, init *ZExpr) *ZStmt {
+    if ty == nil && init == nil {
+        zp_fail(p, start.line, start.column,
+                "variable declaration needs a type or initializer")
         return nil
     }
-    local name: ZToken = zp_expect(p, 3, "variable name")
-    if p->failed {
-        return nil
-    }
-
-    local s: ZStmt* = zp_new_stmt(p, 1, &start)
+    var s *ZStmt = zp_new_stmt(p, 1, &start)
     if s == nil {
         return nil
     }
-    s->name = za_strndup(p->arena, name.start, (i32)name.len)
-
-    if zp_match(p, 10) {
-        s->ty = zp_parse_type(p)
-        if p->failed {
-            return nil
-        }
-    }
-
-    if zp_match(p, 21) {
-        s->init = zp_parse_expression(p)
-        if p->failed {
-            return nil
-        }
-    }
-
-    if s->ty == nil && s->init == nil {
-        zp_fail(p, name.line, name.column,
-                "local without a type needs an initializer")
-        return nil
-    }
-
-    zp_end_statement(p)
+    s.name = name
+    s.ty = ty
+    s.init = init
     return s
 }
 
-fn zp_parse_if(p: ZParser*) -> ZStmt* {
-    local start: ZToken = zp_expect(p, 57, "'if'")
-    if p->failed {
+func zp_parse_var_decl(p *ZParser, consume_end bool) *ZStmt {
+    var start ZToken = zp_expect(p, 59, "'var'")
+    if p.failed {
         return nil
     }
-    local s: ZStmt* = zp_new_stmt(p, 3, &start)
+    var name ZToken = zp_expect(p, 3, "variable name")
+    if p.failed {
+        return nil
+    }
+    var ty *ZType = nil
+    if ! zp_check(p, 21) && ! zp_check(p, 2) && ! zp_check(p, 11) &&
+       ! zp_check(p, 0) && ! zp_check(p, 20) && ! zp_check(p, 12) {
+        ty = zp_parse_type(p)
+        if p.failed {
+            return nil
+        }
+    }
+    var init *ZExpr = nil
+    if zp_match(p, 21) {
+        zp_skip_newlines(p)
+        init = zp_parse_expression(p)
+        if p.failed {
+            return nil
+        }
+    }
+    if consume_end {
+        zp_end_statement(p)
+    }
+    return zp_make_local(p, start,
+                         za_strndup(p.arena, name.start, (i32)name.len),
+                         ty, init)
+}
+
+func zp_parse_short_decl(p *ZParser, consume_end bool) *ZStmt {
+    var name ZToken = zp_expect(p, 3, "variable name")
+    if p.failed {
+        return nil
+    }
+    var op ZToken = zp_expect(p, 55, "':='")
+    if p.failed {
+        return nil
+    }
+    zp_skip_newlines(p)
+    var init *ZExpr = zp_parse_expression(p)
+    if p.failed {
+        return nil
+    }
+    if consume_end {
+        zp_end_statement(p)
+    }
+    return zp_make_local(p, op,
+                         za_strndup(p.arena, name.start, (i32)name.len),
+                         nil, init)
+}
+
+func zp_parse_if(p *ZParser) *ZStmt {
+    var start ZToken = zp_expect(p, 60, "'if'")
+    if p.failed {
+        return nil
+    }
+    var s *ZStmt = zp_new_stmt(p, 3, &start)
     if s == nil {
         return nil
     }
-    local any_implicit: bool = false
 
-    while true {
-        local cond: ZExpr* = zp_parse_expression(p)
-        if p->failed {
+    for true {
+        zp_skip_newlines(p)
+        var cond *ZExpr = zp_parse_expression(p)
+        if p.failed {
             return nil
         }
-
-        local next: ZToken = zp_peek(p)
-        if not zp_match(p, 58) && not zp_check(p, 19) {
-            zp_fail(p, next.line, next.column,
-                    "expected 'then' or '{' after condition")
+        var body ZStmtList
+        zp_parse_brace_block(p, "if", &body)
+        if p.failed {
             return nil
         }
+        zp_branch_list_push(p.arena, &s.branches, cond, &body)
 
-        local body: ZStmtList
-        if zp_check(p, 19) {
-            zp_parse_brace_block(p, "if", &body)
-        } else {
-            any_implicit = true
-            zp_parse_implicit_block(p, true, &body)
+        zp_skip_newlines(p)
+        if ! zp_match(p, 61) {
+            break
         }
-        if p->failed {
-            return nil
-        }
-
-        zp_branch_list_push(p->arena, &s->branches, cond, &body)
-
         zp_skip_newlines(p)
         if zp_match(p, 60) {
             continue
         }
+        s.has_else = true
+        zp_parse_brace_block(p, "else", &s.else_body)
+        if p.failed {
+            return nil
+        }
         break
     }
 
-    zp_skip_newlines(p)
-    if zp_match(p, 59) {
-        s->has_else = true
-        if zp_check(p, 19) {
-            zp_parse_brace_block(p, "else", &s->else_body)
-        } else {
-            any_implicit = true
-            zp_parse_implicit_block(p, false, &s->else_body)
-        }
-        if p->failed {
-            return nil
-        }
-    }
-
-    zp_skip_newlines(p)
-    if any_implicit {
-        if zp_check(p, 0) {
-            local t: ZToken = zp_peek(p)
-            zp_fail_close(p, t.line, t.column, "if")
-            return nil
-        }
-        zp_expect(p, 70, "'end'")
-    }
-
     return s
 }
 
-fn zp_parse_while(p: ZParser*) -> ZStmt* {
-    local start: ZToken = zp_expect(p, 61, "'while'")
-    if p->failed {
+func zp_parse_for(p *ZParser) *ZStmt {
+    var start ZToken = zp_expect(p, 62, "'for'")
+    if p.failed {
         return nil
     }
-    local s: ZStmt* = zp_new_stmt(p, 4, &start)
-    if s == nil {
-        return nil
-    }
-    local cond: ZExpr* = zp_parse_expression(p)
-    if p->failed {
-        return nil
-    }
-    local had_do: bool = zp_match(p, 62)
 
     if zp_check(p, 19) {
-        zp_parse_brace_block(p, "while", &s->body)
-    } elseif had_do {
-        zp_parse_implicit_block(p, false, &s->body)
-        if p->failed {
-            return nil
-        }
-        if zp_check(p, 0) {
-            local t: ZToken = zp_peek(p)
-            zp_fail_close(p, t.line, t.column, "while")
-            return nil
-        }
-        zp_expect(p, 70, "'end'")
-    } else {
-        local t: ZToken = zp_peek(p)
-        zp_fail(p, t.line, t.column,
-                "expected 'do' or '{' after while condition")
-        return nil
-    }
-
-    s->cond = cond
-    return s
-}
-
-fn zp_parse_for(p: ZParser*) -> ZStmt* {
-    local start: ZToken = zp_expect(p, 63, "'for'")
-    if p->failed {
-        return nil
-    }
-    local var: ZToken = zp_expect(p, 3, "loop variable name")
-    if p->failed {
-        return nil
-    }
-
-    local ty: ZType* = nil
-    if zp_match(p, 10) {
-        ty = zp_parse_type(p)
-        if p->failed {
-            return nil
-        }
-    }
-
-    zp_expect(p, 21, "'='")
-    if p->failed {
-        return nil
-    }
-    local from: ZExpr* = zp_parse_expression(p)
-    if p->failed {
-        return nil
-    }
-
-    local dir: ZToken = zp_peek(p)
-    local inclusive: bool = false
-    if zp_match(p, 64) {
-        inclusive = true
-    } elseif zp_match(p, 65) {
-        inclusive = false
-    } else {
-        zp_fail(p, dir.line, dir.column, "expected 'to' or 'until'")
-        return nil
-    }
-
-    local to_expr: ZExpr* = zp_parse_expression(p)
-    if p->failed {
-        return nil
-    }
-    local step_expr: ZExpr* = nil
-    if zp_match(p, 66) {
-        step_expr = zp_parse_expression(p)
-        if p->failed {
-            return nil
-        }
-    }
-
-    local had_do: bool = zp_match(p, 62)
-    local body: ZStmtList
-    if zp_check(p, 19) {
+        var body ZStmtList
         zp_parse_brace_block(p, "for", &body)
-    } elseif had_do {
-        zp_parse_implicit_block(p, false, &body)
-        if p->failed {
+        if p.failed {
             return nil
         }
-        if zp_check(p, 0) {
-            local t: ZToken = zp_peek(p)
-            zp_fail_close(p, t.line, t.column, "for")
+        var s *ZStmt = zp_new_stmt(p, 4, &start)
+        if s == nil {
             return nil
         }
-        zp_expect(p, 70, "'end'")
-    } else {
-        local t: ZToken = zp_peek(p)
-        zp_fail(p, t.line, t.column,
-                "expected 'do' or '{' after for header")
-        return nil
+        var cond *ZExpr = zp_new_expr(p, 4, start.line, start.column)
+        if cond == nil {
+            return nil
+        }
+        s.cond = cond
+        s.body.items = body.items
+        s.body.count = body.count
+        s.body.cap = body.cap
+        return s
     }
-    if p->failed {
+
+    if zp_check(p, 3) && zp_peek_n(p, 1).kind == 55 &&
+       zp_peek_n(p, 2).kind == 63 {
+        var v ZToken = zp_advance(p)
+        zp_advance(p)
+        zp_advance(p)
+        var limit *ZExpr = zp_parse_expression(p)
+        if p.failed {
+            return nil
+        }
+        var body ZStmtList
+        zp_parse_brace_block(p, "for", &body)
+        if p.failed {
+            return nil
+        }
+
+        var zero *ZExpr = zp_new_expr(p, 1, v.line, v.column)
+        if zero == nil {
+            return nil
+        }
+        zero.literal = "0"
+
+        var itype *ZType = zp_new_type(p, v.line, v.column)
+        if itype == nil {
+            return nil
+        }
+        itype.name = "i32"
+        var vname str = za_strndup(p.arena, v.start, (i32)v.len)
+        var init *ZStmt = zp_make_local(p, v, vname, itype, zero)
+        if init == nil {
+            return nil
+        }
+
+        var lhs *ZExpr = zp_new_expr(p, 0, v.line, v.column)
+        if lhs == nil {
+            return nil
+        }
+        lhs.ident = vname
+        var cond *ZExpr = zp_new_expr(p, 8, v.line, v.column)
+        if cond == nil {
+            return nil
+        }
+        cond.op = 8
+        cond.left = lhs
+        cond.right = limit
+
+        var post_target *ZExpr = zp_new_expr(p, 0, v.line, v.column)
+        if post_target == nil {
+            return nil
+        }
+        post_target.ident = vname
+        var post *ZExpr = zp_new_expr(p, 15, v.line, v.column)
+        if post == nil {
+            return nil
+        }
+        post.op = 27
+        post.operand = post_target
+
+        var s *ZStmt = zp_new_stmt(p, 5, &start)
+        if s == nil {
+            return nil
+        }
+        s.for_init = init
+        s.for_cond = cond
+        s.for_post = post
+        s.body.items = body.items
+        s.body.count = body.count
+        s.body.cap = body.cap
+        return s
+    }
+
+    var init_stmt *ZStmt = nil
+
+    if zp_check(p, 59) {
+        init_stmt = zp_parse_var_decl(p, false)
+        if p.failed {
+            return nil
+        }
+        zp_expect(p, 11, "';' after for initializer")
+        if p.failed {
+            return nil
+        }
+    } else if zp_check(p, 3) && zp_peek_n(p, 1).kind == 55 {
+        init_stmt = zp_parse_short_decl(p, false)
+        if p.failed {
+            return nil
+        }
+        zp_expect(p, 11, "';' after for initializer")
+        if p.failed {
+            return nil
+        }
+    } else if zp_check(p, 11) {
+        zp_advance(p)
+    } else {
+        var expr_at ZToken = zp_peek(p)
+        var first *ZExpr = zp_parse_expression(p)
+        if p.failed {
+            return nil
+        }
+        if zp_check(p, 19) {
+            var body ZStmtList
+            zp_parse_brace_block(p, "for", &body)
+            if p.failed {
+                return nil
+            }
+            var s *ZStmt = zp_new_stmt(p, 4, &expr_at)
+            if s == nil {
+                return nil
+            }
+            s.cond = first
+            s.body.items = body.items
+            s.body.count = body.count
+            s.body.cap = body.cap
+            return s
+        }
+        if ! zp_match(p, 11) {
+            var at ZToken = zp_peek(p)
+            zp_fail(p, at.line, at.column,
+                    "expected '{' or ';' after for header")
+            return nil
+        }
+        init_stmt = zp_new_stmt(p, 2, &expr_at)
+        if init_stmt == nil {
+            return nil
+        }
+        init_stmt.expr = first
+    }
+
+    zp_skip_newlines(p)
+    var cond *ZExpr = nil
+    if ! zp_check(p, 11) {
+        cond = zp_parse_expression(p)
+        if p.failed {
+            return nil
+        }
+    }
+    zp_expect(p, 11, "';' after for condition")
+    if p.failed {
         return nil
     }
 
-    local s: ZStmt* = zp_new_stmt(p, 5, &start)
+    zp_skip_newlines(p)
+    var post *ZExpr = nil
+    if ! zp_check(p, 19) {
+        post = zp_parse_expression(p)
+        if p.failed {
+            return nil
+        }
+    }
+
+    var body ZStmtList
+    zp_parse_brace_block(p, "for", &body)
+    if p.failed {
+        return nil
+    }
+
+    var s *ZStmt = zp_new_stmt(p, 5, &start)
     if s == nil {
         return nil
     }
-    s->var = za_strndup(p->arena, var.start, (i32)var.len)
-    s->ty = ty
-    s->start_expr = from
-    s->end_expr = to_expr
-    s->inclusive = inclusive
-    s->step_expr = step_expr
-    s->body.items = body.items
-    s->body.count = body.count
-    s->body.cap = body.cap
+    s.for_init = init_stmt
+    s.for_cond = cond
+    s.for_post = post
+    s.body.items = body.items
+    s.body.count = body.count
+    s.body.cap = body.cap
     return s
 }
 
-fn zp_parse_return(p: ZParser*) -> ZStmt* {
-    local start: ZToken = zp_expect(p, 67, "'return'")
-    if p->failed {
+func zp_parse_return(p *ZParser) *ZStmt {
+    var start ZToken = zp_expect(p, 64, "'return'")
+    if p.failed {
         return nil
     }
-    local s: ZStmt* = zp_new_stmt(p, 6, &start)
+    var s *ZStmt = zp_new_stmt(p, 6, &start)
     if s == nil {
         return nil
     }
 
-    local kind: i32 = zp_peek(p).kind
-    local has_value: bool = kind ~= 2 && kind ~= 11 && kind ~= 70 &&
-                            kind ~= 20 && kind ~= 0 && kind ~= 59 &&
-                            kind ~= 60
+    var kind i32 = zp_peek(p).kind
+    var has_value bool = kind != 2 && kind != 11 && kind != 20 &&
+                         kind != 0
     if has_value {
-        s->ret = zp_parse_expression(p)
-        if p->failed {
+        s.ret = zp_parse_expression(p)
+        if p.failed {
             return nil
         }
     }
@@ -1661,297 +1874,266 @@ fn zp_parse_return(p: ZParser*) -> ZStmt* {
     return s
 }
 
-fn zp_parse_statement(p: ZParser*) -> ZStmt* {
-    local t: ZToken = zp_peek(p)
+func zp_parse_statement(p *ZParser) *ZStmt {
+    var t ZToken = zp_peek(p)
 
-    if t.kind == 55 {
-        return zp_parse_local(p)
+    if t.kind == 59 {
+        return zp_parse_var_decl(p, true)
     }
-    if t.kind == 57 {
+    if t.kind == 3 && zp_peek_n(p, 1).kind == 55 {
+        return zp_parse_short_decl(p, true)
+    }
+    if t.kind == 60 {
         return zp_parse_if(p)
     }
-    if t.kind == 61 {
-        return zp_parse_while(p)
-    }
-    if t.kind == 63 {
+    if t.kind == 62 {
         return zp_parse_for(p)
     }
-    if t.kind == 67 {
+    if t.kind == 64 {
         return zp_parse_return(p)
     }
-    if t.kind == 68 {
+    if t.kind == 65 {
         zp_advance(p)
-        local s: ZStmt* = zp_new_stmt(p, 7, &t)
+        var s *ZStmt = zp_new_stmt(p, 7, &t)
         zp_end_statement(p)
         return s
     }
-    if t.kind == 69 {
+    if t.kind == 66 {
         zp_advance(p)
-        local s: ZStmt* = zp_new_stmt(p, 8, &t)
+        var s *ZStmt = zp_new_stmt(p, 8, &t)
         zp_end_statement(p)
         return s
     }
     if t.kind == 19 {
-        local body: ZStmtList
+        var body ZStmtList
         zp_parse_brace_block(p, "block", &body)
-        if p->failed {
+        if p.failed {
             return nil
         }
-        local s: ZStmt* = zp_new_stmt(p, 0, &t)
+        var s *ZStmt = zp_new_stmt(p, 0, &t)
         if s == nil {
             return nil
         }
-        s->block.items = body.items
-        s->block.count = body.count
-        s->block.cap = body.cap
+        s.block.items = body.items
+        s.block.count = body.count
+        s.block.cap = body.cap
         return s
     }
     if t.kind == 8 {
         zp_advance(p)
-        local s: ZStmt* = zp_new_stmt(p, 9, &t)
+        var s *ZStmt = zp_new_stmt(p, 9, &t)
         if s == nil {
             return nil
         }
-        s->directive = za_strndup(p->arena, t.start, (i32)t.len)
+        s.directive = za_strndup(p.arena, t.start, (i32)t.len)
         return s
     }
-    if t.kind == 71 {
+    if t.kind == 58 || t.kind == 67 || t.kind == 57 || t.kind == 56 {
         zp_fail(p, t.line, t.column,
-                "'cimport' is only allowed at top level")
-        return nil
-    }
-    if t.kind == 72 {
-        zp_fail(p, t.line, t.column,
-                "'import' is only allowed at top level")
+                "declarations are only allowed at top level")
         return nil
     }
 
-    local expr: ZExpr* = zp_parse_expression(p)
-    if p->failed {
+    var expr *ZExpr = zp_parse_expression(p)
+    if p.failed {
         return nil
     }
-    local s: ZStmt* = zp_new_stmt(p, 2, &t)
+    var s *ZStmt = zp_new_stmt(p, 2, &t)
     if s == nil {
         return nil
     }
-    s->expr = expr
+    s.expr = expr
     zp_end_statement(p)
     return s
 }
 
-fn zp_parse_fn_decl(p: ZParser*, is_prototype: bool) -> ZDecl* {
-    local start: ZToken = zp_expect(p, 56, "'fn'")
-    if p->failed {
+func zp_parse_fn_decl(p *ZParser, ng_off bool) *ZDecl {
+    var start ZToken = zp_expect(p, 58, "'func'")
+    if p.failed {
         return nil
     }
-    local name: ZToken = zp_expect(p, 3, "function name")
-    if p->failed {
-        return nil
-    }
-    zp_expect(p, 17, "'('")
-    if p->failed {
-        return nil
-    }
-
-    local d: ZDecl* = zp_new_decl(p, 0, &start)
+    var d *ZDecl = zp_new_decl(p, 0, &start)
     if d == nil {
         return nil
     }
-    d->name = za_strndup(p->arena, name.start, (i32)name.len)
-    d->is_prototype = is_prototype
+    d.ng_off = ng_off
 
-    zp_skip_newlines(p)
-    if not zp_check(p, 18) {
-        while true {
-            zp_skip_newlines(p)
-            local param_name: ZToken = zp_expect(p, 3, "parameter name")
-            if p->failed {
+    if zp_match(p, 17) {
+        d.is_method = true
+        zp_skip_newlines(p)
+        var recv_name ZToken
+        var recv_ty *ZType = nil
+        if zp_check(p, 3) && zp_peek_n(p, 1).kind != 18 {
+            recv_name = zp_advance(p)
+            recv_ty = zp_parse_type(p)
+            if p.failed {
                 return nil
             }
-            local ty: ZType* = nil
-            if zp_match(p, 10) {
-                ty = zp_parse_type(p)
-                if p->failed {
-                    return nil
-                }
-            } else {
-                ty = zp_new_type(p, param_name.line, param_name.column)
-                if ty == nil {
-                    return nil
-                }
-                ty->name = za_strdup(p->arena, "i32")
+            d.recv_name = za_strndup(p.arena, recv_name.start,
+                                    (i32)recv_name.len)
+        } else {
+            d.recv_name = "__recv"
+            recv_ty = zp_parse_type(p)
+            if p.failed {
+                return nil
             }
-
-            zp_param_list_push(p->arena, &d->params,
-                               za_strndup(p->arena, param_name.start,
-                                          (i32)param_name.len),
-                               ty, param_name.line, param_name.column)
-
-            zp_skip_newlines(p)
-            if zp_match(p, 12) {
-                continue
-            }
-            break
         }
+        d.recv_ty = recv_ty
+        zp_skip_newlines(p)
+        zp_expect(p, 18, "')'")
+        if p.failed {
+            return nil
+        }
+        zp_skip_newlines(p)
+    }
+
+    var name ZToken = zp_expect(p, 3, "function name")
+    if p.failed {
+        return nil
+    }
+    d.name = za_strndup(p.arena, name.start, (i32)name.len)
+
+    zp_expect(p, 17, "'('")
+    if p.failed {
+        return nil
+    }
+    zp_parse_params(p, &d.params)
+    if p.failed {
+        return nil
     }
     zp_expect(p, 18, "')'")
-    if p->failed {
+    if p.failed {
         return nil
     }
 
-    if zp_match(p, 44) {
-        d->ret = zp_parse_type(p)
-        if p->failed {
+    zp_skip_newlines(p)
+    if ! zp_check(p, 19) {
+        d.ret = zp_parse_type(p)
+        if p.failed {
             return nil
         }
     }
 
-    if is_prototype {
-        zp_end_statement(p)
-    } else {
-        zp_parse_function_body(p, "function", &d->body)
+    zp_skip_newlines(p)
+    if ! zp_check(p, 19) {
+        var at ZToken = zp_peek(p)
+        zp_fail(p, at.line, at.column,
+                "expected '{' to start function body")
+        return nil
     }
-
+    zp_parse_brace_block(p, "function", &d.body)
+    if p.failed {
+        return nil
+    }
     return d
 }
 
-fn zp_parse_struct_decl(p: ZParser*, forward_only: bool) -> ZDecl* {
-    local start: ZToken = zp_expect(p, 73, "'struct'")
-    if p->failed {
+func zp_parse_type_decl(p *ZParser) *ZDecl {
+    var start ZToken = zp_expect(p, 67, "'type'")
+    if p.failed {
         return nil
     }
-    local name: ZToken = zp_expect(p, 3, "struct name")
-    if p->failed {
+    var name ZToken = zp_expect(p, 3, "type name")
+    if p.failed {
         return nil
+    }
+    var tname str = za_strndup(p.arena, name.start, (i32)name.len)
+
+    if zp_match(p, 68) {
+        var d *ZDecl = zp_new_decl(p, 1, &start)
+        if d == nil {
+            return nil
+        }
+        d.name = tname
+        if ! zp_check(p, 19) {
+            d.is_forward = true
+            zp_end_statement(p)
+            return d
+        }
+        zp_advance(p)
+        for true {
+            for zp_check(p, 2) || zp_check(p, 11) || zp_check(p, 12) {
+                zp_advance(p)
+            }
+            if zp_check(p, 20) {
+                zp_advance(p)
+                break
+            }
+            if zp_check(p, 0) {
+                var at ZToken = zp_peek(p)
+                zp_fail(p, at.line, at.column,
+                        "unterminated struct block; expected '}'")
+                return nil
+            }
+            var field_name ZToken = zp_expect(p, 3, "field name")
+            if p.failed {
+                return nil
+            }
+            var names [64]ZToken
+            var count i32 = 1
+            names[0] = field_name
+            for zp_match(p, 12) {
+                zp_skip_newlines(p)
+                if zp_check(p, 20) {
+                    break
+                }
+                if count < 64 {
+                    names[count] = zp_expect(p, 3, "field name")
+                    if p.failed {
+                        return nil
+                    }
+                    count++
+                }
+            }
+            var ty *ZType = zp_parse_type(p)
+            if p.failed {
+                return nil
+            }
+            var i i32 = 0
+            for i < count {
+                var nm ZToken = names[i]
+                zp_field_list_push(p.arena, &d.fields,
+                                   za_strndup(p.arena, nm.start, (i32)nm.len),
+                                   ty, nm.line, nm.column)
+                i++
+            }
+            var after ZToken = zp_peek(p)
+            if after.kind != 2 && after.kind != 11 && after.kind != 12 &&
+               after.kind != 20 && after.kind != 0 {
+                zp_fail(p, after.line, after.column,
+                        "expected end of field declaration")
+                return nil
+            }
+        }
+        return d
     }
 
-    local d: ZDecl* = zp_new_decl(p, 1, &start)
+    var d *ZDecl = zp_new_decl(p, 2, &start)
     if d == nil {
         return nil
     }
-    d->name = za_strndup(p->arena, name.start, (i32)name.len)
-
-    if forward_only {
-        d->is_forward = true
-        zp_end_statement(p)
-        return d
-    }
-
-    local peek_word: ZToken = zp_peek(p)
-    if zp_tok_is_word(&peek_word, "forward") {
-        zp_advance(p)
-        d->is_forward = true
-        zp_end_statement(p)
-        return d
-    }
-
-    local braced: bool = zp_check(p, 19)
-    if braced {
-        zp_advance(p)
-    }
-
-    while true {
-        zp_skip_field_separators(p)
-
-        if braced {
-            if zp_check(p, 20) {
-                zp_advance(p)
-                break
-            }
-            if zp_check(p, 0) {
-                local t: ZToken = zp_peek(p)
-                zp_fail_unterminated(p, t.line, t.column, "struct")
-                return nil
-            }
-        } else {
-            if zp_check(p, 70) {
-                zp_advance(p)
-                break
-            }
-            if zp_check(p, 0) {
-                local t: ZToken = zp_peek(p)
-                zp_fail_close(p, t.line, t.column, "struct")
-                return nil
-            }
-            if zp_check(p, 20) {
-                local t: ZToken = zp_peek(p)
-                zp_fail(p, t.line, t.column,
-                        "unexpected '}' (expected 'end')")
-                return nil
-            }
-        }
-
-        local field_name: ZToken = zp_expect(p, 3, "field name")
-        if p->failed {
-            return nil
-        }
-        zp_expect(p, 10, "':'")
-        if p->failed {
-            return nil
-        }
-        local ty: ZType* = zp_parse_type(p)
-        if p->failed {
-            return nil
-        }
-
-        zp_field_list_push(p->arena, &d->fields,
-                           za_strndup(p->arena, field_name.start,
-                                      (i32)field_name.len),
-                           ty, field_name.line, field_name.column)
-
-        local after: ZToken = zp_peek(p)
-        local ak: i32 = after.kind
-        if ak ~= 2 && ak ~= 11 && ak ~= 12 && ak ~= 20 &&
-           ak ~= 70 && ak ~= 0 {
-            zp_fail(p, after.line, after.column,
-                    "expected end of field declaration")
-            return nil
-        }
-    }
-
-    return d
-}
-
-fn zp_parse_type_alias(p: ZParser*) -> ZDecl* {
-    local start: ZToken = zp_expect(p, 74, "'type'")
-    if p->failed {
-        return nil
-    }
-    local name: ZToken = zp_expect(p, 3, "type name")
-    if p->failed {
-        return nil
-    }
-    zp_expect(p, 21, "'='")
-    if p->failed {
-        return nil
-    }
-    local ty: ZType* = zp_parse_type(p)
-    if p->failed {
+    d.name = tname
+    zp_match(p, 21)
+    d.ty = zp_parse_type(p)
+    if p.failed {
         return nil
     }
     zp_end_statement(p)
-
-    local d: ZDecl* = zp_new_decl(p, 2, &start)
-    if d == nil {
-        return nil
-    }
-    d->name = za_strndup(p->arena, name.start, (i32)name.len)
-    d->ty = ty
     return d
 }
 
-fn zp_parse_annotations(p: ZParser*) -> bool {
-    local ng_off: bool = false
-    while zp_check(p, 9) {
+func zp_parse_annotations(p *ZParser) bool {
+    var ng_off bool = false
+    for zp_check(p, 9) {
         zp_advance(p)
-        local name: ZToken = zp_expect(p, 3, "annotation name")
-        if p->failed {
+        var name ZToken = zp_expect(p, 3, "annotation name")
+        if p.failed {
             return ng_off
         }
-        if not (name.len == 2 && memcmp(name.start, "ng", 2) == 0) {
-            local msg: char[256]
-            local seg: char[128]
-            local n: i32 = (i32)name.len
+        if ! (name.len == 2 && memcmp(name.start, "ng", 2) == 0) {
+            var msg [256]char
+            var seg [128]char
+            var n i32 = (i32)name.len
             if n > 127 {
                 n = 127
             }
@@ -1963,21 +2145,21 @@ fn zp_parse_annotations(p: ZParser*) -> bool {
         }
 
         zp_expect(p, 17, "'('")
-        if p->failed {
+        if p.failed {
             return ng_off
         }
-        local arg: ZToken = zp_expect(p, 6, "annotation argument string")
-        if p->failed {
+        var arg ZToken = zp_expect(p, 6, "annotation argument string")
+        if p.failed {
             return ng_off
         }
         zp_expect(p, 18, "')'")
-        if p->failed {
+        if p.failed {
             return ng_off
         }
 
         if arg.len == 5 && memcmp(arg.start, "\"off\"", 5) == 0 {
             ng_off = true
-        } elseif arg.len == 6 && memcmp(arg.start, "\"auto\"", 6) == 0 {
+        } else if arg.len == 6 && memcmp(arg.start, "\"auto\"", 6) == 0 {
             ng_off = false
         } else {
             zp_fail(p, arg.line, arg.column,
@@ -1989,160 +2171,91 @@ fn zp_parse_annotations(p: ZParser*) -> bool {
     return ng_off
 }
 
-fn zp_parse_decl(p: ZParser*) -> ZDecl* {
-    local t: ZToken = zp_peek(p)
-    local ng_off: bool = false
-    local annotated: bool = false
+func zp_parse_decl(p *ZParser) *ZDecl {
+    var t ZToken = zp_peek(p)
+    var ng_off bool = false
 
     if t.kind == 9 {
-        annotated = true
         ng_off = zp_parse_annotations(p)
-        if p->failed {
+        if p.failed {
             return nil
         }
         t = zp_peek(p)
-        if t.kind ~= 56 {
-            if not (t.kind == 75 && zp_peek_n(p, 1).kind == 56) {
-                zp_fail(p, t.line, t.column,
-                        "annotations are only supported on functions")
-                return nil
-            }
+        if t.kind != 58 {
+            zp_fail(p, t.line, t.column,
+                    "annotations are only supported on functions")
+            return nil
         }
     }
 
-    if t.kind == 71 {
-        local start: ZToken = zp_advance(p)
-        local path: ZToken = zp_expect(p, 6, "header name in quotes")
-        if p->failed {
-            return nil
-        }
-        local last: i32 = (i32)path.len - 1
-        if path.len < 2 || path.start[0] ~= '"' ||
-           path.start[last] ~= '"' {
-            zp_fail(p, path.line, path.column, "invalid cimport path")
-            return nil
-        }
-        local d: ZDecl* = zp_new_decl(p, 3, &start)
-        if d == nil {
-            return nil
-        }
-        d->cimport_path = za_strndup(
-            p->arena, path.start + 1, (i32)path.len - 2)
-        zp_end_statement(p)
-        return d
+    if t.kind == 58 {
+        return zp_parse_fn_decl(p, ng_off)
     }
-    if t.kind == 72 {
-        local start: ZToken = zp_advance(p)
-        local path: ZToken = zp_expect(p, 6, "zime file name in quotes")
-        if p->failed {
-            return nil
-        }
-        local last: i32 = (i32)path.len - 1
-        if path.len < 2 || path.start[0] ~= '"' ||
-           path.start[last] ~= '"' {
-            zp_fail(p, path.line, path.column, "invalid import path")
-            return nil
-        }
-        local d: ZDecl* = zp_new_decl(p, 4, &start)
-        if d == nil {
-            return nil
-        }
-        d->import_path = za_strndup(
-            p->arena, path.start + 1, (i32)path.len - 2)
-        zp_end_statement(p)
-        return d
+    if t.kind == 67 {
+        return zp_parse_type_decl(p)
     }
     if t.kind == 8 {
         zp_advance(p)
-        local d: ZDecl* = zp_new_decl(p, 5, &t)
+        var d *ZDecl = zp_new_decl(p, 5, &t)
         if d == nil {
             return nil
         }
-        d->directive = za_strndup(p->arena, t.start, (i32)t.len)
+        d.directive = za_strndup(p.arena, t.start, (i32)t.len)
         return d
     }
-    if t.kind == 56 {
-        local d: ZDecl* = zp_parse_fn_decl(p, false)
-        if d ~= nil && annotated {
-            d->ng_off = ng_off
-        }
-        return d
-    }
-    if t.kind == 75 {
-        zp_advance(p)
-        if zp_check(p, 56) {
-            local d: ZDecl* = zp_parse_fn_decl(p, true)
-            if d ~= nil && annotated {
-                d->ng_off = ng_off
-            }
-            return d
-        }
-        if zp_check(p, 73) {
-            return zp_parse_struct_decl(p, true)
-        }
-        local bad: ZToken = zp_peek(p)
-        zp_fail(p, bad.line, bad.column,
-                "expected 'fn' or 'struct' after 'declare'")
-        return nil
-    }
-    if t.kind == 73 {
-        return zp_parse_struct_decl(p, false)
-    }
-    if t.kind == 74 {
-        return zp_parse_type_alias(p)
-    }
-    zp_fail(p, t.line, t.column, "expected declaration")
+    zp_fail(p, t.line, t.column,
+            "expected declaration (func or type)")
     return nil
 }
 
-fn zp_tokens_push(p: ZParser*, t: ZToken*) {
-    if p->token_count == p->token_cap {
-        local cap: i32 = 256
-        if p->token_cap > 0 {
-            cap = p->token_cap * 2
+func zp_tokens_push(p *ZParser, t *ZToken) {
+    if p.token_count == p.token_cap {
+        var cap i32 = 256
+        if p.token_cap > 0 {
+            cap = p.token_cap * 2
         }
-        local items: ZToken* = (ZToken*)za_alloc(
-            p->arena, (usize)cap * sizeof(ZToken))
+        var items *ZToken = (*ZToken)za_alloc(
+            p.arena, (usize)cap * sizeof(ZToken))
         if items == nil {
-            p->failed = true
+            p.failed = true
             return
         }
-        if p->tokens ~= nil && p->token_count > 0 {
-            memcpy(items, p->tokens,
-                   (usize)p->token_count * sizeof(ZToken))
+        if p.tokens != nil && p.token_count > 0 {
+            memcpy(items, p.tokens,
+                   (usize)p.token_count * sizeof(ZToken))
         }
-        p->tokens = items
-        p->token_cap = cap
+        p.tokens = items
+        p.token_cap = cap
     }
-    local item: ZToken* = &p->tokens[p->token_count]
-    item->kind = t->kind
-    item->start = t->start
-    item->len = t->len
-    item->line = t->line
-    item->column = t->column
-    p->token_count++
+    var item *ZToken = &p.tokens[p.token_count]
+    item.kind = t.kind
+    item.start = t.start
+    item.len = t.len
+    item.line = t.line
+    item.column = t.column
+    p.token_count++
 }
 
-fn zp_tokenize(p: ZParser*) -> bool {
-    local lex: char* = zlex_new(p->src)
-    p->tokens = nil
-    p->token_count = 0
-    p->token_cap = 0
-    p->pos = 0
+func zp_tokenize(p *ZParser) bool {
+    var lex *char = zlex_new(p.src)
+    p.tokens = nil
+    p.token_count = 0
+    p.token_cap = 0
+    p.pos = 0
     if lex == nil {
         zp_fail(p, 1, 1, "out of memory")
         return false
     }
 
-    while true {
-        local kind: i32 = 1
-        local start: str = ""
-        local len: i64 = 0
-        local line: i32 = 1
-        local col: i32 = 1
+    for true {
+        var kind i32 = 1
+        var start str = ""
+        var len i64 = 0
+        var line i32 = 1
+        var col i32 = 1
         zlex_next(lex, &kind, &start, &len, &line, &col)
 
-        local t: ZToken
+        var t ZToken
         t.kind = kind
         t.start = start
         t.len = len
@@ -2150,16 +2263,16 @@ fn zp_tokenize(p: ZParser*) -> bool {
         t.column = col
 
         if t.kind == 1 {
-            local err: str = zlex_error(lex)
-            zp_print_error(p->filename, p->src, t.line, t.column,
+            var err str = zlex_error(lex)
+            zp_print_error(p.filename, p.src, t.line, t.column,
                            err)
-            p->failed = true
+            p.failed = true
             zlex_free(lex)
             return false
         }
 
         zp_tokens_push(p, &t)
-        if p->failed {
+        if p.failed {
             zlex_free(lex)
             return false
         }
@@ -2172,61 +2285,61 @@ fn zp_tokenize(p: ZParser*) -> bool {
     return true
 }
 
-fn zp_file_exists(path: str) -> bool {
+func zp_file_exists(path str) bool {
     if path == nil || path[0] == 0 {
         return false
     }
     return access(path, 0) == 0
 }
 
-fn zp_read_file(path: str) -> str {
+func zp_read_file(path str) str {
     if path == nil {
         return nil
     }
-    local f: FILE* = fopen(path, "rb")
+    var f *FILE = fopen(path, "rb")
     if f == nil {
         return nil
     }
-    if fseek(f, 0, 2) ~= 0 {
+    if fseek(f, 0, 2) != 0 {
         fclose(f)
         return nil
     }
-    local size: i64 = ftell(f)
+    var size i64 = ftell(f)
     if size < 0 {
         fclose(f)
         return nil
     }
     rewind(f)
-    local buf: char* = (char*)malloc((usize)size + 1)
+    var buf *char = (*char)malloc((usize)size + 1)
     if buf == nil {
         fclose(f)
         return nil
     }
-    local n: usize = fread(buf, 1, (usize)size, f)
+    var n usize = fread(buf, 1, (usize)size, f)
     fclose(f)
     buf[n] = 0
     return (str)buf
 }
 
-fn zp_read_stdin() -> str {
-    local cap: usize = 4096
-    local len: usize = 0
-    local buf: char* = (char*)malloc(cap)
+func zp_read_stdin() str {
+    var cap usize = 4096
+    var len usize = 0
+    var buf *char = (*char)malloc(cap)
     if buf == nil {
         return nil
     }
-    while true {
+    for true {
         if len + 2 > cap {
-            local next_cap: usize = cap * 2
-            local next_buf: char* = (char*)realloc((void*)buf, next_cap)
+            var next_cap usize = cap * 2
+            var next_buf *char = (*char)realloc((*void)buf, next_cap)
             if next_buf == nil {
-                free((void*)buf)
+                free((*void)buf)
                 return nil
             }
             buf = next_buf
             cap = next_cap
         }
-        local n: usize = fread(buf + len, 1, cap - len - 1, stdin)
+        var n usize = fread(buf + len, 1, cap - len - 1, stdin)
         len += n
         if n == 0 {
             break
@@ -2236,30 +2349,30 @@ fn zp_read_stdin() -> str {
     return (str)buf
 }
 
-fn zp_has_suffix(text: str, suffix: str) -> bool {
-    local text_len: usize = strlen(text)
-    local suffix_len: usize = strlen(suffix)
+func zp_has_suffix(text str, suffix str) bool {
+    var text_len usize = strlen(text)
+    var suffix_len usize = strlen(suffix)
     if text_len < suffix_len {
         return false
     }
     return strcmp(text + text_len - suffix_len, suffix) == 0
 }
 
-fn zp_import_dir_of(filename: str, out: char*, out_size: i32) {
+func zp_import_dir_of(filename str, out *char, out_size i32) {
     if filename == nil || filename[0] == 0 {
         snprintf(out, (usize)out_size, ".")
         return
     }
-    local slash: char* = (char*)strrchr(filename, '/')
+    var slash *char = (*char)strrchr(filename, '/')
     if slash == nil {
         snprintf(out, (usize)out_size, ".")
         return
     }
-    if slash == (char*)filename {
+    if slash == (*char)filename {
         snprintf(out, (usize)out_size, "/")
         return
     }
-    local len: i32 = (i32)(slash - filename)
+    var len i32 = (i32)(slash - filename)
     if len >= out_size {
         len = out_size - 1
     }
@@ -2267,11 +2380,10 @@ fn zp_import_dir_of(filename: str, out: char*, out_size: i32) {
     out[len] = 0
 }
 
-fn zp_join_import_path(dir: str, name: str, out: char*,
-                       out_size: i32) -> bool {
-    if dir ~= nil && dir[0] ~= 0 && strcmp(dir, ".") ~= 0 {
-        local full: char[4096]
-        local n: i32 = snprintf(&full[0], 4096, "%s/%s", dir, name)
+func zp_join_import_path(dir str, name str, out *char, out_size i32) bool {
+    if dir != nil && dir[0] != 0 && strcmp(dir, ".") != 0 {
+        var full [4096]char
+        var n i32 = snprintf(&full[0], 4096, "%s/%s", dir, name)
         if n >= 4096 {
             return false
         }
@@ -2289,14 +2401,13 @@ fn zp_join_import_path(dir: str, name: str, out: char*,
     return false
 }
 
-fn zp_try_import_candidate(dir: str, name: str, out: char*,
-                           out_size: i32) -> bool {
+func zp_try_import_candidate(dir str, name str, out *char, out_size i32) bool {
     if zp_join_import_path(dir, name, out, out_size) {
         return true
     }
-    if not zp_has_suffix(name, ".zime") {
-        local with_ext: char[4096]
-        local n: i32 = snprintf(&with_ext[0], 4096, "%s.zime", name)
+    if ! zp_has_suffix(name, ".zime") {
+        var with_ext [4096]char
+        var n i32 = snprintf(&with_ext[0], 4096, "%s.zime", name)
         if n < 4096 {
             return zp_join_import_path(dir, (str)&with_ext[0], out,
                                        out_size)
@@ -2305,27 +2416,49 @@ fn zp_try_import_candidate(dir: str, name: str, out: char*,
     return false
 }
 
-fn zp_resolve_import_path(importer: str, name: str, out: char*,
-                          out_size: i32) -> bool {
+func zp_resolve_import_path(importer str, name str, out *char, out_size i32) bool {
     if name[0] == '/' {
         return zp_try_import_candidate("", name, out, out_size)
     }
 
-    local dir: char[4096]
+    var dir [4096]char
     zp_import_dir_of(importer, &dir[0], 4096)
     if zp_try_import_candidate((str)&dir[0], name, out, out_size) {
         return true
     }
 
-    if strcmp((str)&dir[0], ".") ~= 0 &&
+    if strcmp((str)&dir[0], ".") != 0 &&
        zp_try_import_candidate(".", name, out, out_size) {
         return true
     }
 
-    local home: str = zime_home()
-    if home ~= nil {
-        local ok: bool = zp_try_import_candidate(home, name, out, out_size)
-        free((void*)home)
+    if zp_try_import_candidate("vendor", name, out, out_size) {
+        return true
+    }
+
+    if strcmp((str)&dir[0], ".") != 0 {
+        var project_vendor [4096]char
+        var vn i32 = snprintf(&project_vendor[0], 4096, "%s/vendor",
+                                 (str)&dir[0])
+        if vn > 0 && vn < 4096 &&
+           zp_try_import_candidate((str)&project_vendor[0], name, out,
+                                   out_size) {
+            return true
+        }
+    }
+
+    var home str = zime_home()
+    if home != nil {
+        var ok bool = zp_try_import_candidate(home, name, out, out_size)
+        if ! ok {
+            var home_vendor [4096]char
+            var hn i32 = snprintf(&home_vendor[0], 4096, "%s/vendor", home)
+            if hn > 0 && hn < 4096 {
+                ok = zp_try_import_candidate((str)&home_vendor[0], name, out,
+                                             out_size)
+            }
+        }
+        free((*void)home)
         if ok {
             return true
         }
@@ -2334,15 +2467,15 @@ fn zp_resolve_import_path(importer: str, name: str, out: char*,
     return false
 }
 
-fn zp_canonical_import_path(path: str) -> str {
-    local resolved: char[4096]
-    local rp: char* = realpath(path, &resolved[0])
-    local src: str = path
-    if rp ~= nil {
+func zp_canonical_import_path(path str) str {
+    var resolved [4096]char
+    var rp *char = realpath(path, &resolved[0])
+    var src str = path
+    if rp != nil {
         src = (str)&resolved[0]
     }
-    local len: usize = strlen(src)
-    local copy: char* = (char*)malloc(len + 1)
+    var len usize = strlen(src)
+    var copy *char = (*char)malloc(len + 1)
     if copy == nil {
         return nil
     }
@@ -2350,122 +2483,219 @@ fn zp_canonical_import_path(path: str) -> str {
     return (str)copy
 }
 
-fn zp_import_mark(state: ZImportState*, path: str) -> bool {
+func zp_import_mark(state *ZImportState, path str) bool {
     if state == nil || path == nil {
         return false
     }
-    local i: i32 = 0
-    while i < state->count {
-        if strcmp(state->paths[i], path) == 0 {
+    var i i32 = 0
+    for i < state.count {
+        if strcmp(state.paths[i], path) == 0 {
             return false
         }
         i++
     }
 
-    if state->count == state->cap {
-        local cap: i32 = 16
-        if state->cap > 0 {
-            cap = state->cap * 2
+    if state.count == state.cap {
+        var cap i32 = 16
+        if state.cap > 0 {
+            cap = state.cap * 2
         }
-        local next_items: str* = (str*)realloc(
-            (void*)state->paths, (usize)cap * sizeof(str))
+        var next_items *str = (*str)realloc(
+            (*void)state.paths, (usize)cap * sizeof(str))
         if next_items == nil {
             return false
         }
-        state->paths = next_items
-        state->cap = cap
+        state.paths = next_items
+        state.cap = cap
     }
 
-    local len: usize = strlen(path)
-    local copy: char* = (char*)malloc(len + 1)
+    var len usize = strlen(path)
+    var copy *char = (*char)malloc(len + 1)
     if copy == nil {
         return false
     }
     memcpy(copy, path, len + 1)
-    state->paths[state->count] = (str)copy
-    state->count++
+    state.paths[state.count] = (str)copy
+    state.count++
     return true
 }
 
-fn zp_import_state_free(state: ZImportState*) {
+func zp_import_state_free(state *ZImportState) {
     if state == nil {
         return
     }
-    local i: i32 = 0
-    while i < state->count {
-        free((void*)state->paths[i])
+    var i i32 = 0
+    for i < state.count {
+        free((*void)state.paths[i])
         i++
     }
-    if state->paths ~= nil {
-        free((void*)state->paths)
+    if state.paths != nil {
+        free((*void)state.paths)
     }
-    state->paths = nil
-    state->count = 0
-    state->cap = 0
+    state.paths = nil
+    state.count = 0
+    state.cap = 0
 }
 
-declare fn zp_parse_program_impl(src: str, filename: str, arena: ZArena*,
-                                 imports: ZImportState*,
-                                 depth: i32) -> ZProgram*
 
-fn zp_expand_import(p: ZParser*, decl: ZDecl*, program: ZProgram*) {
-    local name: str = decl->import_path
-    local resolved: char[4096]
-    if not zp_resolve_import_path(p->filename, name, &resolved[0], 4096) {
-        local msg: char[512]
+func zp_expand_import(p *ZParser, decl *ZDecl, program *ZProgram) {
+    var name str = decl.import_path
+    var resolved [4096]char
+    if ! zp_resolve_import_path(p.filename, name, &resolved[0], 4096) {
+        var msg [512]char
         snprintf(&msg[0], 512, "cannot find imported file: %.480s", name)
-        zp_fail(p, decl->line, decl->column, (str)&msg[0])
+        zp_fail(p, decl.line, decl.column, (str)&msg[0])
         return
     }
 
-    if p->import_depth >= 64 {
-        zp_fail(p, decl->line, decl->column,
+    if p.import_depth >= 64 {
+        zp_fail(p, decl.line, decl.column,
                 "import nesting is too deep")
         return
     }
 
-    local canonical: str = zp_canonical_import_path((str)&resolved[0])
-    if canonical == nil || not zp_import_mark(p->imports, canonical) {
-        if canonical ~= nil {
-            free((void*)canonical)
+    var canonical str = zp_canonical_import_path((str)&resolved[0])
+    if canonical == nil || ! zp_import_mark(p.imports, canonical) {
+        if canonical != nil {
+            free((*void)canonical)
         }
         return
     }
-    free((void*)canonical)
+    free((*void)canonical)
 
-    local src: str = zp_read_file((str)&resolved[0])
+    var src str = zp_read_file((str)&resolved[0])
     if src == nil {
-        local msg: char[512]
+        var msg [512]char
         snprintf(&msg[0], 512, "cannot read imported file '%.460s'",
                  (str)&resolved[0])
-        zp_fail(p, decl->line, decl->column, (str)&msg[0])
+        zp_fail(p, decl.line, decl.column, (str)&msg[0])
         return
     }
 
-    local imported: ZProgram* = zp_parse_program_impl(
-        src, (str)&resolved[0], p->arena, p->imports,
-        p->import_depth + 1)
-    free((void*)src)
+    var imported *ZProgram = zp_parse_program_impl(
+        src, (str)&resolved[0], p.arena, p.imports,
+        p.import_depth + 1)
+    free((*void)src)
     if imported == nil {
-        p->failed = true
+        p.failed = true
         return
     }
 
-    local i: i32 = 0
-    while i < imported->decls.count {
-        zp_decl_list_push(p->arena, &program->decls,
-                          imported->decls.items[i])
+    var i i32 = 0
+    for i < imported.decls.count {
+        zp_decl_list_push(p.arena, &program.decls,
+                          imported.decls.items[i])
         i++
     }
 }
 
-fn zp_parse_program_impl(src: str, filename: str, arena: ZArena*,
-                         imports: ZImportState*,
-                         depth: i32) -> ZProgram* {
-    local p: ZParser
+func zp_parse_import_spec(p *ZParser) *ZDecl {
+    var start ZToken = zp_peek(p)
+    var c_header bool = false
+
+    if zp_check(p, 3) && zp_peek_n(p, 1).kind == 6 {
+        var alias ZToken = zp_advance(p)
+        if alias.len == 1 && alias.start[0] == 'c' {
+            c_header = true
+        }
+    } else if zp_check(p, 13) && zp_peek_n(p, 1).kind == 6 {
+        zp_advance(p)
+    }
+
+    var path ZToken = zp_expect(p, 6, "import path string")
+    if p.failed {
+        return nil
+    }
+    if path.len < 2 || path.start[0] != '"' ||
+       path.start[path.len - 1] != '"' {
+        zp_fail(p, path.line, path.column, "invalid import path")
+        return nil
+    }
+    var text str = za_strndup(p.arena, path.start + 1,
+                              (i32)(path.len - 2))
+    if c_header {
+        var d *ZDecl = zp_new_decl(p, 3, &start)
+        if d == nil {
+            return nil
+        }
+        d.cimport_path = text
+        return d
+    }
+
+    var d *ZDecl = zp_new_decl(p, 4, &start)
+    if d == nil {
+        return nil
+    }
+    d.import_path = text
+    return d
+}
+
+func zp_parse_import_decl(p *ZParser, program *ZProgram) {
+    var start ZToken = zp_expect(p, 57, "'import'")
+    if p.failed {
+        return
+    }
+
+    if zp_match(p, 17) {
+        for true {
+            zp_skip_separators(p)
+            if zp_match(p, 18) {
+                break
+            }
+            if zp_check(p, 0) {
+                var at ZToken = zp_peek(p)
+                zp_fail(p, at.line, at.column,
+                        "unterminated import block; expected ')'")
+                return
+            }
+            var d *ZDecl = zp_parse_import_spec(p)
+            if p.failed || d == nil {
+                return
+            }
+            if d.kind == 4 {
+                zp_expand_import(p, d, program)
+                if p.failed {
+                    return
+                }
+            } else {
+                zp_decl_list_push(p.arena, &program.decls, d)
+            }
+            if zp_match(p, 11) {
+                continue
+            }
+            if zp_match(p, 2) {
+                continue
+            }
+            if zp_check(p, 18) {
+                continue
+            }
+            var after ZToken = zp_peek(p)
+            zp_fail(p, after.line, after.column,
+                    "expected newline, ';' or ')' after import")
+            return
+        }
+    } else {
+        var d *ZDecl = zp_parse_import_spec(p)
+        if p.failed || d == nil {
+            return
+        }
+        zp_end_statement(p)
+        if p.failed {
+            return
+        }
+        if d.kind == 4 {
+            zp_expand_import(p, d, program)
+        } else {
+            zp_decl_list_push(p.arena, &program.decls, d)
+        }
+    }
+}
+
+func zp_parse_program_impl(src str, filename str, arena *ZArena, imports *ZImportState, depth i32) *ZProgram {
+    var p ZParser
     p.arena = arena
     p.src = src
-    p.filename = filename
+    p.filename = za_strdup(arena, filename)
     p.tokens = nil
     p.token_count = 0
     p.token_cap = 0
@@ -2474,38 +2704,73 @@ fn zp_parse_program_impl(src: str, filename: str, arena: ZArena*,
     p.import_depth = depth
     p.failed = false
 
-    if not zp_tokenize(&p) {
+    if ! zp_tokenize(&p) {
         return nil
     }
 
-    local program: ZProgram* = (ZProgram*)za_alloc(
+    var program *ZProgram = (*ZProgram)za_alloc(
         arena, sizeof(ZProgram))
     if program == nil {
         zp_fail(&p, 1, 1, "out of memory")
         return nil
     }
-    program->decls.items = nil
-    program->decls.count = 0
-    program->decls.cap = 0
+    program.decls.items = nil
+    program.decls.count = 0
+    program.decls.cap = 0
 
-    while true {
+    var seen_decl bool = false
+    var seen_package bool = false
+    for true {
         zp_skip_separators(&p)
         if p.failed || zp_check(&p, 0) {
             break
         }
 
-        local decl: ZDecl* = zp_parse_decl(&p)
-        if p.failed || decl == nil {
-            break
-        }
-        if decl->kind == 4 {
-            zp_expand_import(&p, decl, program)
+        var t ZToken = zp_peek(&p)
+        if t.kind == 56 {
+            if seen_decl || seen_package {
+                zp_fail(&p, t.line, t.column,
+                        "package declaration must appear once at the top")
+                break
+            }
+            seen_package = true
+            zp_advance(&p)
+            zp_expect(&p, 3, "package name")
             if p.failed {
                 break
             }
-        } else {
-            zp_decl_list_push(arena, &program->decls, decl)
+            zp_end_statement(&p)
+            if p.failed {
+                break
+            }
+            continue
         }
+        if t.kind == 57 {
+            zp_parse_import_decl(&p, program)
+            if p.failed {
+                break
+            }
+            seen_decl = true
+            continue
+        }
+        if t.kind == 8 {
+            zp_advance(&p)
+            var directive *ZDecl = zp_new_decl(&p, 5, &t)
+            if directive == nil {
+                break
+            }
+            directive.directive = za_strndup(p.arena, t.start, (i32)t.len)
+            zp_decl_list_push(arena, &program.decls, directive)
+            seen_decl = true
+            continue
+        }
+
+        var decl *ZDecl = zp_parse_decl(&p)
+        if p.failed || decl == nil {
+            break
+        }
+        zp_decl_list_push(arena, &program.decls, decl)
+        seen_decl = true
     }
 
     if p.failed {
@@ -2514,8 +2779,8 @@ fn zp_parse_program_impl(src: str, filename: str, arena: ZArena*,
     return program
 }
 
-fn zp_parse_program(src: str, filename: str, arena: ZArena*) -> ZProgram* {
-    local imports: ZImportState
+func zp_parse_program(src str, filename str, arena *ZArena) *ZProgram {
+    var imports ZImportState
     imports.paths = nil
     imports.count = 0
     imports.cap = 0
@@ -2524,25 +2789,25 @@ fn zp_parse_program(src: str, filename: str, arena: ZArena*) -> ZProgram* {
         return nil
     }
 
-    if filename ~= nil && strcmp(filename, "stdin.zime") ~= 0 &&
+    if filename != nil && strcmp(filename, "stdin.zime") != 0 &&
        zp_file_exists(filename) {
-        local canonical: str = zp_canonical_import_path(filename)
-        if canonical ~= nil {
+        var canonical str = zp_canonical_import_path(filename)
+        if canonical != nil {
             zp_import_mark(&imports, canonical)
-            free((void*)canonical)
+            free((*void)canonical)
         }
     }
 
-    local program: ZProgram* = zp_parse_program_impl(
+    var program *ZProgram = zp_parse_program_impl(
         src, filename, arena, &imports, 0)
     zp_import_state_free(&imports)
     return program
 }
 
-fn zp_check_source(src: str, filename: str) -> i32 {
-    local arena: ZArena
+func zp_check_source(src str, filename str) i32 {
+    var arena ZArena
     za_init(&arena)
-    local program: ZProgram* = zp_parse_program(src, filename, &arena)
+    var program *ZProgram = zp_parse_program(src, filename, &arena)
     za_free(&arena)
     if program == nil {
         return 1
@@ -2550,17 +2815,17 @@ fn zp_check_source(src: str, filename: str) -> i32 {
     return 0
 }
 
-fn zp_check_file(path: str) -> i32 {
-    if not zp_file_exists(path) {
+func zp_check_file(path str) i32 {
+    if ! zp_file_exists(path) {
         fprintf(stderr, "File not found: %s\n", path)
         return 1
     }
-    local src: str = zp_read_file(path)
+    var src str = zp_read_file(path)
     if src == nil {
         fprintf(stderr, "zime: cannot read %s\n", path)
         return 1
     }
-    local rc: i32 = zp_check_source(src, path)
-    free((void*)src)
+    var rc i32 = zp_check_source(src, path)
+    free((*void)src)
     return rc
 }

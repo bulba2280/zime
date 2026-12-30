@@ -1,6 +1,6 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
 import "std/str"
 import "util"
@@ -11,8 +11,9 @@ import "verify"
 import "analyze"
 import "ast"
 import "driver"
+import "project"
 
-fn ng_print_usage(prog: str) {
+func ng_print_usage(prog str) {
     if prog == nil || prog[0] == 0 {
         prog = "zime"
     }
@@ -21,16 +22,19 @@ fn ng_print_usage(prog: str) {
     fprintf(stderr, "  %s run   [--ng=off|auto|strict] [file.zime] [args...]\n", prog)
     fprintf(stderr, "  %s check [file.zime]   (parse only; '-' reads stdin)\n", prog)
     fprintf(stderr, "  %s ng scan|verify|show [options]\n", prog)
+    fprintf(stderr, "  %s init [--force] [dir]   (create main.zime and build.zime)\n", prog)
+    fprintf(stderr, "  %s install [--force] [--name name] <path-or-url>\n", prog)
+    fprintf(stderr, "  %s version\n", prog)
 }
 
-fn ng_scan_command(argc: i32, argv: str*) -> i32 {
-    local build_path: str = "build.zime"
-    local out_path: str = "ng.contracts"
-    local build_explicit: bool = false
-    local if_needed: bool = false
-    local i: i32 = 2
-    while i < argc {
-        local arg: str = argv[i]
+func ng_scan_command(argc i32, argv *str) i32 {
+    var build_path str = "build.zime"
+    var out_path str = "ng.contracts"
+    var build_explicit bool = false
+    var if_needed bool = false
+    var i i32 = 2
+    for i < argc {
+        var arg str = argv[i]
         if strcmp(arg, "--build") == 0 {
             if i + 1 >= argc {
                 fprintf(stderr, "zime-ng: --build needs a value\n")
@@ -66,7 +70,7 @@ fn ng_scan_command(argc: i32, argv: str*) -> i32 {
             i++
             continue
         }
-        if arg[0] ~= '-' {
+        if arg[0] != '-' {
             build_path = arg
             build_explicit = true
             i++
@@ -76,9 +80,9 @@ fn ng_scan_command(argc: i32, argv: str*) -> i32 {
         return 1
     }
 
-    local cfg: BuildConfig
+    var cfg BuildConfig
     build_cfg_init(&cfg)
-    if build_cfg_load(build_path, &cfg) ~= 0 {
+    if build_cfg_load(build_path, &cfg) != 0 {
         if build_explicit {
             fprintf(stderr, "zime-ng: cannot read %s\n", build_path)
             build_cfg_free(&cfg)
@@ -88,15 +92,15 @@ fn ng_scan_command(argc: i32, argv: str*) -> i32 {
         build_cfg_init(&cfg)
     }
 
-    local contracts: NgContracts
+    var contracts NgContracts
     ng_contracts_init(&contracts)
-    local rc: i32 = 0
+    var rc i32 = 0
     if if_needed {
         rc = ng_scan_config_if_needed(&cfg, build_path, out_path, &contracts)
     } else {
         rc = ng_scan_config(&cfg, build_path, out_path, &contracts)
     }
-    if rc ~= 0 {
+    if rc != 0 {
         ng_contracts_free(&contracts)
         build_cfg_free(&cfg)
         fprintf(stderr, "zime-ng: scan failed\n")
@@ -108,14 +112,14 @@ fn ng_scan_command(argc: i32, argv: str*) -> i32 {
     return 0
 }
 
-fn ng_verify_command(argc: i32, argv: str*) -> i32 {
-    local file_path: str = "ng.contracts"
-    local quiet: bool = false
-    local names: str[128]
-    local name_count: i32 = 0
-    local i: i32 = 2
-    while i < argc {
-        local arg: str = argv[i]
+func ng_verify_command(argc i32, argv *str) i32 {
+    var file_path str = "ng.contracts"
+    var quiet bool = false
+    var names [128]str
+    var name_count i32 = 0
+    var i i32 = 2
+    for i < argc {
+        var arg str = argv[i]
         if strcmp(arg, "--file") == 0 {
             if i + 1 >= argc {
                 fprintf(stderr, "zime-ng: --file needs a value\n")
@@ -146,21 +150,21 @@ fn ng_verify_command(argc: i32, argv: str*) -> i32 {
         i++
     }
 
-    local contracts: NgContracts
-    if ng_contracts_load(file_path, &contracts) ~= 0 {
+    var contracts NgContracts
+    if ng_contracts_load(file_path, &contracts) != 0 {
         fprintf(stderr, "zime-ng: cannot read %s\n", file_path)
         return 1
     }
-    local rc: i32 = ng_verify_update(&contracts, file_path, &names[0], name_count, quiet)
+    var rc i32 = ng_verify_update(&contracts, file_path, &names[0], name_count, quiet)
     ng_contracts_free(&contracts)
     return rc
 }
 
-fn ng_show_command(argc: i32, argv: str*) -> i32 {
-    local file_path: str = "ng.contracts"
-    local i: i32 = 2
-    while i < argc {
-        local arg: str = argv[i]
+func ng_show_command(argc i32, argv *str) i32 {
+    var file_path str = "ng.contracts"
+    var i i32 = 2
+    for i < argc {
+        var arg str = argv[i]
         if strcmp(arg, "--file") == 0 {
             if i + 1 >= argc {
                 fprintf(stderr, "zime-ng: --file needs a value\n")
@@ -178,8 +182,8 @@ fn ng_show_command(argc: i32, argv: str*) -> i32 {
         fprintf(stderr, "zime-ng: unknown option %s\n", arg)
         return 1
     }
-    local contracts: NgContracts
-    if ng_contracts_load(file_path, &contracts) ~= 0 {
+    var contracts NgContracts
+    if ng_contracts_load(file_path, &contracts) != 0 {
         fprintf(stderr, "zime-ng: cannot read %s\n", file_path)
         return 1
     }
@@ -189,15 +193,15 @@ fn ng_show_command(argc: i32, argv: str*) -> i32 {
 }
 
 
-fn ng_analyze_command(argc: i32, argv: str*) -> i32 {
-    local ast_path: str = nil
-    local contracts_path: str = "ng.contracts"
-    local plan_path: str = nil
-    local source: str = "<input>"
-    local strict: bool = false
-    local i: i32 = 2
-    while i < argc {
-        local arg: str = argv[i]
+func ng_analyze_command(argc i32, argv *str) i32 {
+    var ast_path str = nil
+    var contracts_path str = "ng.contracts"
+    var plan_path str = nil
+    var source str = "<input>"
+    var strict bool = false
+    var i i32 = 2
+    for i < argc {
+        var arg str = argv[i]
         if strcmp(arg, "--ast") == 0 && i + 1 < argc {
             ast_path = argv[i + 1]
             i = i + 2
@@ -250,40 +254,40 @@ fn ng_analyze_command(argc: i32, argv: str*) -> i32 {
         fprintf(stderr, "zime-ng: analyze needs --ast and --plan\n")
         return 1
     }
-    local text: str = ng_read_file(ast_path)
+    var text str = ng_read_file(ast_path)
     if text == nil {
         fprintf(stderr, "zime-ng: cannot read %s\n", ast_path)
         return 1
     }
-    local contracts: NgContracts
-    if ng_contracts_load(contracts_path, &contracts) ~= 0 {
+    var contracts NgContracts
+    if ng_contracts_load(contracts_path, &contracts) != 0 {
         ng_contracts_free(&contracts)
         fprintf(stderr, "zime-ng: cannot read %s\n", contracts_path)
-        free((void*)text)
+        free((*void)text)
         return 1
     }
-    local tree: NgTree
-    local root: i32 = ng_ast_parse(text, &tree)
+    var tree NgTree
+    var root i32 = ng_ast_parse(text, &tree)
     if root < 0 {
         fprintf(stderr, "zime-ng: cannot parse AST from %s\n", ast_path)
         ng_ast_free(&tree)
         ng_contracts_free(&contracts)
-        free((void*)text)
+        free((*void)text)
         return 1
     }
-    local rc: i32 = ng_analyze_ast(&tree, &contracts, plan_path, source, strict)
+    var rc i32 = ng_analyze_ast(&tree, &contracts, plan_path, source, strict)
     ng_ast_free(&tree)
     ng_contracts_free(&contracts)
-    free((void*)text)
+    free((*void)text)
     return rc
 }
 
-fn main(argc: i32, argv: str*) -> i32 {
+func main(argc i32, argv *str) i32 {
     if argc < 2 {
         ng_print_usage(argv[0])
         return 1
     }
-    local command: str = argv[1]
+    var command str = argv[1]
     if strcmp(command, "-h") == 0 || strcmp(command, "--help") == 0 || strcmp(command, "help") == 0 {
         ng_print_usage(argv[0])
         return 0
@@ -308,6 +312,15 @@ fn main(argc: i32, argv: str*) -> i32 {
     }
     if strcmp(command, "analyze") == 0 {
         return ng_analyze_command(argc, argv)
+    }
+    if strcmp(command, "init") == 0 {
+        return ng_init_command(argc, argv)
+    }
+    if strcmp(command, "install") == 0 {
+        return ng_install_command(argc, argv)
+    }
+    if strcmp(command, "version") == 0 || strcmp(command, "--version") == 0 || strcmp(command, "-V") == 0 {
+        return ng_version_command()
     }
     fprintf(stderr, "Unknown command: %s\n", command)
     ng_print_usage(argv[0])

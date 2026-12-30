@@ -1,64 +1,563 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
 import "parser"
 import "zng_plan"
 
-struct CodeGen {
-    out: FILE*
-    indent: i32
-    line_start: bool
-    filename: str
-
-    struct_names: str[64]
-    struct_count: i32
-
-    ng_enabled: bool
-    ng_strict: bool
-    failed: bool
-    ng_plan: ZgFnPlan*
-    ng_plans: ZgPlanSet*
-    emitted_helpers: str[256]
-    helper_count: i32
+type CgType struct {
+    name str
+    pointers i32
+    dims i32
 }
 
-fn cg_indent(g: CodeGen*) {
-    if not g->line_start {
+type CgBinding struct {
+    name str
+    ty CgType
+}
+
+type CodeGen struct {
+    out *FILE
+    indent i32
+    line_start bool
+    filename str
+    program *ZProgram
+    struct_names [256]str
+    struct_count i32
+    bindings [1024]CgBinding
+    binding_count i32
+    ng_enabled bool
+    ng_strict bool
+    failed bool
+    ng_plan *ZgFnPlan
+    ng_plans *ZgPlanSet
+    emitted_helpers [256]str
+    helper_count i32
+    last_file str
+    last_line i32
+    lambdas [256]*ZExpr
+    lambda_names [256]str
+    lambda_count i32
+}
+
+func cg_type_of(t *ZType) CgType {
+    var out CgType
+    if t != nil {
+        out.name = t.name
+        out.pointers = t.pointers
+        out.dims = t.dims.count
+    } else {
+        out.name = "void"
+        out.pointers = 0
+        out.dims = 0
+    }
+    return out
+}
+
+func cg_bind_push(g *CodeGen, name str, ty CgType) {
+    if name == nil || g.binding_count >= 1024 {
         return
     }
-    local i: i32 = 0
-    while i < g->indent {
-        fputs("    ", g->out)
+    var i i32 = g.binding_count
+    g.bindings[i].name = name
+    g.bindings[i].ty.name = ty.name
+    g.bindings[i].ty.pointers = ty.pointers
+    g.bindings[i].ty.dims = ty.dims
+    g.binding_count = i + 1
+}
+
+func cg_bind_lookup(g *CodeGen, name str, out *CgType) bool {
+    if name == nil {
+        return false
+    }
+    var i i32 = g.binding_count - 1
+    for i >= 0 {
+        if g.bindings[i].name != nil && strcmp(g.bindings[i].name, name) == 0 {
+            if out != nil {
+                out.name = g.bindings[i].ty.name
+                out.pointers = g.bindings[i].ty.pointers
+                out.dims = g.bindings[i].ty.dims
+            }
+            return true
+        }
+        i--
+    }
+    return false
+}
+
+func cg_find_struct(g *CodeGen, name str) *ZDecl {
+    if g == nil || g.program == nil || name == nil {
+        return nil
+    }
+    var i i32 = 0
+    for i < g.program.decls.count {
+        var d *ZDecl = g.program.decls.items[i]
+        if d.kind == DECL_STRUCT && ! d.is_forward && d.name != nil &&
+           strcmp(d.name, name) == 0 {
+            return d
+        }
         i++
     }
-    g->line_start = false
+    return nil
 }
 
-fn cg_text(g: CodeGen*, text: str) {
+func cg_find_field(g *CodeGen, type_name str, field str) *ZField {
+    var d *ZDecl = cg_find_struct(g, type_name)
+    if d == nil || field == nil {
+        return nil
+    }
+    var i i32 = 0
+    for i < d.fields.count {
+        var f *ZField = &d.fields.items[i]
+        if f.name != nil && strcmp(f.name, field) == 0 {
+            return f
+        }
+        i++
+    }
+    return nil
+}
+
+func cg_find_function(g *CodeGen, name str) *ZDecl {
+    if g == nil || g.program == nil || name == nil {
+        return nil
+    }
+    var i i32 = 0
+    for i < g.program.decls.count {
+        var d *ZDecl = g.program.decls.items[i]
+        if d.kind == DECL_FN && ! d.is_method && d.name != nil &&
+           strcmp(d.name, name) == 0 {
+            return d
+        }
+        i++
+    }
+    return nil
+}
+
+func cg_find_method(g *CodeGen, obj CgType, method str) *ZDecl {
+    if g == nil || g.program == nil || obj.name == nil || method == nil ||
+       obj.dims != 0 || obj.pointers > 1 {
+        return nil
+    }
+    var i i32 = 0
+    for i < g.program.decls.count {
+        var d *ZDecl = g.program.decls.items[i]
+        if d.kind == DECL_FN && d.is_method && d.name != nil &&
+           strcmp(d.name, method) == 0 && d.recv_ty != nil &&
+           d.recv_ty.name != nil &&
+           strcmp(d.recv_ty.name, obj.name) == 0 {
+            return d
+        }
+        i++
+    }
+    return nil
+}
+
+func cg_set_named_type(out *CgType, name str) {
+    if out == nil {
+        return
+    }
+    out.name = name
+    out.pointers = 0
+    out.dims = 0
+}
+
+func cg_infer_expr(g *CodeGen, e *ZExpr, out *CgType) bool {
+    if e == nil || out == nil {
+        return false
+    }
+    if e.kind == EXPR_IDENT {
+        return cg_bind_lookup(g, e.ident, out)
+    }
+    if e.kind == EXPR_NUMBER {
+        var flt bool = false
+        if e.literal != nil {
+            var i i32 = 0
+            for e.literal[i] != 0 {
+                var c char = e.literal[i]
+                if c == '.' || c == 'e' || c == 'E' || c == 'f' || c == 'F' {
+                    flt = true
+                }
+                i++
+            }
+        }
+        if flt {
+            cg_set_named_type(out, "f64")
+        } else {
+            cg_set_named_type(out, "i32")
+        }
+        return true
+    }
+    if e.kind == EXPR_STRING {
+        cg_set_named_type(out, "str")
+        return true
+    }
+    if e.kind == EXPR_CHAR {
+        cg_set_named_type(out, "char")
+        return true
+    }
+    if e.kind == EXPR_TRUE || e.kind == EXPR_FALSE {
+        cg_set_named_type(out, "bool")
+        return true
+    }
+    if e.kind == EXPR_NIL || e.kind == EXPR_LAMBDA {
+        return false
+    }
+    if e.kind == EXPR_PAREN || e.kind == EXPR_POSTFIX {
+        return cg_infer_expr(g, e.operand, out)
+    }
+    if e.kind == EXPR_CAST {
+        if e.ty == nil {
+            return false
+        }
+        out.name = e.ty.name
+        out.pointers = e.ty.pointers
+        out.dims = e.ty.dims.count
+        return true
+    }
+    if e.kind == EXPR_UNARY {
+        var inner CgType
+        if e.op == OP_NOT {
+            cg_set_named_type(out, "bool")
+            return true
+        }
+        if ! cg_infer_expr(g, e.operand, &inner) {
+            return false
+        }
+        if e.op == OP_ADDR {
+            inner.pointers++
+        } else if e.op == OP_DEREF {
+            if inner.dims > 0 {
+                inner.dims--
+            } else if inner.pointers > 0 {
+                inner.pointers--
+            }
+        }
+        out.name = inner.name
+        out.pointers = inner.pointers
+        out.dims = inner.dims
+        return true
+    }
+    if e.kind == EXPR_BINARY {
+        var is_bool bool = e.op == OP_EQ || e.op == OP_NE ||
+            e.op == OP_LT || e.op == OP_GT || e.op == OP_LE ||
+            e.op == OP_GE || e.op == OP_AND || e.op == OP_OR
+        if is_bool {
+            cg_set_named_type(out, "bool")
+            return true
+        }
+        if cg_infer_expr(g, e.left, out) {
+            return true
+        }
+        return cg_infer_expr(g, e.right, out)
+    }
+    if e.kind == EXPR_ASSIGN {
+        if cg_infer_expr(g, e.value, out) {
+            return true
+        }
+        return cg_infer_expr(g, e.target, out)
+    }
+    if e.kind == EXPR_INDEX {
+        var obj CgType
+        if ! cg_infer_expr(g, e.object, &obj) {
+            return false
+        }
+        if obj.name != nil && strcmp(obj.name, "str") == 0 &&
+           obj.pointers == 0 && obj.dims == 0 {
+            cg_set_named_type(out, "char")
+            return true
+        }
+        if obj.dims > 0 {
+            obj.dims--
+        } else if obj.pointers > 0 {
+            obj.pointers--
+        }
+        out.name = obj.name
+        out.pointers = obj.pointers
+        out.dims = obj.dims
+        return true
+    }
+    if e.kind == EXPR_MEMBER {
+        var obj CgType
+        if ! cg_infer_expr(g, e.object, &obj) {
+            return false
+        }
+        if obj.dims != 0 || obj.pointers > 1 {
+            return false
+        }
+        var f *ZField = cg_find_field(g, obj.name, e.field)
+        if f == nil {
+            return false
+        }
+        out.name = f.ty.name
+        out.pointers = f.ty.pointers
+        out.dims = f.ty.dims.count
+        return true
+    }
+    if e.kind == EXPR_CALL {
+        if e.callee == nil {
+            return false
+        }
+        if e.callee.kind == EXPR_IDENT {
+            var fn *ZDecl = cg_find_function(g, e.callee.ident)
+            if fn == nil {
+                return false
+            }
+            if fn.ret != nil {
+                out.name = fn.ret.name
+                out.pointers = fn.ret.pointers
+                out.dims = fn.ret.dims.count
+            } else {
+                cg_set_named_type(out, "void")
+            }
+            return true
+        }
+        if e.callee.kind == EXPR_MEMBER {
+            var obj CgType
+            if ! cg_infer_expr(g, e.callee.object, &obj) {
+                return false
+            }
+            var m *ZDecl = cg_find_method(g, obj, e.callee.field)
+            if m == nil {
+                return false
+            }
+            if m.ret != nil {
+                out.name = m.ret.name
+                out.pointers = m.ret.pointers
+                out.dims = m.ret.dims.count
+            } else {
+                cg_set_named_type(out, "void")
+            }
+            return true
+        }
+        return false
+    }
+    return false
+}
+
+
+func cg_lambda_lookup(g *CodeGen, e *ZExpr) str {
+    var i i32 = 0
+    for i < g.lambda_count {
+        if g.lambdas[i] == e {
+            return g.lambda_names[i]
+        }
+        i++
+    }
+    return nil
+}
+
+func cg_register_lambda(g *CodeGen, e *ZExpr) str {
+    var found str = cg_lambda_lookup(g, e)
+    if found != nil {
+        return found
+    }
+    if g.lambda_count >= 256 {
+        if ! g.failed {
+            fprintf(stderr, "zime: too many lambda expressions in one program\n")
+            g.failed = true
+        }
+        return nil
+    }
+    var buf [64]char
+    var n i32 = snprintf(&buf[0], 64, "_zime_lambda_%d",
+                            g.lambda_count)
+    if n <= 0 || n >= 64 {
+        g.failed = true
+        return nil
+    }
+    var name str = (str)malloc((usize)(n + 1))
+    if name == nil {
+        g.failed = true
+        return nil
+    }
+    strcpy((*char)name, (str)&buf[0])
+    var idx i32 = g.lambda_count
+    g.lambdas[idx] = e
+    g.lambda_names[idx] = name
+    g.lambda_count = idx + 1
+    return name
+}
+
+
+func cg_scan_expr(g *CodeGen, e *ZExpr) {
+    if e == nil {
+        return
+    }
+    if e.kind == EXPR_LAMBDA {
+        cg_register_lambda(g, e)
+        var i i32 = 0
+        for i < e.lambda_body.count {
+            cg_scan_stmt(g, e.lambda_body.items[i])
+            i++
+        }
+        return
+    }
+    if e.kind == EXPR_UNARY || e.kind == EXPR_POSTFIX ||
+       e.kind == EXPR_PAREN || e.kind == EXPR_CAST {
+        cg_scan_expr(g, e.operand)
+        if e.kind == EXPR_CAST {
+            cg_scan_expr(g, e.value)
+        }
+        return
+    }
+    if e.kind == EXPR_BINARY {
+        cg_scan_expr(g, e.left)
+        cg_scan_expr(g, e.right)
+        return
+    }
+    if e.kind == EXPR_ASSIGN {
+        cg_scan_expr(g, e.target)
+        cg_scan_expr(g, e.value)
+        return
+    }
+    if e.kind == EXPR_COND {
+        cg_scan_expr(g, e.cond)
+        cg_scan_expr(g, e.then_expr)
+        cg_scan_expr(g, e.else_expr)
+        return
+    }
+    if e.kind == EXPR_CALL {
+        cg_scan_expr(g, e.callee)
+        var i i32 = 0
+        for i < e.args.count {
+            cg_scan_expr(g, e.args.items[i])
+            i++
+        }
+        return
+    }
+    if e.kind == EXPR_INDEX {
+        cg_scan_expr(g, e.object)
+        cg_scan_expr(g, e.index_expr)
+        return
+    }
+    if e.kind == EXPR_MEMBER {
+        cg_scan_expr(g, e.object)
+    }
+}
+
+func cg_scan_stmt_list(g *CodeGen, list *ZStmtList) {
+    var i i32 = 0
+    for i < list.count {
+        cg_scan_stmt(g, list.items[i])
+        i++
+    }
+}
+
+func cg_scan_stmt(g *CodeGen, s *ZStmt) {
+    if s == nil {
+        return
+    }
+    if s.kind == STMT_BLOCK {
+        cg_scan_stmt_list(g, &s.block)
+    } else if s.kind == STMT_LOCAL {
+        cg_scan_expr(g, s.init)
+    } else if s.kind == STMT_EXPR {
+        cg_scan_expr(g, s.expr)
+    } else if s.kind == STMT_IF {
+        var i i32 = 0
+        for i < s.branches.count {
+            var br *ZIfBranch = &s.branches.items[i]
+            cg_scan_expr(g, br.cond)
+            cg_scan_stmt_list(g, &br.body)
+            i++
+        }
+        if s.has_else {
+            cg_scan_stmt_list(g, &s.else_body)
+        }
+    } else if s.kind == STMT_WHILE {
+        cg_scan_expr(g, s.cond)
+        cg_scan_stmt_list(g, &s.body)
+    } else if s.kind == STMT_FOR {
+        cg_scan_stmt(g, s.for_init)
+        cg_scan_expr(g, s.for_cond)
+        cg_scan_expr(g, s.for_post)
+        cg_scan_stmt_list(g, &s.body)
+    } else if s.kind == STMT_RETURN {
+        cg_scan_expr(g, s.ret)
+    }
+}
+
+func cg_scan_program(g *CodeGen, program *ZProgram) {
+    var i i32 = 0
+    for i < program.decls.count {
+        var d *ZDecl = program.decls.items[i]
+        if d.kind == DECL_FN && ! d.is_prototype {
+            cg_scan_stmt_list(g, &d.body)
+        }
+        i++
+    }
+}
+
+func cg_source_line(g *CodeGen, file str, line i32) {
+    if g.failed || line <= 0 {
+        return
+    }
+    var fname str = file
+    if fname == nil || fname[0] == 0 {
+        fname = g.filename
+    }
+    if fname == nil || fname[0] == 0 {
+        fname = "<input>"
+    }
+    if g.last_line == line && g.last_file != nil &&
+       strcmp(g.last_file, fname) == 0 {
+        return
+    }
+    if ! g.line_start {
+        cg_newline(g)
+    }
+    fprintf(g.out, "#line %d \"", line)
+    var i i32 = 0
+    for fname[i] != 0 {
+        var c char = fname[i]
+        if c == '\\' || c == '"' {
+            fputc('\\', g.out)
+        }
+        fputc(c, g.out)
+        i++
+    }
+    fputs("\"\n", g.out)
+    g.line_start = true
+    g.last_file = fname
+    g.last_line = line
+}
+
+func cg_indent(g *CodeGen) {
+    if ! g.line_start {
+        return
+    }
+    var i i32 = 0
+    for i < g.indent {
+        fputs("    ", g.out)
+        i++
+    }
+    g.line_start = false
+}
+
+func cg_text(g *CodeGen, text str) {
     cg_indent(g)
-    fputs(text, g->out)
+    fputs(text, g.out)
 }
 
-fn cg_newline(g: CodeGen*) {
-    fputc('\n', g->out)
-    g->line_start = true
+func cg_newline(g *CodeGen) {
+    fputc('\n', g.out)
+    g.line_start = true
 }
 
-fn cg_blank_line(g: CodeGen*) {
-    if not g->line_start {
+func cg_blank_line(g *CodeGen) {
+    if ! g.line_start {
         cg_newline(g)
     }
     cg_newline(g)
 }
 
-fn cg_emit_ng_helper(g: CodeGen*, free_fn: str) {
+func cg_emit_ng_helper(g *CodeGen, free_fn str) {
     if free_fn == nil || free_fn[0] == 0 {
         return
     }
-    local i: i32 = 0
-    while i < g->helper_count {
-        if strcmp(g->emitted_helpers[i], free_fn) == 0 {
+    var i i32 = 0
+    for i < g.helper_count {
+        if strcmp(g.emitted_helpers[i], free_fn) == 0 {
             return
         }
         i++
@@ -66,35 +565,35 @@ fn cg_emit_ng_helper(g: CodeGen*, free_fn: str) {
     if strlen(free_fn) >= 256 {
         return
     }
-    if g->helper_count >= 256 {
+    if g.helper_count >= 256 {
         return
     }
-    g->emitted_helpers[g->helper_count] = free_fn
-    g->helper_count = g->helper_count + 1
+    g.emitted_helpers[g.helper_count] = free_fn
+    g.helper_count = g.helper_count + 1
 
     cg_indent(g)
-    fprintf(g->out, "static inline void _ng_%s(void *slot_ptr) {", free_fn)
+    fprintf(g.out, "static inline void _ng_%s(void *slot_ptr) {", free_fn)
     cg_newline(g)
-    g->indent = g->indent + 1
+    g.indent = g.indent + 1
     cg_text(g, "void *value = nullptr;")
     cg_newline(g)
     cg_text(g, "__builtin_memcpy(&value, slot_ptr, sizeof(value));")
     cg_newline(g)
     cg_text(g, "if (value != nullptr) {")
     cg_newline(g)
-    g->indent = g->indent + 1
+    g.indent = g.indent + 1
     cg_indent(g)
-    fprintf(g->out, "%s(value);", free_fn)
+    fprintf(g.out, "%s(value);", free_fn)
     cg_newline(g)
-    g->indent = g->indent - 1
+    g.indent = g.indent - 1
     cg_text(g, "}")
     cg_newline(g)
-    g->indent = g->indent - 1
+    g.indent = g.indent - 1
     cg_text(g, "}")
     cg_blank_line(g)
 }
 
-fn cg_binary_text(op: i32) -> str {
+func cg_binary_text(op i32) str {
     if op == OP_OR {
         return " || "
     }
@@ -152,7 +651,7 @@ fn cg_binary_text(op: i32) -> str {
     return " ? "
 }
 
-fn cg_unary_text(op: i32) -> str {
+func cg_unary_text(op i32) str {
     if op == OP_NOT {
         return "!"
     }
@@ -180,7 +679,7 @@ fn cg_unary_text(op: i32) -> str {
     return ""
 }
 
-fn cg_assign_text(op: i32) -> str {
+func cg_assign_text(op i32) str {
     if op == OP_ASSIGN {
         return " = "
     }
@@ -217,7 +716,7 @@ fn cg_assign_text(op: i32) -> str {
     return " = "
 }
 
-fn cg_binary_precedence(op: i32) -> i32 {
+func cg_binary_precedence(op i32) i32 {
     if op == OP_OR {
         return 3
     }
@@ -251,84 +750,149 @@ fn cg_binary_precedence(op: i32) -> i32 {
     return 15
 }
 
-fn cg_expr_precedence(e: ZExpr*) -> i32 {
-    if e->kind == EXPR_ASSIGN {
+func cg_expr_precedence(e *ZExpr) i32 {
+    if e.kind == EXPR_ASSIGN {
         return 1
     }
-    if e->kind == EXPR_COND {
+    if e.kind == EXPR_COND {
         return 2
     }
-    if e->kind == EXPR_BINARY {
-        return cg_binary_precedence(e->op)
+    if e.kind == EXPR_BINARY {
+        return cg_binary_precedence(e.op)
     }
-    if e->kind == EXPR_UNARY || e->kind == EXPR_CAST {
+    if e.kind == EXPR_UNARY || e.kind == EXPR_CAST {
         return 13
     }
-    if e->kind == EXPR_POSTFIX || e->kind == EXPR_CALL ||
-       e->kind == EXPR_INDEX || e->kind == EXPR_MEMBER {
+    if e.kind == EXPR_POSTFIX || e.kind == EXPR_CALL ||
+       e.kind == EXPR_INDEX || e.kind == EXPR_MEMBER {
         return 14
     }
     return 15
 }
 
-declare fn cg_expr_prec(g: CodeGen*, e: ZExpr*, min_precedence: i32)
 
-fn cg_emit_type(g: CodeGen*, ty: ZType*, name: str) {
+func cg_emit_type(g *CodeGen, ty *ZType, name str) {
     cg_indent(g)
-    fprintf(g->out, "%s", ty->name)
+    fprintf(g.out, "%s", ty.name)
 
-    local i: i32 = 0
-    while i < ty->pointers {
+    var i i32 = 0
+    for i < ty.pointers {
         cg_text(g, "*")
         i++
     }
 
-    if name ~= nil {
+    if name != nil {
         cg_indent(g)
-        fprintf(g->out, " %s", name)
+        fprintf(g.out, " %s", name)
     }
 
     i = 0
-    while i < ty->dims.count {
+    for i < ty.dims.count {
         cg_text(g, "[")
-        cg_expr_prec(g, ty->dims.items[i], 1)
+        cg_expr_prec(g, ty.dims.items[i], 1)
         cg_text(g, "]")
         i++
     }
 }
 
-fn cg_expr_inner(g: CodeGen*, e: ZExpr*) {
-    if e->kind == EXPR_IDENT {
-        cg_indent(g)
-        fprintf(g->out, "%s", e->ident)
+func cg_member_expr(g *CodeGen, e *ZExpr) {
+    cg_expr_prec(g, e.object, 14)
+    var obj CgType
+    var known bool = cg_infer_expr(g, e.object, &obj)
+    var arrow bool = e.arrow
+    if known && obj.dims == 0 && obj.pointers > 0 {
+        arrow = true
+    }
+    cg_indent(g)
+    if arrow {
+        fprintf(g.out, "->%s", e.field)
+    } else {
+        fprintf(g.out, ".%s", e.field)
+    }
+}
+
+func cg_method_call(g *CodeGen, call *ZExpr) bool {
+    if call == nil || call.callee == nil ||
+       call.callee.kind != EXPR_MEMBER {
+        return false
+    }
+    var obj CgType
+    if ! cg_infer_expr(g, call.callee.object, &obj) {
+        return false
+    }
+    var m *ZDecl = cg_find_method(g, obj, call.callee.field)
+    if m == nil {
+        return false
+    }
+    cg_indent(g)
+    fprintf(g.out, "%s_%s(", m.recv_ty.name, m.name)
+    var recv *ZExpr = call.callee.object
+    if m.recv_ty.pointers > 0 {
+        if obj.pointers > 0 {
+            cg_expr(g, recv)
+        } else {
+            cg_text(g, "&")
+            cg_expr_prec(g, recv, 13)
+        }
+    } else {
+        if obj.pointers > 0 {
+            cg_text(g, "(*")
+            cg_expr(g, recv)
+            cg_text(g, ")")
+        } else {
+            cg_expr(g, recv)
+        }
+    }
+    var i i32 = 0
+    for i < call.args.count {
+        cg_text(g, ", ")
+        cg_expr(g, call.args.items[i])
+        i++
+    }
+    cg_text(g, ")")
+    return true
+}
+
+func cg_expr_inner(g *CodeGen, e *ZExpr) {
+    if e.kind == EXPR_LAMBDA {
+        var name str = cg_lambda_lookup(g, e)
+        if name == nil {
+            name = "_zime_lambda_missing"
+        }
+        cg_text(g, name)
         return
     }
-    if e->kind == EXPR_NUMBER || e->kind == EXPR_STRING ||
-       e->kind == EXPR_CHAR {
+    if e.kind == EXPR_IDENT {
         cg_indent(g)
-        fprintf(g->out, "%s", e->literal)
+        fprintf(g.out, "%s", e.ident)
         return
     }
-    if e->kind == EXPR_TRUE {
+    if e.kind == EXPR_NUMBER || e.kind == EXPR_STRING ||
+       e.kind == EXPR_CHAR {
+        cg_indent(g)
+        fprintf(g.out, "%s", e.literal)
+        return
+    }
+    if e.kind == EXPR_TRUE {
         cg_text(g, "true")
         return
     }
-    if e->kind == EXPR_FALSE {
+    if e.kind == EXPR_FALSE {
         cg_text(g, "false")
         return
     }
-    if e->kind == EXPR_NIL {
+    if e.kind == EXPR_NIL {
         cg_text(g, "nullptr")
         return
     }
-    if e->kind == EXPR_UNARY {
-        local op: i32 = e->op
-        local operand: ZExpr* = e->operand
+    if e.kind == EXPR_UNARY {
+        var op i32 = e.op
+        var operand *ZExpr = e.operand
 
         cg_indent(g)
-        fprintf(g->out, "%s", cg_unary_text(op))
+        fprintf(g.out, "%s", cg_unary_text(op))
 
-        local force_parens: bool = operand->kind == EXPR_UNARY && (op == OP_NEG || op == OP_POS || op == OP_PREINC || op == OP_PREDEC)
+        var force_parens bool = operand.kind == EXPR_UNARY && (op == OP_NEG || op == OP_POS || op == OP_PREINC || op == OP_PREDEC)
 
         if force_parens {
             cg_text(g, "(")
@@ -339,86 +903,83 @@ fn cg_expr_inner(g: CodeGen*, e: ZExpr*) {
         }
         return
     }
-    if e->kind == EXPR_BINARY {
-        local precedence: i32 = cg_binary_precedence(e->op)
-        cg_expr_prec(g, e->left, precedence)
+    if e.kind == EXPR_BINARY {
+        var precedence i32 = cg_binary_precedence(e.op)
+        cg_expr_prec(g, e.left, precedence)
         cg_indent(g)
-        fprintf(g->out, "%s", cg_binary_text(e->op))
-        cg_expr_prec(g, e->right, precedence + 1)
+        fprintf(g.out, "%s", cg_binary_text(e.op))
+        cg_expr_prec(g, e.right, precedence + 1)
         return
     }
-    if e->kind == EXPR_ASSIGN {
-        cg_expr_prec(g, e->target, 1)
+    if e.kind == EXPR_ASSIGN {
+        cg_expr_prec(g, e.target, 1)
         cg_indent(g)
-        fprintf(g->out, "%s", cg_assign_text(e->op))
-        cg_expr_prec(g, e->value, 1)
+        fprintf(g.out, "%s", cg_assign_text(e.op))
+        cg_expr_prec(g, e.value, 1)
         return
     }
-    if e->kind == EXPR_COND {
-        cg_expr_prec(g, e->cond, 3)
+    if e.kind == EXPR_COND {
+        cg_expr_prec(g, e.cond, 3)
         cg_text(g, " ? ")
-        cg_expr_prec(g, e->then_expr, 1)
+        cg_expr_prec(g, e.then_expr, 1)
         cg_text(g, " : ")
-        cg_expr_prec(g, e->else_expr, 2)
+        cg_expr_prec(g, e.else_expr, 2)
         return
     }
-    if e->kind == EXPR_CALL {
-        cg_expr_prec(g, e->callee, 14)
+    if e.kind == EXPR_CALL {
+        if cg_method_call(g, e) {
+            return
+        }
+        cg_expr_prec(g, e.callee, 14)
         cg_text(g, "(")
-        local i: i32 = 0
-        while i < e->args.count {
+        var i i32 = 0
+        for i < e.args.count {
             if i > 0 {
                 cg_text(g, ", ")
             }
-            cg_expr_prec(g, e->args.items[i], 1)
+            cg_expr_prec(g, e.args.items[i], 1)
             i++
         }
         cg_text(g, ")")
         return
     }
-    if e->kind == EXPR_INDEX {
-        cg_expr_prec(g, e->object, 14)
+    if e.kind == EXPR_INDEX {
+        cg_expr_prec(g, e.object, 14)
         cg_text(g, "[")
-        cg_expr_prec(g, e->index_expr, 1)
+        cg_expr_prec(g, e.index_expr, 1)
         cg_text(g, "]")
         return
     }
-    if e->kind == EXPR_MEMBER {
-        cg_expr_prec(g, e->object, 14)
-        cg_indent(g)
-        if e->arrow {
-            fprintf(g->out, "->%s", e->field)
-        } else {
-            fprintf(g->out, ".%s", e->field)
-        }
+    if e.kind == EXPR_MEMBER {
+        cg_member_expr(g, e)
         return
     }
-    if e->kind == EXPR_CAST {
+    if e.kind == EXPR_CAST {
         cg_text(g, "(")
-        cg_emit_type(g, e->ty, nil)
+        cg_emit_type(g, e.ty, nil)
         cg_text(g, ")")
-        cg_expr_prec(g, e->value, 13)
+        cg_expr_prec(g, e.value, 13)
         return
     }
-    if e->kind == EXPR_POSTFIX {
-        cg_expr_prec(g, e->operand, 14)
-        if e->op == OP_POSTINC {
+    if e.kind == EXPR_POSTFIX {
+        cg_expr_prec(g, e.operand, 14)
+        if e.op == OP_POSTINC {
             cg_text(g, "++")
         } else {
             cg_text(g, "--")
         }
         return
     }
-    if e->kind == EXPR_PAREN {
+    if e.kind == EXPR_PAREN {
         cg_text(g, "(")
-        cg_expr_prec(g, e->operand, 1)
+        cg_expr_prec(g, e.operand, 1)
         cg_text(g, ")")
         return
     }
 }
 
-fn cg_expr_prec(g: CodeGen*, e: ZExpr*, min_precedence: i32) {
-    local parens: bool = cg_expr_precedence(e) < min_precedence
+func cg_expr_prec(g *CodeGen, e *ZExpr, min_precedence i32) {
+    var parens bool = cg_expr_precedence(e) < min_precedence
 
     if parens {
         cg_text(g, "(")
@@ -431,61 +992,72 @@ fn cg_expr_prec(g: CodeGen*, e: ZExpr*, min_precedence: i32) {
     }
 }
 
-fn cg_expr(g: CodeGen*, e: ZExpr*) {
+func cg_expr(g *CodeGen, e *ZExpr) {
     cg_expr_prec(g, e, 1)
 }
 
-declare fn cg_stmt(g: CodeGen*, stmt: ZStmt*)
 
-fn cg_stmt_list(g: CodeGen*, list: ZStmtList*) {
-    local i: i32 = 0
-    while i < list->count {
-        cg_stmt(g, list->items[i])
+func cg_stmt_list(g *CodeGen, list *ZStmtList) {
+    var i i32 = 0
+    for i < list.count {
+        cg_stmt(g, list.items[i])
         i++
     }
 }
 
-fn cg_body(g: CodeGen*, body: ZStmtList*) {
+func cg_body(g *CodeGen, body *ZStmtList) {
+    var saved i32 = g.binding_count
     cg_text(g, "{")
-    g->indent = g->indent + 1
+    g.indent = g.indent + 1
     cg_newline(g)
     cg_stmt_list(g, body)
-    g->indent = g->indent - 1
+    g.indent = g.indent - 1
+    g.binding_count = saved
     cg_text(g, "}")
     cg_newline(g)
 }
 
-fn cg_local(g: CodeGen*, stmt: ZStmt*) {
-    local owned: ZgOwnedLocal* = nil
-    if g->ng_plan ~= nil {
-        owned = zg_fn_plan_find(g->ng_plan, stmt->name)
+func cg_local(g *CodeGen, stmt *ZStmt) {
+    var owned *ZgOwnedLocal = nil
+    if g.ng_plan != nil {
+        owned = zg_fn_plan_find(g.ng_plan, stmt.name)
     }
 
-    if stmt->ty ~= nil {
-        cg_emit_type(g, stmt->ty, stmt->name)
+    if stmt.ty != nil {
+        cg_emit_type(g, stmt.ty, stmt.name)
     } else {
         cg_indent(g)
-        fprintf(g->out, "auto %s", stmt->name)
+        fprintf(g.out, "auto %s", stmt.name)
     }
 
-    if owned ~= nil && owned->cleanup && owned->free_fn ~= nil {
+    if owned != nil && owned.cleanup && owned.free_fn != nil {
         cg_indent(g)
-        fprintf(g->out, " __attribute__((cleanup(_ng_%s)))", owned->free_fn)
+        fprintf(g.out, " __attribute__((cleanup(_ng_%s)))", owned.free_fn)
     }
 
-    if stmt->init ~= nil {
+    if stmt.init != nil {
         cg_text(g, " = ")
-        cg_expr(g, stmt->init)
+        cg_expr(g, stmt.init)
     }
 
     cg_text(g, ";")
     cg_newline(g)
+
+    if stmt.ty != nil {
+        var ty CgType = cg_type_of(stmt.ty)
+        cg_bind_push(g, stmt.name, ty)
+    } else if stmt.init != nil {
+        var inferred CgType
+        if cg_infer_expr(g, stmt.init, &inferred) {
+            cg_bind_push(g, stmt.name, inferred)
+        }
+    }
 }
 
-fn cg_if(g: CodeGen*, stmt: ZStmt*) {
-    local i: i32 = 0
-    while i < stmt->branches.count {
-        local branch: ZIfBranch* = &stmt->branches.items[i]
+func cg_if(g *CodeGen, stmt *ZStmt) {
+    var i i32 = 0
+    for i < stmt.branches.count {
+        var branch *ZIfBranch = &stmt.branches.items[i]
 
         if i == 0 {
             cg_text(g, "if (")
@@ -493,135 +1065,135 @@ fn cg_if(g: CodeGen*, stmt: ZStmt*) {
             cg_text(g, "} else if (")
         }
 
-        cg_expr(g, branch->cond)
+        cg_expr(g, branch.cond)
         cg_text(g, ") {")
-        g->indent = g->indent + 1
+        g.indent = g.indent + 1
         cg_newline(g)
-        cg_stmt_list(g, &branch->body)
-        g->indent = g->indent - 1
+        var saved i32 = g.binding_count
+        cg_stmt_list(g, &branch.body)
+        g.binding_count = saved
+        g.indent = g.indent - 1
         i++
     }
 
-    if stmt->has_else {
+    if stmt.has_else {
         cg_text(g, "} else {")
-        g->indent = g->indent + 1
+        g.indent = g.indent + 1
         cg_newline(g)
-        cg_stmt_list(g, &stmt->else_body)
-        g->indent = g->indent - 1
+        var saved i32 = g.binding_count
+        cg_stmt_list(g, &stmt.else_body)
+        g.binding_count = saved
+        g.indent = g.indent - 1
     }
 
     cg_text(g, "}")
     cg_newline(g)
 }
 
-fn cg_while(g: CodeGen*, stmt: ZStmt*) {
+func cg_while(g *CodeGen, stmt *ZStmt) {
     cg_text(g, "while (")
-    cg_expr(g, stmt->cond)
+    cg_expr(g, stmt.cond)
     cg_text(g, ") {")
-    g->indent = g->indent + 1
+    g.indent = g.indent + 1
     cg_newline(g)
-    cg_stmt_list(g, &stmt->body)
-    g->indent = g->indent - 1
+    var saved i32 = g.binding_count
+    cg_stmt_list(g, &stmt.body)
+    g.binding_count = saved
+    g.indent = g.indent - 1
     cg_text(g, "}")
     cg_newline(g)
 }
 
-fn cg_for(g: CodeGen*, stmt: ZStmt*) {
-    local default_type: ZType
-    memset(&default_type, 0, sizeof(ZType))
-    default_type.name = "i32"
-    local ty: ZType* = stmt->ty
-    if ty == nil {
-        ty = &default_type
-    }
-
-    cg_text(g, "for (")
-    cg_emit_type(g, ty, stmt->var)
-    cg_text(g, " = ")
-    cg_expr(g, stmt->start_expr)
-    local cmp: str = "<"
-    if stmt->inclusive {
-        cmp = "<="
-    }
-    cg_indent(g)
-    fprintf(g->out, "; %s %s ", stmt->var, cmp)
-    cg_expr(g, stmt->end_expr)
-    cg_indent(g)
-    fprintf(g->out, "; %s", stmt->var)
-
-    if stmt->step_expr ~= nil {
-        cg_text(g, " += ")
-        cg_expr(g, stmt->step_expr)
-    } else {
-        cg_text(g, "++")
-    }
-
-    cg_text(g, ") {")
-    g->indent = g->indent + 1
+func cg_for(g *CodeGen, stmt *ZStmt) {
+    var outer i32 = g.binding_count
+    cg_text(g, "{")
     cg_newline(g)
-    cg_stmt_list(g, &stmt->body)
-    g->indent = g->indent - 1
+    g.indent = g.indent + 1
+    if stmt.for_init != nil {
+        cg_stmt(g, stmt.for_init)
+    }
+
+    cg_text(g, "for (; ")
+    if stmt.for_cond != nil {
+        cg_expr(g, stmt.for_cond)
+    }
+    cg_text(g, "; ")
+    if stmt.for_post != nil {
+        cg_expr(g, stmt.for_post)
+    }
+    cg_text(g, ") {")
+    g.indent = g.indent + 1
+    cg_newline(g)
+    var saved i32 = g.binding_count
+    cg_stmt_list(g, &stmt.body)
+    g.binding_count = saved
+    g.indent = g.indent - 1
+    cg_text(g, "}")
+    cg_newline(g)
+    g.indent = g.indent - 1
+    g.binding_count = outer
     cg_text(g, "}")
     cg_newline(g)
 }
 
-fn cg_directive(g: CodeGen*, text: str) {
-    fputs(text, g->out)
+func cg_directive(g *CodeGen, text str) {
+    fputs(text, g.out)
 
-    local len: i32 = (i32)strlen(text)
+    var len i32 = (i32)strlen(text)
     if len > 0 && text[len - 1] == '\n' {
-        g->line_start = true
+        g.line_start = true
     } else {
         cg_newline(g)
     }
 }
 
-fn cg_stmt(g: CodeGen*, stmt: ZStmt*) {
-    if stmt->kind == STMT_BLOCK {
-        cg_body(g, &stmt->block)
+func cg_stmt(g *CodeGen, stmt *ZStmt) {
+    cg_source_line(g, stmt.file, stmt.line)
+    if stmt.kind == STMT_BLOCK {
+        cg_body(g, &stmt.block)
         return
     }
-    if stmt->kind == STMT_LOCAL {
+    if stmt.kind == STMT_LOCAL {
         cg_local(g, stmt)
         return
     }
-    if stmt->kind == STMT_EXPR {
-        cg_expr(g, stmt->expr)
+    if stmt.kind == STMT_EXPR {
+        cg_expr(g, stmt.expr)
         cg_text(g, ";")
         cg_newline(g)
         return
     }
-    if stmt->kind == STMT_IF {
+    if stmt.kind == STMT_IF {
         cg_if(g, stmt)
         return
     }
-    if stmt->kind == STMT_WHILE {
+    if stmt.kind == STMT_WHILE {
         cg_while(g, stmt)
         return
     }
-    if stmt->kind == STMT_FOR {
+    if stmt.kind == STMT_FOR {
         cg_for(g, stmt)
         return
     }
-    if stmt->kind == STMT_RETURN {
-        if stmt->ret ~= nil {
-            local owned_name: str = nil
-            if g->ng_plan ~= nil && stmt->ret->kind == EXPR_IDENT {
-                local owned: ZgOwnedLocal* = zg_fn_plan_find(
-                    g->ng_plan, stmt->ret->ident)
-                if owned ~= nil && owned->cleanup {
-                    owned_name = owned->name
+    if stmt.kind == STMT_RETURN {
+        if stmt.ret != nil {
+            var owned_name str = nil
+            if g.ng_plan != nil && stmt.ret.kind == EXPR_IDENT {
+                var owned *ZgOwnedLocal = zg_fn_plan_find(
+                    g.ng_plan, stmt.ret.ident)
+                if owned != nil && owned.cleanup {
+                    owned_name = owned.name
                 }
             }
-            if owned_name ~= nil {
+            if owned_name != nil {
                 cg_indent(g)
-                fprintf(g->out,
+                fprintf(g.out,
                         "{ __typeof__(%s) __ng_ret = %s; %s = nullptr; return __ng_ret; }",
                         owned_name, owned_name, owned_name)
                 cg_newline(g)
             } else {
                 cg_text(g, "return ")
-                cg_expr(g, stmt->ret)
+                cg_expr(g, stmt.ret)
                 cg_text(g, ";")
                 cg_newline(g)
             }
@@ -631,195 +1203,316 @@ fn cg_stmt(g: CodeGen*, stmt: ZStmt*) {
         }
         return
     }
-    if stmt->kind == STMT_BREAK {
+    if stmt.kind == STMT_BREAK {
         cg_text(g, "break;")
         cg_newline(g)
         return
     }
-    if stmt->kind == STMT_CONTINUE {
+    if stmt.kind == STMT_CONTINUE {
         cg_text(g, "continue;")
         cg_newline(g)
         return
     }
-    if stmt->kind == STMT_DIRECTIVE {
-        cg_directive(g, stmt->directive)
+    if stmt.kind == STMT_DIRECTIVE {
+        cg_directive(g, stmt.directive)
         return
     }
 }
 
-fn cg_emit_struct_typedef(g: CodeGen*, name: str) {
-    local i: i32 = 0
-    while i < g->struct_count {
-        if strcmp(g->struct_names[i], name) == 0 {
+func cg_emit_struct_typedef(g *CodeGen, name str) {
+    var i i32 = 0
+    for i < g.struct_count {
+        if strcmp(g.struct_names[i], name) == 0 {
             return
         }
         i++
     }
 
     cg_indent(g)
-    fprintf(g->out, "typedef struct %s %s;", name, name)
+    fprintf(g.out, "typedef struct %s %s;", name, name)
     cg_newline(g)
 
-    if g->struct_count < 64 {
-        g->struct_names[g->struct_count] = name
-        g->struct_count = g->struct_count + 1
+    if g.struct_count < 256 {
+        g.struct_names[g.struct_count] = name
+        g.struct_count = g.struct_count + 1
     }
 }
 
-fn cg_struct(g: CodeGen*, decl: ZDecl*) {
-    local name: str = decl->name
-
-    cg_emit_struct_typedef(g, name)
-
-    if decl->is_forward {
+func cg_struct(g *CodeGen, decl *ZDecl) {
+    if decl.is_forward {
         return
     }
+    var name str = decl.name
 
     cg_indent(g)
-    fprintf(g->out, "struct %s {", name)
-    g->indent = g->indent + 1
+    fprintf(g.out, "struct %s {", name)
+    g.indent = g.indent + 1
     cg_newline(g)
 
-    local i: i32 = 0
-    while i < decl->fields.count {
-        local field: ZField* = &decl->fields.items[i]
-        cg_emit_type(g, field->ty, field->name)
+    var i i32 = 0
+    for i < decl.fields.count {
+        var field *ZField = &decl.fields.items[i]
+        cg_emit_type(g, field.ty, field.name)
         cg_text(g, ";")
         cg_newline(g)
         i++
     }
 
-    g->indent = g->indent - 1
+    g.indent = g.indent - 1
     cg_text(g, "};")
     cg_newline(g)
     cg_blank_line(g)
 }
 
-fn cg_fn(g: CodeGen*, decl: ZDecl*) {
-    local plan: ZgFnPlan* = nil
-    if g->ng_enabled && not decl->is_prototype &&
-       not decl->ng_off {
-        plan = zg_plan_set_find(g->ng_plans, decl->name)
-        if plan ~= nil {
-            local i: i32 = 0
-            while i < plan->count {
-                if plan->locals[i].cleanup && plan->locals[i].free_fn ~= nil {
-                    cg_emit_ng_helper(g, plan->locals[i].free_fn)
+func cg_emit_fn_signature(g *CodeGen, decl *ZDecl) {
+    if decl.ret != nil {
+        cg_emit_type(g, decl.ret, nil)
+    } else {
+        cg_indent(g)
+        fprintf(g.out, "void")
+    }
+    cg_text(g, " ")
+
+    if decl.is_method && decl.recv_ty != nil {
+        cg_indent(g)
+        fprintf(g.out, "%s_%s", decl.recv_ty.name, decl.name)
+    } else {
+        cg_indent(g)
+        fprintf(g.out, "%s", decl.name)
+    }
+
+    cg_text(g, "(")
+    var first bool = true
+    if decl.is_method && decl.recv_ty != nil {
+        if decl.recv_name != nil {
+            cg_emit_type(g, decl.recv_ty, decl.recv_name)
+        } else {
+            cg_emit_type(g, decl.recv_ty, "__recv")
+        }
+        first = false
+    }
+    var i i32 = 0
+    for i < decl.params.count {
+        if ! first {
+            cg_text(g, ", ")
+        }
+        var param *ZParam = &decl.params.items[i]
+        cg_emit_type(g, param.ty, param.name)
+        first = false
+        i++
+    }
+    if first {
+        cg_text(g, "void")
+    }
+    cg_text(g, ")")
+}
+
+func cg_fn_proto(g *CodeGen, decl *ZDecl) {
+    cg_emit_fn_signature(g, decl)
+    cg_text(g, ";")
+    cg_newline(g)
+}
+
+func cg_fn_def(g *CodeGen, decl *ZDecl) {
+    cg_source_line(g, decl.file, decl.line)
+    var plan *ZgFnPlan = nil
+    if g.ng_enabled && ! decl.is_prototype &&
+       ! decl.ng_off {
+        var plan_name str = decl.name
+        var pname_buf [512]char
+        if decl.is_method && decl.recv_ty != nil {
+            snprintf(&pname_buf[0], 512, "%s_%s",
+                     decl.recv_ty.name, decl.name)
+            plan_name = (str)&pname_buf[0]
+        }
+        plan = zg_plan_set_find(g.ng_plans, plan_name)
+        if plan != nil {
+            var i i32 = 0
+            for i < plan.count {
+                if plan.locals[i].cleanup && plan.locals[i].free_fn != nil {
+                    cg_emit_ng_helper(g, plan.locals[i].free_fn)
                 }
                 i++
             }
         }
     }
-    g->ng_plan = plan
+    g.ng_plan = plan
+    g.binding_count = 0
 
-    if decl->ret ~= nil {
-        cg_emit_type(g, decl->ret, decl->name)
-    } else {
-        cg_indent(g)
-        fprintf(g->out, "void %s", decl->name)
-    }
-
-    cg_text(g, "(")
-
-    if decl->params.count == 0 {
-        cg_text(g, "void")
-    } else {
-        local i: i32 = 0
-        while i < decl->params.count {
-            if i > 0 {
-                cg_text(g, ", ")
-            }
-            local param: ZParam* = &decl->params.items[i]
-            cg_emit_type(g, param->ty, param->name)
-            i++
+    if decl.is_method && decl.recv_ty != nil {
+        var rname str = decl.recv_name
+        if rname == nil {
+            rname = "__recv"
         }
+        var rty CgType = cg_type_of(decl.recv_ty)
+        cg_bind_push(g, rname, rty)
+    }
+    var i i32 = 0
+    for i < decl.params.count {
+        var param *ZParam = &decl.params.items[i]
+        var pty CgType = cg_type_of(param.ty)
+        cg_bind_push(g, param.name, pty)
+        i++
     }
 
-    cg_text(g, ")")
-
-    if decl->is_prototype {
+    cg_emit_fn_signature(g, decl)
+    if decl.is_prototype {
         cg_text(g, ";")
         cg_newline(g)
+        g.ng_plan = nil
+        g.binding_count = 0
         return
     }
 
     cg_text(g, " {")
-    g->indent = g->indent + 1
+    g.indent = g.indent + 1
     cg_newline(g)
-    cg_stmt_list(g, &decl->body)
-    g->indent = g->indent - 1
+    cg_stmt_list(g, &decl.body)
+    g.indent = g.indent - 1
     cg_text(g, "}")
     cg_newline(g)
     cg_blank_line(g)
 
-    g->ng_plan = nil
+    g.ng_plan = nil
+    g.binding_count = 0
 }
 
-fn cg_decl(g: CodeGen*, decl: ZDecl*) {
-    if decl->kind == DECL_FN {
-        cg_fn(g, decl)
+func cg_decl(g *CodeGen, decl *ZDecl) {
+    cg_source_line(g, decl.file, decl.line)
+    if decl.kind == DECL_FN {
+        cg_fn_def(g, decl)
         return
     }
-    if decl->kind == DECL_STRUCT {
+    if decl.kind == DECL_STRUCT {
         cg_struct(g, decl)
         return
     }
-    if decl->kind == DECL_TYPE {
+    if decl.kind == DECL_TYPE {
         cg_text(g, "typedef ")
-        cg_emit_type(g, decl->ty, decl->name)
+        cg_emit_type(g, decl.ty, decl.name)
         cg_text(g, ";")
         cg_newline(g)
         return
     }
-    if decl->kind == DECL_CIMPORT {
+    if decl.kind == DECL_CIMPORT {
         cg_indent(g)
-        fprintf(g->out, "#include <%s>", decl->cimport_path)
+        fprintf(g.out, "#include <%s>", decl.cimport_path)
         cg_newline(g)
         return
     }
-    if decl->kind == DECL_IMPORT {
+    if decl.kind == DECL_IMPORT {
         return
     }
-    if decl->kind == DECL_DIRECTIVE {
-        cg_directive(g, decl->directive)
+    if decl.kind == DECL_DIRECTIVE {
+        cg_directive(g, decl.directive)
         return
     }
 }
 
-fn cg_emit_preamble(g: CodeGen*) {
-    fputs("#define _XOPEN_SOURCE 700\n", g->out)
-    fputs("#define _POSIX_C_SOURCE 200809L\n\n", g->out)
-    fputs("#include <stdio.h>\n", g->out)
-    fputs("#include <stdint.h>\n", g->out)
-    fputs("#include <stdbool.h>\n", g->out)
-    fputs("#include <stddef.h>\n\n", g->out)
-
-    fputs("typedef int32_t i32;\n", g->out)
-    fputs("typedef int64_t i64;\n", g->out)
-    fputs("typedef uint32_t u32;\n", g->out)
-    fputs("typedef uint64_t u64;\n", g->out)
-    fputs("typedef uint8_t u8;\n", g->out)
-    fputs("typedef float f32;\n", g->out)
-    fputs("typedef double f64;\n", g->out)
-    fputs("typedef const char* str;\n", g->out)
-    fputs("typedef size_t usize;\n\n", g->out)
-
-    g->line_start = true
+func cg_lambda_signature(g *CodeGen, e *ZExpr, name str, semicolon bool) {
+    if e.lambda_ret != nil {
+        cg_emit_type(g, e.lambda_ret, name)
+    } else {
+        cg_indent(g)
+        fprintf(g.out, "void %s", name)
+    }
+    cg_text(g, "(")
+    if e.lambda_params.count == 0 {
+        cg_text(g, "void")
+    } else {
+        var i i32 = 0
+        for i < e.lambda_params.count {
+            if i > 0 {
+                cg_text(g, ", ")
+            }
+            var param *ZParam = &e.lambda_params.items[i]
+            cg_emit_type(g, param.ty, param.name)
+            i++
+        }
+    }
+    cg_text(g, ")")
+    if semicolon {
+        cg_text(g, ";")
+        cg_newline(g)
+    }
 }
 
-fn cg_transpile_impl(src: str, filename: str, out: FILE*,
-                     ng_enabled: bool, ng_strict: bool,
-                     plan_path: str) -> i32 {
-    local arena: ZArena
+func cg_emit_lambda_decls(g *CodeGen) {
+    var i i32 = 0
+    for i < g.lambda_count {
+        var e *ZExpr = g.lambdas[i]
+        var name str = g.lambda_names[i]
+        cg_text(g, "static ")
+        cg_lambda_signature(g, e, name, true)
+        i++
+    }
+    if g.lambda_count > 0 {
+        cg_newline(g)
+    }
+}
+
+func cg_emit_lambda_defs(g *CodeGen) {
+    var i i32 = 0
+    for i < g.lambda_count {
+        var e *ZExpr = g.lambdas[i]
+        var name str = g.lambda_names[i]
+        g.ng_plan = nil
+        g.binding_count = 0
+        var j i32 = 0
+        for j < e.lambda_params.count {
+            var param *ZParam = &e.lambda_params.items[j]
+            var pty CgType = cg_type_of(param.ty)
+            cg_bind_push(g, param.name, pty)
+            j++
+        }
+        cg_source_line(g, e.file, e.line)
+        cg_text(g, "static ")
+        cg_lambda_signature(g, e, name, false)
+        cg_text(g, " {")
+        g.indent = g.indent + 1
+        cg_newline(g)
+        cg_stmt_list(g, &e.lambda_body)
+        g.indent = g.indent - 1
+        cg_text(g, "}")
+        cg_newline(g)
+        cg_blank_line(g)
+        g.binding_count = 0
+        i++
+    }
+}
+
+func cg_emit_preamble(g *CodeGen) {
+    fputs("#define _XOPEN_SOURCE 700\n", g.out)
+    fputs("#define _POSIX_C_SOURCE 200809L\n\n", g.out)
+    fputs("#include <stdio.h>\n", g.out)
+    fputs("#include <stdint.h>\n", g.out)
+    fputs("#include <stdbool.h>\n", g.out)
+    fputs("#include <stddef.h>\n\n", g.out)
+
+    fputs("typedef int32_t i32;\n", g.out)
+    fputs("typedef int64_t i64;\n", g.out)
+    fputs("typedef uint32_t u32;\n", g.out)
+    fputs("typedef uint64_t u64;\n", g.out)
+    fputs("typedef uint8_t u8;\n", g.out)
+    fputs("typedef float f32;\n", g.out)
+    fputs("typedef double f64;\n", g.out)
+    fputs("typedef const char* str;\n", g.out)
+    fputs("typedef size_t usize;\n\n", g.out)
+
+    g.line_start = true
+}
+
+func cg_transpile_impl(src str, filename str, out *FILE, ng_enabled bool, ng_strict bool, plan_path str) i32 {
+    var arena ZArena
     za_init(&arena)
 
-    local program: ZProgram* = zp_parse_program(src, filename, &arena)
+    var program *ZProgram = zp_parse_program(src, filename, &arena)
     if program == nil {
         za_free(&arena)
         return -1
     }
 
-    local plans: ZgPlanSet* = nil
+    var plans *ZgPlanSet = nil
     if ng_enabled {
         if plan_path == nil {
             fprintf(stderr, "NeiroG: missing analysis plan path\n")
@@ -834,28 +1527,96 @@ fn cg_transpile_impl(src: str, filename: str, out: FILE*,
         }
     }
 
-    local g: CodeGen
+    var g CodeGen
     memset(&g, 0, sizeof(CodeGen))
     g.out = out
     g.line_start = true
     g.filename = filename
+    g.program = program
     g.ng_enabled = ng_enabled
     g.ng_strict = ng_strict
     g.ng_plans = plans
 
+    cg_scan_program(&g, program)
     cg_emit_preamble(&g)
 
-    local i: i32 = 0
-    while i < program->decls.count {
-        cg_decl(&g, program->decls.items[i])
+    var i i32 = 0
+    for i < program.decls.count {
+        var d *ZDecl = program.decls.items[i]
+        if d.kind == DECL_CIMPORT || d.kind == DECL_DIRECTIVE {
+            cg_decl(&g, d)
+        }
         i++
     }
-
-    if not g.line_start {
+    if ! g.line_start {
         cg_newline(&g)
     }
 
-    local failed: bool = g.failed
+    i = 0
+    for i < program.decls.count {
+        var d *ZDecl = program.decls.items[i]
+        if d.kind == DECL_STRUCT {
+            cg_emit_struct_typedef(&g, d.name)
+        }
+        i++
+    }
+    if g.struct_count > 0 {
+        cg_blank_line(&g)
+    }
+
+    i = 0
+    for i < program.decls.count {
+        var d *ZDecl = program.decls.items[i]
+        if d.kind == DECL_TYPE {
+            cg_decl(&g, d)
+        }
+        i++
+    }
+
+    i = 0
+    for i < program.decls.count {
+        var d *ZDecl = program.decls.items[i]
+        if d.kind == DECL_STRUCT {
+            cg_decl(&g, d)
+        }
+        i++
+    }
+
+    i = 0
+    for i < program.decls.count {
+        var d *ZDecl = program.decls.items[i]
+        if d.kind == DECL_FN {
+            cg_fn_proto(&g, d)
+        }
+        i++
+    }
+    cg_emit_lambda_decls(&g)
+    if g.lambda_count > 0 {
+        cg_blank_line(&g)
+    }
+
+    i = 0
+    for i < program.decls.count {
+        var d *ZDecl = program.decls.items[i]
+        if d.kind == DECL_FN && ! d.is_prototype {
+            cg_fn_def(&g, d)
+        }
+        i++
+    }
+    cg_emit_lambda_defs(&g)
+
+    if ! g.line_start {
+        cg_newline(&g)
+    }
+
+    var failed bool = g.failed
+    i = 0
+    for i < g.lambda_count {
+        if g.lambda_names[i] != nil {
+            free((*void)g.lambda_names[i])
+        }
+        i++
+    }
     zg_plan_set_free(plans)
     za_free(&arena)
     if failed {
@@ -864,13 +1625,11 @@ fn cg_transpile_impl(src: str, filename: str, out: FILE*,
     return 0
 }
 
-fn transpile_with_ng_plan(src: str, filename: str, out: FILE*,
-                          ng_enabled: bool, ng_strict: bool,
-                          plan_path: str) -> i32 {
+func transpile_with_ng_plan(src str, filename str, out *FILE, ng_enabled bool, ng_strict bool, plan_path str) i32 {
     return cg_transpile_impl(src, filename, out, ng_enabled,
                              ng_strict, plan_path)
 }
 
-fn transpile(src: str, filename: str, out: FILE*) -> i32 {
+func transpile(src str, filename str, out *FILE) i32 {
     return cg_transpile_impl(src, filename, out, false, false, nil)
 }

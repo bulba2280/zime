@@ -12,30 +12,19 @@ typedef struct {
 } Keyword;
 
 static const Keyword KEYWORDS[] = {
-    { "local",    TOK_LOCAL    },
-    { "fn",       TOK_FN       },
+    { "package",  TOK_PACKAGE  },
+    { "import",   TOK_IMPORT   },
+    { "func",     TOK_FUNC     },
+    { "var",      TOK_VAR      },
     { "if",       TOK_IF       },
-    { "then",     TOK_THEN     },
     { "else",     TOK_ELSE     },
-    { "elseif",   TOK_ELSEIF   },
-    { "while",    TOK_WHILE    },
-    { "do",       TOK_DO       },
     { "for",      TOK_FOR      },
-    { "to",       TOK_TO       },
-    { "until",    TOK_UNTIL    },
-    { "step",     TOK_STEP     },
+    { "range",    TOK_RANGE    },
     { "return",   TOK_RETURN   },
     { "break",    TOK_BREAK    },
     { "continue", TOK_CONTINUE },
-    { "end",      TOK_END      },
-    { "cimport",  TOK_CIMPORT  },
-    { "import",   TOK_IMPORT   },
-    { "struct",   TOK_STRUCT   },
     { "type",     TOK_TYPE     },
-    { "declare",  TOK_DECLARE  },
-    { "and",      TOK_AND      },
-    { "or",       TOK_OR       },
-    { "not",      TOK_NOT      },
+    { "struct",   TOK_STRUCT   },
     { "nil",      TOK_NIL      },
     { "true",     TOK_TRUE     },
     { "false",    TOK_FALSE    },
@@ -87,11 +76,6 @@ static bool is_ident_start(char c) {
 
 static bool is_ident_char(char c) {
     return isalnum((unsigned char)c) || c == '_';
-}
-
-static bool is_expr_end_char(char c) {
-    return isalnum((unsigned char)c) || c == '_' ||
-           c == ')' || c == ']' || c == '"' || c == '\'';
 }
 
 static TokenKind keyword_kind(const char *text, size_t len) {
@@ -246,18 +230,6 @@ static Token lex_number(Lexer *l, const char *start, int line, int col) {
     return make_token(l, TOK_INT, start, line, col);
 }
 
-static bool is_prefix_decrement_context(const Lexer *l) {
-    size_t i = l->pos;
-    while (i > 0 && (l->src[i - 1] == ' ' || l->src[i - 1] == '\t' ||
-                     l->src[i - 1] == '\r'))
-        i--;
-
-    if (i == 0 || l->src[i - 1] == '\n')
-        return true;
-
-    return strchr("=([,{;?:+-*/%&|^!~<>", l->src[i - 1]) != NULL;
-}
-
 static Token lex_operator(Lexer *l, const char *start, int line, int col) {
     char c = peek_char(l, 0);
     char c1 = peek_char(l, 1);
@@ -275,7 +247,7 @@ static Token lex_operator(Lexer *l, const char *start, int line, int col) {
     struct { const char *op; TokenKind kind; } two[] = {
         { "==", TOK_EQ },
         { "!=", TOK_NE },
-        { "~=", TOK_NE },
+        { ":=", TOK_COLONEQ },
         { "<=", TOK_LE },
         { ">=", TOK_GE },
         { "<<", TOK_SHL },
@@ -283,6 +255,7 @@ static Token lex_operator(Lexer *l, const char *start, int line, int col) {
         { "&&", TOK_ANDAND },
         { "||", TOK_OROR },
         { "++", TOK_INCR },
+        { "--", TOK_DECR },
         { "->", TOK_ARROW },
         { "+=", TOK_PLUS_ASSIGN },
         { "-=", TOK_MINUS_ASSIGN },
@@ -381,22 +354,24 @@ Token next_token(Lexer *l) {
             continue;
         }
 
-        if (c == '-' && peek_char(l, 1) == '-') {
-            bool postfix = l->pos > 0 && is_expr_end_char(l->src[l->pos - 1]);
-            bool prefix = !postfix && is_ident_start(peek_char(l, 2)) &&
-                          is_prefix_decrement_context(l);
-
-            if (postfix || prefix) {
-                const char *start = &l->src[l->pos];
-                int line = l->line;
-                int col = l->column;
+        if (c == '/' && peek_char(l, 1) == '*') {
+            int line = l->line;
+            int col = l->column;
+            take_char(l);
+            take_char(l);
+            bool closed = false;
+            while (!at_end(l)) {
+                if (peek_char(l, 0) == '*' && peek_char(l, 1) == '/') {
+                    take_char(l);
+                    take_char(l);
+                    closed = true;
+                    break;
+                }
                 take_char(l);
-                take_char(l);
-                return make_token(l, TOK_DECR, start, line, col);
             }
-
-            while (!at_end(l) && peek_char(l, 0) != '\n')
-                take_char(l);
+            if (!closed)
+                return lex_error(l, &l->src[l->pos], line, col,
+                                 "unterminated block comment");
             continue;
         }
 

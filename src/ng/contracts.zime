@@ -1,133 +1,133 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
 import "std/str"
 import "util"
 
-struct NgContract {
-    name: str
-    returns_alloc: bool
-    free_fn: str
-    nullable: bool
-    returns_borrowed: bool
-    borrows: i32[16]
-    borrow_count: i32
-    sinks: i32[16]
-    sink_count: i32
-    consumes: i32[16]
-    consume_count: i32
-    status: i32
+type NgContract struct {
+    name str
+    returns_alloc bool
+    free_fn str
+    nullable bool
+    returns_borrowed bool
+    borrows [16]i32
+    borrow_count i32
+    sinks [16]i32
+    sink_count i32
+    consumes [16]i32
+    consume_count i32
+    status i32
 }
 
-struct NgContracts {
-    items: NgContract*
-    count: i32
-    cap: i32
-    has_meta: bool
-    meta_build_mtime: i64
-    meta_headers_mtime: i64
-    meta_headers_hash: u64
-    meta_header_count: i64
+type NgContracts struct {
+    items *NgContract
+    count i32
+    cap i32
+    has_meta bool
+    meta_build_mtime i64
+    meta_headers_mtime i64
+    meta_headers_hash u64
+    meta_header_count i64
 }
 
-fn ng_contracts_init(c: NgContracts*) {
+func ng_contracts_init(c *NgContracts) {
     if c == nil {
         return
     }
-    c->items = nil
-    c->count = 0
-    c->cap = 0
-    c->has_meta = false
-    c->meta_build_mtime = 0
-    c->meta_headers_mtime = 0
-    c->meta_headers_hash = 0
-    c->meta_header_count = 0
+    c.items = nil
+    c.count = 0
+    c.cap = 0
+    c.has_meta = false
+    c.meta_build_mtime = 0
+    c.meta_headers_mtime = 0
+    c.meta_headers_hash = 0
+    c.meta_header_count = 0
 }
 
-fn ng_contracts_free(c: NgContracts*) {
+func ng_contracts_free(c *NgContracts) {
     if c == nil {
         return
     }
-    local i: i32 = 0
-    while i < c->count {
-        local item: NgContract* = &c->items[i]
-        if item->name ~= nil {
-            free((void*)item->name)
+    var i i32 = 0
+    for i < c.count {
+        var item *NgContract = &c.items[i]
+        if item.name != nil {
+            free((*void)item.name)
         }
-        if item->free_fn ~= nil {
-            free((void*)item->free_fn)
+        if item.free_fn != nil {
+            free((*void)item.free_fn)
         }
         i++
     }
-    if c->items ~= nil {
-        free((void*)c->items)
+    if c.items != nil {
+        free((*void)c.items)
     }
-    c->items = nil
-    c->count = 0
-    c->cap = 0
+    c.items = nil
+    c.count = 0
+    c.cap = 0
 }
 
-fn ng_contract_find(c: NgContracts*, name: str) -> NgContract* {
+func ng_contract_find(c *NgContracts, name str) *NgContract {
     if c == nil || name == nil {
         return nil
     }
-    local i: i32 = 0
-    while i < c->count {
-        if strcmp(c->items[i].name, name) == 0 {
-            return &c->items[i]
+    var i i32 = 0
+    for i < c.count {
+        if strcmp(c.items[i].name, name) == 0 {
+            return &c.items[i]
         }
         i++
     }
     return nil
 }
 
-fn ng_contract_upsert(c: NgContracts*, name: str) -> NgContract* {
+func ng_contract_upsert(c *NgContracts, name str) *NgContract {
     if c == nil || name == nil {
         return nil
     }
-    local found: NgContract* = ng_contract_find(c, name)
-    if found ~= nil {
+    var found *NgContract = ng_contract_find(c, name)
+    if found != nil {
         return found
     }
-    if c->count == c->cap {
-        local cap: i32 = 32
-        if c->cap > 0 {
-            cap = c->cap * 2
+    if c.count == c.cap {
+        var cap i32 = 32
+        if c.cap > 0 {
+            cap = c.cap * 2
         }
-        local items: NgContract* = (NgContract*)realloc((void*)c->items, (usize)cap * sizeof(NgContract))
+        var items *NgContract = (*NgContract)realloc((*void)c.items, (usize)cap * sizeof(NgContract))
         if items == nil {
             return nil
         }
-        c->items = items
-        c->cap = cap
+        c.items = items
+        c.cap = cap
     }
-    local idx: i32 = c->count
-    c->count++
-    local item: NgContract* = &c->items[idx]
-    item->name = ng_dup(name)
-    if item->name == nil {
-        c->count--
+    var idx i32 = c.count
+    c.count++
+    var item *NgContract = &c.items[idx]
+    item.name = ng_dup(name)
+    if item.name == nil {
+        c.count--
         return nil
     }
-    item->returns_alloc = false
-    item->free_fn = nil
-    item->nullable = false
-    item->returns_borrowed = false
-    item->borrow_count = 0
-    item->sink_count = 0
-    item->consume_count = 0
-    item->status = 0
+    item.returns_alloc = false
+    item.free_fn = nil
+    item.nullable = false
+    item.returns_borrowed = false
+    item.borrow_count = 0
+    item.sink_count = 0
+    item.consume_count = 0
+    item.status = 0
     return item
 }
 
-fn ng_list_add(list: i32*, count: i32*, value: i32) {
+func ng_list_add(list *i32, count *i32, value i32) {
     if list == nil || count == nil || value < 0 || value >= 16 {
         return
     }
-    local n: i32 = count[0]
-    local i: i32 = 0
-    while i < n {
+    var n i32 = count[0]
+    var i i32 = 0
+    for i < n {
         if list[i] == value {
             return
         }
@@ -139,56 +139,56 @@ fn ng_list_add(list: i32*, count: i32*, value: i32) {
     }
 }
 
-fn ng_contract_add_alloc(c: NgContracts*, name: str, free_fn: str, nullable: bool) {
-    local item: NgContract* = ng_contract_upsert(c, name)
+func ng_contract_add_alloc(c *NgContracts, name str, free_fn str, nullable bool) {
+    var item *NgContract = ng_contract_upsert(c, name)
     if item == nil {
         return
     }
-    if not item->returns_alloc || item->free_fn == nil {
-        item->returns_alloc = true
-        if free_fn ~= nil {
-            if item->free_fn ~= nil {
-                free((void*)item->free_fn)
+    if ! item.returns_alloc || item.free_fn == nil {
+        item.returns_alloc = true
+        if free_fn != nil {
+            if item.free_fn != nil {
+                free((*void)item.free_fn)
             }
-            item->free_fn = ng_dup(free_fn)
+            item.free_fn = ng_dup(free_fn)
         }
     }
     if nullable {
-        item->nullable = true
+        item.nullable = true
     }
 }
 
-fn ng_contract_add_consumes(c: NgContracts*, name: str, idx: i32) {
-    local item: NgContract* = ng_contract_upsert(c, name)
+func ng_contract_add_consumes(c *NgContracts, name str, idx i32) {
+    var item *NgContract = ng_contract_upsert(c, name)
     if item == nil {
         return
     }
-    ng_list_add(&item->consumes[0], &item->consume_count, idx)
+    ng_list_add(&item.consumes[0], &item.consume_count, idx)
 }
 
-fn ng_contract_add_sinks(c: NgContracts*, name: str, idx: i32) {
-    local item: NgContract* = ng_contract_upsert(c, name)
+func ng_contract_add_sinks(c *NgContracts, name str, idx i32) {
+    var item *NgContract = ng_contract_upsert(c, name)
     if item == nil {
         return
     }
-    ng_list_add(&item->sinks[0], &item->sink_count, idx)
+    ng_list_add(&item.sinks[0], &item.sink_count, idx)
 }
 
-fn ng_contract_add_borrows(c: NgContracts*, name: str, idx: i32) {
-    local item: NgContract* = ng_contract_upsert(c, name)
+func ng_contract_add_borrows(c *NgContracts, name str, idx i32) {
+    var item *NgContract = ng_contract_upsert(c, name)
     if item == nil {
         return
     }
-    ng_list_add(&item->borrows[0], &item->borrow_count, idx)
+    ng_list_add(&item.borrows[0], &item.borrow_count, idx)
 }
 
-fn ng_contract_has_sink(c: NgContract*, idx: i32) -> bool {
+func ng_contract_has_sink(c *NgContract, idx i32) bool {
     if c == nil {
         return false
     }
-    local i: i32 = 0
-    while i < c->sink_count {
-        if c->sinks[i] == idx {
+    var i i32 = 0
+    for i < c.sink_count {
+        if c.sinks[i] == idx {
             return true
         }
         i++
@@ -196,13 +196,13 @@ fn ng_contract_has_sink(c: NgContract*, idx: i32) -> bool {
     return false
 }
 
-fn ng_contract_has_consume(c: NgContract*, idx: i32) -> bool {
+func ng_contract_has_consume(c *NgContract, idx i32) bool {
     if c == nil {
         return false
     }
-    local i: i32 = 0
-    while i < c->consume_count {
-        if c->consumes[i] == idx {
+    var i i32 = 0
+    for i < c.consume_count {
+        if c.consumes[i] == idx {
             return true
         }
         i++
@@ -210,13 +210,13 @@ fn ng_contract_has_consume(c: NgContract*, idx: i32) -> bool {
     return false
 }
 
-fn ng_contract_has_borrow(c: NgContract*, idx: i32) -> bool {
+func ng_contract_has_borrow(c *NgContract, idx i32) bool {
     if c == nil {
         return false
     }
-    local i: i32 = 0
-    while i < c->borrow_count {
-        if c->borrows[i] == idx {
+    var i i32 = 0
+    for i < c.borrow_count {
+        if c.borrows[i] == idx {
             return true
         }
         i++
@@ -224,41 +224,41 @@ fn ng_contract_has_borrow(c: NgContract*, idx: i32) -> bool {
     return false
 }
 
-fn ng_parse_arg_list(part: str, list: i32*, count: i32*) -> bool {
+func ng_parse_arg_list(part str, list *i32, count *i32) bool {
     if part == nil || list == nil || count == nil {
         return false
     }
-    local open: str = strchr(part, '(')
+    var open str = strchr(part, '(')
     if open == nil {
         return false
     }
-    local close: str = strchr(open + 1, ')')
+    var close str = strchr(open + 1, ')')
     if close == nil {
         return false
     }
-    local len: i32 = (i32)(close - open - 1)
+    var len i32 = (i32)(close - open - 1)
     if len < 0 {
         return false
     }
-    local buf: char[256]
+    var buf [256]char
     if len > 255 {
         len = 255
     }
     memcpy(&buf[0], open + 1, (usize)len)
     buf[len] = 0
-    local p: i32 = 0
-    while p < len {
-        while p < len && (ng_is_space((i32)buf[p]) || buf[p] == ',') {
+    var p i32 = 0
+    for p < len {
+        for p < len && (ng_is_space((i32)buf[p]) || buf[p] == ',') {
             p++
         }
         if p >= len {
             break
         }
-        if not ng_is_digit((i32)buf[p]) {
+        if ! ng_is_digit((i32)buf[p]) {
             return false
         }
-        local value: i32 = 0
-        while p < len && ng_is_digit((i32)buf[p]) {
+        var value i32 = 0
+        for p < len && ng_is_digit((i32)buf[p]) {
             value = value * 10 + ((i32)buf[p] - 48)
             p++
         }
@@ -267,44 +267,44 @@ fn ng_parse_arg_list(part: str, list: i32*, count: i32*) -> bool {
     return true
 }
 
-fn ng_parse_rule_body(c: NgContract*, body_in: char*) {
+func ng_parse_rule_body(c *NgContract, body_in *char) {
     if c == nil || body_in == nil {
         return
     }
-    local body: char* = ng_trim_inplace(body_in)
+    var body *char = ng_trim_inplace(body_in)
     if body[0] == 0 {
         return
     }
-    local arrow: char* = (char*)strstr((str)body, "->")
-    if arrow ~= nil {
+    var arrow *char = (*char)strstr((str)body, "->")
+    if arrow != nil {
         arrow[0] = 0
-        local left: char* = ng_trim_inplace(body)
-        local right: char* = ng_trim_inplace(arrow + 2)
+        var left *char = ng_trim_inplace(body)
+        var right *char = ng_trim_inplace(arrow + 2)
         if strcmp((str)left, "alloc") != 0 {
             return
         }
-        local rest: char* = nil
-        local comma: char* = (char*)strchr((str)right, ',')
-        if comma ~= nil {
+        var rest *char = nil
+        var comma *char = (*char)strchr((str)right, ',')
+        if comma != nil {
             comma[0] = 0
             rest = ng_trim_inplace(comma + 1)
         }
         right = ng_trim_inplace(right)
-        if right[0] ~= 0 {
-            if c->free_fn ~= nil {
-                free((void*)c->free_fn)
+        if right[0] != 0 {
+            if c.free_fn != nil {
+                free((*void)c.free_fn)
             }
-            c->free_fn = ng_dup((str)right)
-            c->returns_alloc = true
+            c.free_fn = ng_dup((str)right)
+            c.returns_alloc = true
         }
-        while rest ~= nil && rest[0] ~= 0 {
-            local next: char* = (char*)strchr((str)rest, ',')
-            if next ~= nil {
+        for rest != nil && rest[0] != 0 {
+            var next *char = (*char)strchr((str)rest, ',')
+            if next != nil {
                 next[0] = 0
             }
-            local flag: char* = ng_trim_inplace(rest)
+            var flag *char = ng_trim_inplace(rest)
             if strcmp((str)flag, "nullable") == 0 {
-                c->nullable = true
+                c.nullable = true
             }
             if next == nil {
                 break
@@ -314,16 +314,16 @@ fn ng_parse_rule_body(c: NgContract*, body_in: char*) {
         return
     }
 
-    local p: char* = body
-    while p[0] ~= 0 {
-        local part: char* = p
-        local in_parens: bool = false
-        while p[0] ~= 0 {
+    var p *char = body
+    for p[0] != 0 {
+        var part *char = p
+        var in_parens bool = false
+        for p[0] != 0 {
             if p[0] == '(' {
                 in_parens = true
-            } elseif p[0] == ')' {
+            } else if p[0] == ')' {
                 in_parens = false
-            } elseif p[0] == ',' && not in_parens {
+            } else if p[0] == ',' && ! in_parens {
                 break
             }
             p++
@@ -334,15 +334,15 @@ fn ng_parse_rule_body(c: NgContract*, body_in: char*) {
         }
         part = ng_trim_inplace(part)
         if strcmp((str)part, "returns_borrowed") == 0 {
-            c->returns_borrowed = true
-        } elseif strcmp((str)part, "nullable") == 0 {
-            c->nullable = true
-        } elseif str_starts_with((str)part, "borrows(") {
-            ng_parse_arg_list((str)part, &c->borrows[0], &c->borrow_count)
-        } elseif str_starts_with((str)part, "sinks(") {
-            ng_parse_arg_list((str)part, &c->sinks[0], &c->sink_count)
-        } elseif str_starts_with((str)part, "consumes(") {
-            ng_parse_arg_list((str)part, &c->consumes[0], &c->consume_count)
+            c.returns_borrowed = true
+        } else if strcmp((str)part, "nullable") == 0 {
+            c.nullable = true
+        } else if str_starts_with((str)part, "borrows(") {
+            ng_parse_arg_list((str)part, &c.borrows[0], &c.borrow_count)
+        } else if str_starts_with((str)part, "sinks(") {
+            ng_parse_arg_list((str)part, &c.sinks[0], &c.sink_count)
+        } else if str_starts_with((str)part, "consumes(") {
+            ng_parse_arg_list((str)part, &c.consumes[0], &c.consume_count)
         }
         if p[0] == 0 {
             break
@@ -350,33 +350,33 @@ fn ng_parse_rule_body(c: NgContract*, body_in: char*) {
     }
 }
 
-fn ng_contracts_load(path: str, out: NgContracts*) -> i32 {
+func ng_contracts_load(path str, out *NgContracts) i32 {
     ng_contracts_init(out)
-    local f: FILE* = fopen(path, "r")
+    var f *FILE = fopen(path, "r")
     if f == nil {
         return -1
     }
-    local line: char[8192]
-    while fgets(&line[0], 8192, f) ~= nil {
-        local text: char* = ng_trim_inplace(&line[0])
+    var line [8192]char
+    for fgets(&line[0], 8192, f) != nil {
+        var text *char = ng_trim_inplace(&line[0])
         if text[0] == 0 {
             continue
         }
         if text[0] == '#' {
             if str_starts_with((str)text, "# meta ") {
-                local meta: char* = ng_trim_inplace(text + 6)
+                var meta *char = ng_trim_inplace(text + 6)
                 if str_starts_with((str)meta, "build_mtime ") {
-                    out->meta_build_mtime = strtoll(meta + 12, nil, 10)
-                    out->has_meta = true
-                } elseif str_starts_with((str)meta, "headers_mtime ") {
-                    out->meta_headers_mtime = strtoll(meta + 14, nil, 10)
-                    out->has_meta = true
-                } elseif str_starts_with((str)meta, "headers_hash ") {
-                    out->meta_headers_hash = (u64)strtoull(meta + 13, nil, 10)
-                    out->has_meta = true
-                } elseif str_starts_with((str)meta, "header_count ") {
-                    out->meta_header_count = strtoll(meta + 13, nil, 10)
-                    out->has_meta = true
+                    out.meta_build_mtime = strtoll(meta + 12, nil, 10)
+                    out.has_meta = true
+                } else if str_starts_with((str)meta, "headers_mtime ") {
+                    out.meta_headers_mtime = strtoll(meta + 14, nil, 10)
+                    out.has_meta = true
+                } else if str_starts_with((str)meta, "headers_hash ") {
+                    out.meta_headers_hash = (u64)strtoull(meta + 13, nil, 10)
+                    out.has_meta = true
+                } else if str_starts_with((str)meta, "header_count ") {
+                    out.meta_header_count = strtoll(meta + 13, nil, 10)
+                    out.has_meta = true
                 }
             }
             continue
@@ -385,14 +385,14 @@ fn ng_contracts_load(path: str, out: NgContracts*) -> i32 {
             continue
         }
 
-        local status: i32 = 0
-        local comment: char* = (char*)strchr((str)text, '#')
-        if comment ~= nil {
+        var status i32 = 0
+        var comment *char = (*char)strchr((str)text, '#')
+        if comment != nil {
             comment[0] = 0
-            local note: char* = ng_trim_inplace(comment + 1)
-            if strstr((str)note, "conflict") ~= nil {
+            var note *char = ng_trim_inplace(comment + 1)
+            if strstr((str)note, "conflict") != nil {
                 status = 2
-            } elseif strstr((str)note, "verified") ~= nil {
+            } else if strstr((str)note, "verified") != nil {
                 status = 1
             }
             text = ng_trim_inplace(text)
@@ -400,33 +400,33 @@ fn ng_contracts_load(path: str, out: NgContracts*) -> i32 {
         if text[0] == 0 {
             continue
         }
-        local eq: char* = (char*)strchr((str)text, '=')
+        var eq *char = (*char)strchr((str)text, '=')
         if eq == nil {
             continue
         }
         eq[0] = 0
-        local name: char* = ng_trim_inplace(text)
-        local body: char* = eq + 1
+        var name *char = ng_trim_inplace(text)
+        var body *char = eq + 1
         if name[0] == 0 {
             continue
         }
-        local item: NgContract* = ng_contract_upsert(out, (str)name)
+        var item *NgContract = ng_contract_upsert(out, (str)name)
         if item == nil {
             continue
         }
         ng_parse_rule_body(item, body)
         if status != 0 {
-            item->status = status
+            item.status = status
         }
     }
     fclose(f)
     return 0
 }
 
-fn ng_print_arg_list(out: FILE*, list: i32*, count: i32) {
+func ng_print_arg_list(out *FILE, list *i32, count i32) {
     fputc('(', out)
-    local i: i32 = 0
-    while i < count {
+    var i i32 = 0
+    for i < count {
         if i > 0 {
             fputs(", ", out)
         }
@@ -436,65 +436,65 @@ fn ng_print_arg_list(out: FILE*, list: i32*, count: i32) {
     fputc(')', out)
 }
 
-fn ng_print_status(out: FILE*, status: i32) {
+func ng_print_status(out *FILE, status i32) {
     if status == 1 {
         fputs("  # verified", out)
-    } elseif status == 2 {
+    } else if status == 2 {
         fputs("  # conflict", out)
     }
 }
 
-fn ng_contracts_print(c: NgContracts*, out: FILE*) {
+func ng_contracts_print(c *NgContracts, out *FILE) {
     if out == nil {
         out = stdout
     }
-    local i: i32 = 0
-    while i < c->count {
-        local item: NgContract* = &c->items[i]
-        local wrote: bool = false
-        if item->returns_alloc && item->free_fn ~= nil {
-            fprintf(out, "%s = alloc -> %s", item->name, item->free_fn)
-            if item->nullable {
+    var i i32 = 0
+    for i < c.count {
+        var item *NgContract = &c.items[i]
+        var wrote bool = false
+        if item.returns_alloc && item.free_fn != nil {
+            fprintf(out, "%s = alloc -> %s", item.name, item.free_fn)
+            if item.nullable {
                 fputs(", nullable", out)
             }
-            ng_print_status(out, item->status)
+            ng_print_status(out, item.status)
             fputc('\n', out)
             wrote = true
         }
-        local has_other: bool = item->returns_borrowed || item->borrow_count > 0 || item->sink_count > 0
+        var has_other bool = item.returns_borrowed || item.borrow_count > 0 || item.sink_count > 0
         if has_other {
-            fprintf(out, "%s = ", item->name)
-            local first: bool = true
-            if item->returns_borrowed {
+            fprintf(out, "%s = ", item.name)
+            var first bool = true
+            if item.returns_borrowed {
                 fputs("returns_borrowed", out)
                 first = false
             }
-            if item->borrow_count > 0 {
-                if not first {
+            if item.borrow_count > 0 {
+                if ! first {
                     fputs(", ", out)
                 }
                 fputs("borrows", out)
-                ng_print_arg_list(out, &item->borrows[0], item->borrow_count)
+                ng_print_arg_list(out, &item.borrows[0], item.borrow_count)
                 first = false
             }
-            if item->sink_count > 0 {
-                if not first {
+            if item.sink_count > 0 {
+                if ! first {
                     fputs(", ", out)
                 }
                 fputs("sinks", out)
-                ng_print_arg_list(out, &item->sinks[0], item->sink_count)
+                ng_print_arg_list(out, &item.sinks[0], item.sink_count)
             }
-            if not wrote {
-                ng_print_status(out, item->status)
+            if ! wrote {
+                ng_print_status(out, item.status)
             }
             fputc('\n', out)
             wrote = true
         }
-        if item->consume_count > 0 {
-            fprintf(out, "%s = consumes", item->name)
-            ng_print_arg_list(out, &item->consumes[0], item->consume_count)
-            if not wrote {
-                ng_print_status(out, item->status)
+        if item.consume_count > 0 {
+            fprintf(out, "%s = consumes", item.name)
+            ng_print_arg_list(out, &item.consumes[0], item.consume_count)
+            if ! wrote {
+                ng_print_status(out, item.status)
             }
             fputc('\n', out)
         }
@@ -502,27 +502,27 @@ fn ng_contracts_print(c: NgContracts*, out: FILE*) {
     }
 }
 
-fn ng_contracts_save(path: str, c: NgContracts*) -> i32 {
-    local f: FILE* = fopen(path, "w")
+func ng_contracts_save(path str, c *NgContracts) i32 {
+    var f *FILE = fopen(path, "w")
     if f == nil {
         return -1
     }
     fputs("# zime ng contracts\n", f)
-    if c->has_meta {
-        fprintf(f, "# meta build_mtime %lld\n", (long long)c->meta_build_mtime)
-        fprintf(f, "# meta headers_mtime %lld\n", (long long)c->meta_headers_mtime)
-        fprintf(f, "# meta headers_hash %llu\n", (unsigned long long)c->meta_headers_hash)
-        fprintf(f, "# meta header_count %lld\n", (long long)c->meta_header_count)
+    if c.has_meta {
+        fprintf(f, "# meta build_mtime %lld\n", (long long)c.meta_build_mtime)
+        fprintf(f, "# meta headers_mtime %lld\n", (long long)c.meta_headers_mtime)
+        fprintf(f, "# meta headers_hash %llu\n", (unsigned long long)c.meta_headers_hash)
+        fprintf(f, "# meta header_count %lld\n", (long long)c.meta_header_count)
     }
     ng_contracts_print(c, f)
-    local rc: i32 = fclose(f)
+    var rc i32 = fclose(f)
     if rc == 0 {
         return 0
     }
     return -1
 }
 
-fn ng_name_is_free_fn(c: NgContracts*, name: str) -> bool {
+func ng_name_is_free_fn(c *NgContracts, name str) bool {
     if name == nil {
         return false
     }
@@ -535,9 +535,9 @@ fn ng_name_is_free_fn(c: NgContracts*, name: str) -> bool {
     if c == nil {
         return false
     }
-    local i: i32 = 0
-    while i < c->count {
-        if c->items[i].free_fn ~= nil && strcmp(c->items[i].free_fn, name) == 0 {
+    var i i32 = 0
+    for i < c.count {
+        if c.items[i].free_fn != nil && strcmp(c.items[i].free_fn, name) == 0 {
             return true
         }
         i++
@@ -545,30 +545,103 @@ fn ng_name_is_free_fn(c: NgContracts*, name: str) -> bool {
     return false
 }
 
-fn ng_add_builtin_sink(c: NgContracts*, name: str, idx: i32) {
+func ng_add_builtin_sink(c *NgContracts, name str, idx i32) {
     ng_contract_add_sinks(c, name, idx)
 }
 
-fn ng_contracts_seed(c: NgContracts*) {
+func ng_contracts_seed(c *NgContracts) {
     ng_contract_add_alloc(c, "malloc", "free", true)
     ng_contract_add_alloc(c, "calloc", "free", true)
     ng_contract_add_alloc(c, "realloc", "free", true)
+    ng_contract_add_alloc(c, "aligned_alloc", "free", true)
+    ng_contract_add_alloc(c, "memalign", "free", true)
+    ng_contract_add_alloc(c, "valloc", "free", true)
     ng_contract_add_alloc(c, "strdup", "free", true)
     ng_contract_add_alloc(c, "strndup", "free", true)
     ng_contract_add_alloc(c, "fopen", "fclose", true)
     ng_contract_add_alloc(c, "fdopen", "fclose", true)
     ng_contract_add_alloc(c, "freopen", "fclose", true)
+    ng_contract_add_alloc(c, "tmpfile", "fclose", true)
+    ng_contract_add_alloc(c, "popen", "pclose", true)
+    ng_contract_add_alloc(c, "opendir", "closedir", true)
+    ng_contract_add_alloc(c, "dlopen", "dlclose", true)
     ng_contract_add_alloc(c, "g_malloc", "g_free", true)
     ng_contract_add_alloc(c, "g_malloc0", "g_free", true)
+    ng_contract_add_alloc(c, "g_try_malloc", "g_free", true)
+    ng_contract_add_alloc(c, "g_try_malloc0", "g_free", true)
+    ng_contract_add_alloc(c, "g_malloc_n", "g_free", true)
+    ng_contract_add_alloc(c, "g_malloc0_n", "g_free", true)
     ng_contract_add_alloc(c, "g_realloc", "g_free", true)
+    ng_contract_add_alloc(c, "g_realloc_n", "g_free", true)
     ng_contract_add_alloc(c, "g_strdup", "g_free", true)
     ng_contract_add_alloc(c, "g_strndup", "g_free", true)
+    ng_contract_add_alloc(c, "g_strdup_printf", "g_free", true)
     ng_contract_add_alloc(c, "g_strconcat", "g_free", true)
     ng_contract_add_alloc(c, "g_strjoin", "g_free", true)
     ng_contract_add_alloc(c, "g_shell_quote", "g_free", true)
+    ng_contract_add_alloc(c, "g_bytes_new", "g_bytes_unref", true)
+    ng_contract_add_alloc(c, "g_error_new", "g_error_free", true)
+    ng_contract_add_alloc(c, "g_key_file_new", "g_key_file_free", true)
+    ng_contract_add_alloc(c, "g_variant_ref", "g_variant_unref", true)
+    ng_contract_add_alloc(c, "g_variant_new", "g_variant_unref", true)
+    ng_contract_add_alloc(c, "g_object_new", "g_object_unref", true)
+    ng_contract_add_alloc(c, "cairo_image_surface_create", "cairo_surface_destroy", true)
+    ng_contract_add_alloc(c, "cairo_create", "cairo_destroy", true)
     ng_contract_add_alloc(c, "jsc_value_to_string", "g_free", true)
+    ng_contract_add_alloc(c, "io_read_line", "free", true)
+    ng_contract_add_alloc(c, "io_read_all", "free", true)
+    ng_contract_add_alloc(c, "io_prompt", "free", true)
+    ng_contract_add_alloc(c, "str_clone", "free", true)
+    ng_contract_add_alloc(c, "str_slice", "free", true)
+    ng_contract_add_alloc(c, "str_trim", "free", true)
+    ng_contract_add_alloc(c, "str_from_i32", "free", true)
+    ng_contract_add_alloc(c, "str_from_i64", "free", true)
+    ng_contract_add_alloc(c, "str_from_f64", "free", true)
+    ng_contract_add_alloc(c, "time_format", "free", true)
+    ng_contract_add_alloc(c, "time_format_at", "free", true)
+    ng_contract_add_alloc(c, "time_format_utc_at", "free", true)
+    ng_contract_add_alloc(c, "time_iso", "free", true)
+    ng_contract_add_alloc(c, "time_date", "free", true)
+    ng_contract_add_alloc(c, "path_join", "free", true)
+    ng_contract_add_alloc(c, "path_basename", "free", true)
+    ng_contract_add_alloc(c, "path_dirname", "free", true)
+    ng_contract_add_alloc(c, "path_extension", "free", true)
+    ng_contract_add_alloc(c, "path_stem", "free", true)
+    ng_contract_add_alloc(c, "path_normalize", "free", true)
+    ng_contract_add_alloc(c, "env_cwd", "free", true)
+    ng_contract_add_alloc(c, "browser_url_encode", "free", true)
+    ng_contract_add_alloc(c, "browser_url_decode", "free", true)
+    ng_contract_add_alloc(c, "browser_html_escape", "free", true)
+    ng_contract_add_alloc(c, "browser_query_value", "free", true)
+    ng_contract_add_alloc(c, "json_stringify", "free", true)
+    ng_contract_add_alloc(c, "strvec_join", "free", true)
+    ng_contract_add_alloc(c, "json_parse", "json_free", true)
+    ng_contract_add_alloc(c, "json_parse_ex", "json_free", true)
+    ng_contract_add_alloc(c, "json_new_null", "json_free", true)
+    ng_contract_add_alloc(c, "json_new_bool", "json_free", true)
+    ng_contract_add_alloc(c, "json_new_number", "json_free", true)
+    ng_contract_add_alloc(c, "json_new_string", "json_free", true)
+    ng_contract_add_alloc(c, "json_new_array", "json_free", true)
+    ng_contract_add_alloc(c, "json_new_object", "json_free", true)
     ng_contract_add_consumes(c, "free", 0)
     ng_contract_add_consumes(c, "g_free", 0)
     ng_contract_add_consumes(c, "fclose", 0)
+    ng_contract_add_consumes(c, "pclose", 0)
+    ng_contract_add_consumes(c, "closedir", 0)
+    ng_contract_add_consumes(c, "dlclose", 0)
+    ng_contract_add_consumes(c, "g_bytes_unref", 0)
+    ng_contract_add_consumes(c, "g_error_free", 0)
+    ng_contract_add_consumes(c, "g_key_file_free", 0)
+    ng_contract_add_consumes(c, "g_variant_unref", 0)
+    ng_contract_add_consumes(c, "g_object_unref", 0)
+    ng_contract_add_consumes(c, "cairo_surface_destroy", 0)
+    ng_contract_add_consumes(c, "cairo_destroy", 0)
+    ng_contract_add_consumes(c, "json_free", 0)
+    ng_contract_add_consumes(c, "path_free", 0)
+    ng_contract_add_consumes(c, "env_free", 0)
+    ng_contract_add_consumes(c, "browser_free", 0)
+    ng_contract_add_consumes(c, "str_free", 0)
     ng_add_builtin_sink(c, "gtk_container_add", 1)
+    ng_add_builtin_sink(c, "json_array_push", 1)
+    ng_add_builtin_sink(c, "json_object_set", 2)
 }

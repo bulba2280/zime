@@ -1,9 +1,10 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "unistd.h"
-cimport "sys/wait.h"
-cimport "sys/stat.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
+import c "sys/wait.h"
+import c "sys/stat.h"
+import c "dirent.h"
 
 import "std/str"
 import "util"
@@ -13,52 +14,52 @@ import "scan"
 import "analyze"
 import "ast"
 
-fn driver_has_layout(dir: str) -> bool {
+func driver_has_layout(dir str) bool {
     if dir == nil || dir[0] == 0 {
         return false
     }
-    local p: str = ng_path_join(dir, "std")
-    local ok: bool = ng_file_exists(p)
-    if p ~= nil {
-        free((void*)p)
+    var p str = ng_path_join(dir, "std")
+    var ok bool = ng_file_exists(p)
+    if p != nil {
+        free((*void)p)
     }
     if ok {
         return true
     }
     p = ng_path_join(dir, "vendor")
     ok = ng_file_exists(p)
-    if p ~= nil {
-        free((void*)p)
+    if p != nil {
+        free((*void)p)
     }
     if ok {
         return true
     }
     p = ng_path_join(dir, "include")
     ok = ng_file_exists(p)
-    if p ~= nil {
-        free((void*)p)
+    if p != nil {
+        free((*void)p)
     }
     return ok
 }
 
-fn driver_dirname(path: str) -> str {
+func driver_dirname(path str) str {
     if path == nil {
         return nil
     }
-    local slash: char* = (char*)strrchr((str)path, '/')
+    var slash *char = (*char)strrchr((str)path, '/')
     if slash == nil {
         return ng_dup(".")
     }
     if slash == path {
         return ng_dup("/")
     }
-    local n: i32 = (i32)(slash - path)
+    var n i32 = (i32)(slash - path)
     return ng_strndup(path, n)
 }
 
-fn driver_exe_dir() -> str {
-    local buf: char[4096]
-    local n: i64 = (i64)readlink("/proc/self/exe", &buf[0], 4095)
+func driver_exe_dir() str {
+    var buf [4096]char
+    var n i64 = (i64)readlink("/proc/self/exe", &buf[0], 4095)
     if n <= 0 {
         return nil
     }
@@ -66,50 +67,50 @@ fn driver_exe_dir() -> str {
     return driver_dirname((str)&buf[0])
 }
 
-fn driver_home() -> str {
-    local env: str = getenv("ZIME_HOME")
-    if env ~= nil && env[0] ~= 0 {
+func driver_home() str {
+    var env str = getenv("ZIME_HOME")
+    if env != nil && env[0] != 0 {
         return ng_dup(env)
     }
-    local dir: str = driver_exe_dir()
+    var dir str = driver_exe_dir()
     if dir == nil {
         return nil
     }
     if driver_has_layout(dir) {
         return dir
     }
-    local parent: str = driver_dirname(dir)
-    if parent ~= nil && driver_has_layout(parent) {
-        free((void*)dir)
+    var parent str = driver_dirname(dir)
+    if parent != nil && driver_has_layout(parent) {
+        free((*void)dir)
         return parent
     }
-    if parent ~= nil {
-        free((void*)parent)
+    if parent != nil {
+        free((*void)parent)
     }
     return dir
 }
 
-fn driver_find_zime() -> str {
-    local home: str = driver_home()
-    if home ~= nil {
-        local cand: str = ng_path_join(home, "bin/zime")
-        free((void*)home)
-        if cand ~= nil && ng_file_exists(cand) {
+func driver_find_zime() str {
+    var home str = driver_home()
+    if home != nil {
+        var cand str = ng_path_join(home, "bin/zime")
+        free((*void)home)
+        if cand != nil && ng_file_exists(cand) {
             return cand
         }
-        if cand ~= nil {
-            free((void*)cand)
+        if cand != nil {
+            free((*void)cand)
         }
     }
-    local exedir: str = driver_exe_dir()
-    if exedir ~= nil {
-        local sibling: str = ng_path_join(exedir, "zime")
-        free((void*)exedir)
-        if sibling ~= nil && ng_file_exists(sibling) {
+    var exedir str = driver_exe_dir()
+    if exedir != nil {
+        var sibling str = ng_path_join(exedir, "zime")
+        free((*void)exedir)
+        if sibling != nil && ng_file_exists(sibling) {
             return sibling
         }
-        if sibling ~= nil {
-            free((void*)sibling)
+        if sibling != nil {
+            free((*void)sibling)
         }
     }
     if ng_file_exists("./bin/zime") {
@@ -121,36 +122,36 @@ fn driver_find_zime() -> str {
     return ng_dup("zime")
 }
 
-fn driver_default_resource(relative: str) -> str {
-    local home: str = driver_home()
-    if home ~= nil {
-        local p: str = ng_path_join(home, relative)
-        free((void*)home)
-        if p ~= nil && ng_file_exists(p) {
+func driver_default_resource(relative str) str {
+    var home str = driver_home()
+    if home != nil {
+        var p str = ng_path_join(home, relative)
+        free((*void)home)
+        if p != nil && ng_file_exists(p) {
             return p
         }
-        if p ~= nil {
-            free((void*)p)
+        if p != nil {
+            free((*void)p)
         }
     }
     return ng_dup(relative)
 }
 
-fn driver_run_tool(path: str, args: str*) -> i32 {
+func driver_run_tool(path str, args *str) i32 {
     if path == nil || args == nil {
         return 1
     }
-    local pid: i32 = (i32)fork()
+    var pid i32 = (i32)fork()
     if pid < 0 {
         perror("fork")
         return 1
     }
     if pid == 0 {
-        execv(path, (char**)args)
+        execv(path, (**char)args)
         perror(path)
         _exit(127)
     }
-    local status: i32 = 0
+    var status i32 = 0
     if waitpid(pid, &status, 0) < 0 {
         perror("waitpid")
         return 1
@@ -164,17 +165,17 @@ fn driver_run_tool(path: str, args: str*) -> i32 {
     return 1
 }
 
-fn driver_run_zime(args: str*) -> i32 {
-    local zime_path: str = driver_find_zime()
+func driver_run_zime(args *str) i32 {
+    var zime_path str = driver_find_zime()
     if zime_path == nil {
         return 1
     }
-    local rc: i32 = driver_run_tool(zime_path, args)
-    free((void*)zime_path)
+    var rc i32 = driver_run_tool(zime_path, args)
+    free((*void)zime_path)
     return rc
 }
 
-fn driver_ng_mode_valid(mode: str) -> bool {
+func driver_ng_mode_valid(mode str) bool {
     if mode == nil {
         return false
     }
@@ -183,48 +184,47 @@ fn driver_ng_mode_valid(mode: str) -> bool {
            strcmp(mode, "strict") == 0
 }
 
-fn driver_analyze_plan(ast_path: str, contracts_path: str, plan_path: str,
-                       source: str, strict: bool) -> i32 {
-    local text: str = ng_read_file(ast_path)
+func driver_analyze_plan(ast_path str, contracts_path str, plan_path str, source str, strict bool) i32 {
+    var text str = ng_read_file(ast_path)
     if text == nil {
         fprintf(stderr, "NeiroG: failed to serialize AST\n")
         return 1
     }
-    local contracts: NgContracts
-    if ng_contracts_load(contracts_path, &contracts) ~= 0 {
+    var contracts NgContracts
+    if ng_contracts_load(contracts_path, &contracts) != 0 {
         ng_contracts_free(&contracts)
         fprintf(stderr, "NeiroG: cannot read %s\n", contracts_path)
-        free((void*)text)
+        free((*void)text)
         return 1
     }
-    local tree: NgTree
+    var tree NgTree
     if ng_ast_parse(text, &tree) < 0 {
         fprintf(stderr, "NeiroG: cannot parse AST from %s\n", ast_path)
         ng_ast_free(&tree)
         ng_contracts_free(&contracts)
-        free((void*)text)
+        free((*void)text)
         return 1
     }
-    local rc: i32 = ng_analyze_ast(&tree, &contracts, plan_path, source, strict)
+    var rc i32 = ng_analyze_ast(&tree, &contracts, plan_path, source, strict)
     ng_ast_free(&tree)
     ng_contracts_free(&contracts)
-    free((void*)text)
-    if rc ~= 0 {
+    free((*void)text)
+    if rc != 0 {
         return 1
     }
     return 0
 }
 
-fn driver_run_program(binary: str, argv: str*, start: i32, count: i32) -> i32 {
+func driver_run_program(binary str, argv *str, start i32, count i32) i32 {
     if binary == nil {
         return 1
     }
-    local path: str = nil
+    var path str = nil
     if binary[0] == '/' {
         path = ng_dup(binary)
     } else {
-        local n: i32 = str_len(binary) + 3
-        local buf: char* = (char*)malloc((usize)n)
+        var n i32 = str_len(binary) + 3
+        var buf *char = (*char)malloc((usize)n)
         if buf == nil {
             return 1
         }
@@ -234,58 +234,149 @@ fn driver_run_program(binary: str, argv: str*, start: i32, count: i32) -> i32 {
     if path == nil {
         return 1
     }
-    local child: str* = (str*)calloc((usize)(count + 2), sizeof(str))
+    var child *str = (*str)calloc((usize)(count + 2), sizeof(str))
     if child == nil {
-        free((void*)path)
+        free((*void)path)
         return 1
     }
     child[0] = path
-    local i: i32 = 0
-    while i < count {
+    var i i32 = 0
+    for i < count {
         child[i + 1] = argv[start + i]
         i++
     }
     child[count + 1] = nil
-    local rc: i32 = driver_run_tool(path, &child[0])
-    free((void*)child)
-    free((void*)path)
+    var rc i32 = driver_run_tool(path, &child[0])
+    free((*void)child)
+    free((*void)path)
     return rc
 }
 
-fn driver_build_project(cfg: BuildConfig*, ng_enabled: bool, ng_strict: bool) -> i32 {
-    if not ng_file_exists(cfg->entry) {
-        fprintf(stderr, "File not found: %s\n", cfg->entry)
+func driver_is_dir(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    var st struct stat
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode)
+}
+
+func driver_is_file(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    var st struct stat
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode)
+}
+
+func driver_dep_skip_dir(name str) bool {
+    if name == nil || name[0] == '.' || name[0] == 0 {
+        return true
+    }
+    return strcmp(name, "build") == 0 || strcmp(name, "tests") == 0 || strcmp(name, "examples") == 0
+}
+
+func driver_add_dep_sources(cfg *BuildConfig, dir str, depth i32) {
+    if cfg == nil || dir == nil || depth > 2 {
+        return
+    }
+    var d *DIR = opendir(dir)
+    if d == nil {
+        return
+    }
+    var ent *struct dirent = readdir(d)
+    for ent != nil {
+        var name str = (str)&ent.d_name[0]
+        if strcmp(name, ".") != 0 && strcmp(name, "..") != 0 {
+            var full str = ng_path_join(dir, name)
+            if full != nil {
+                if str_ends_with(name, ".c") && driver_is_file(full) {
+                    if ! strlist_contains(&cfg.c_sources, full) {
+                        strlist_add(&cfg.c_sources, full)
+                    }
+                } else if driver_is_dir(full) && ! driver_dep_skip_dir(name) {
+                    driver_add_dep_sources(cfg, full, depth + 1)
+                }
+                free((*void)full)
+            }
+        }
+        ent = readdir(d)
+    }
+    closedir(d)
+}
+
+func driver_prepare_dependencies(cfg *BuildConfig) i32 {
+    if cfg == nil {
         return 1
+    }
+    var i i32 = 0
+    for i < cfg.deps.count {
+        var name str = cfg.deps.items[i]
+        var dir str = ng_path_join("vendor", name)
+        if dir == nil || ! ng_file_exists(dir) {
+            fprintf(stderr, "NeiroG: missing dependency '%s'; run: zime install <url> --name %s\n", name, name)
+            if dir != nil {
+                free((*void)dir)
+            }
+            return 1
+        }
+        var inc str = ng_path_join(dir, "include")
+        if inc != nil && driver_is_dir(inc) && ! strlist_contains(&cfg.includes, inc) {
+            strlist_add(&cfg.includes, inc)
+        }
+        if inc != nil {
+            free((*void)inc)
+        }
+        driver_add_dep_sources(cfg, dir, 0)
+        free((*void)dir)
+        i++
+    }
+    return 0
+}
+
+func driver_build_project(cfg *BuildConfig, ng_enabled bool, ng_strict bool) i32 {
+    if ! ng_file_exists(cfg.entry) {
+        fprintf(stderr, "File not found: %s\n", cfg.entry)
+        return 1
+    }
+    if driver_prepare_dependencies(cfg) != 0 {
+        return 1
+    }
+    if cfg.prebuild != nil && cfg.prebuild[0] != 0 {
+        printf("[prebuild] %s\n", cfg.prebuild)
+        if system(cfg.prebuild) != 0 {
+            fprintf(stderr, "Pre-build command failed\n")
+            return 1
+        }
     }
 
     ng_mkdir_p("build")
 
     if ng_enabled {
         ng_mkdir_p("build/ng")
-        local ast_args: str[6]
+        var ast_args [6]str
         ast_args[0] = "zime"
         ast_args[1] = "__ast"
-        ast_args[2] = cfg->entry
+        ast_args[2] = cfg.entry
         ast_args[3] = "build/ng/ast.sexpr"
         ast_args[4] = nil
-        if driver_run_zime(&ast_args[0]) ~= 0 {
+        if driver_run_zime(&ast_args[0]) != 0 {
             fprintf(stderr, "NeiroG: failed to serialize AST\n")
             return 1
         }
         if driver_analyze_plan("build/ng/ast.sexpr", "ng.contracts",
-                               "build/ng/plan.txt", cfg->entry,
-                               ng_strict) ~= 0 {
+                               "build/ng/plan.txt", cfg.entry,
+                               ng_strict) != 0 {
             return 1
         }
     }
 
-    local trans_args: str[10]
-    local n: i32 = 0
+    var trans_args [10]str
+    var n i32 = 0
     trans_args[n] = "zime"
     n++
     trans_args[n] = "__transpile"
     n++
-    trans_args[n] = cfg->entry
+    trans_args[n] = cfg.entry
     n++
     trans_args[n] = "build/out.c"
     n++
@@ -300,139 +391,146 @@ fn driver_build_project(cfg: BuildConfig*, ng_enabled: bool, ng_strict: bool) ->
         }
     }
     trans_args[n] = nil
-    if driver_run_zime(&trans_args[0]) ~= 0 {
+    if driver_run_zime(&trans_args[0]) != 0 {
         return 1
     }
 
-    local generated: str = ng_read_file("build/out.c")
+    var generated str = ng_read_file("build/out.c")
     if generated == nil {
         fprintf(stderr, "NeiroG: failed to read build/out.c\n")
         return 1
     }
-    if strstr(generated, "flib.h") ~= nil {
-        if cfg->includes.count == 0 {
-            local include_path: str = driver_default_resource("vendor/flib/include")
-            if include_path ~= nil {
-                strlist_add(&cfg->includes, include_path)
-                free((void*)include_path)
+    if strstr(generated, "flib.h") != nil {
+        if cfg.includes.count == 0 {
+            var include_path str = driver_default_resource("vendor/flib/include")
+            if include_path != nil {
+                strlist_add(&cfg.includes, include_path)
+                free((*void)include_path)
             }
         }
-        if cfg->libs.count == 0 {
-            local lib_path: str = driver_default_resource("vendor/flib/lib/libflib.a")
-            if lib_path ~= nil {
-                strlist_add(&cfg->libs, lib_path)
-                free((void*)lib_path)
+        if cfg.libs.count == 0 {
+            var lib_path str = driver_default_resource("vendor/flib/lib/libflib.a")
+            if lib_path != nil {
+                strlist_add(&cfg.libs, lib_path)
+                free((*void)lib_path)
             }
         }
     }
-    if strstr(generated, "math.h") ~= nil {
-        if not strlist_contains(&cfg->flags, "-lm") {
-            strlist_add(&cfg->flags, "-lm")
+    if strstr(generated, "math.h") != nil {
+        if ! strlist_contains(&cfg.flags, "-lm") {
+            strlist_add(&cfg.flags, "-lm")
         }
     }
-    free((void*)generated)
+    free((*void)generated)
 
-    local cmd: str = build_cfg_make_cmd(cfg, "build/out.c")
+    var cmd str = build_cfg_make_cmd(cfg, "build/out.c")
     if cmd == nil {
         fprintf(stderr, "NeiroG: failed to build compiler command\n")
         return 1
     }
     printf("[build] %s\n", cmd)
-    local status: i32 = system(cmd)
-    free((void*)cmd)
-    if status ~= 0 {
+    var status i32 = system(cmd)
+    free((*void)cmd)
+    if status != 0 {
         fprintf(stderr, "Build failed\n")
         return 1
+    }
+    if cfg.postbuild != nil && cfg.postbuild[0] != 0 {
+        printf("[postbuild] %s\n", cfg.postbuild)
+        if system(cfg.postbuild) != 0 {
+            fprintf(stderr, "Post-build command failed\n")
+            return 1
+        }
     }
     return 0
 }
 
-fn driver_build_command(argc: i32, argv: str*, is_run: bool) -> i32 {
-    local argi: i32 = 2
-    local cli_ng: str = nil
-    while argi < argc {
-        local arg: str = argv[argi]
+func driver_build_command(argc i32, argv *str, is_run bool) i32 {
+    var argi i32 = 2
+    var cli_ng str = nil
+    for argi < argc {
+        var arg str = argv[argi]
         if str_starts_with(arg, "--ng=") {
             cli_ng = arg + 5
             argi++
-        } elseif strcmp(arg, "--ng") == 0 && argi + 1 < argc {
+        } else if strcmp(arg, "--ng") == 0 && argi + 1 < argc {
             cli_ng = argv[argi + 1]
             argi = argi + 2
         } else {
             break
         }
     }
-    if cli_ng ~= nil && not driver_ng_mode_valid(cli_ng) {
+    if cli_ng != nil && ! driver_ng_mode_valid(cli_ng) {
         fprintf(stderr, "Unknown NeiroG mode: %s (expected off, auto, strict)\n",
                 cli_ng)
         return 1
     }
 
-    local cfg: BuildConfig
+    var cfg BuildConfig
     build_cfg_init(&cfg)
-    local prog_start: i32 = 0
-    local prog_count: i32 = 0
+    var prog_start i32 = 0
+    var prog_count i32 = 0
 
     if is_run && argi < argc && strcmp(argv[argi], "--") == 0 {
-        if build_cfg_load("build.zime", &cfg) ~= 0 {
+        if build_cfg_load("build.zime", &cfg) != 0 {
             fprintf(stderr, "No file specified and build.zime not found\n")
             build_cfg_free(&cfg)
             return 1
         }
         prog_start = argi + 1
         prog_count = argc - argi - 1
-    } elseif argi < argc {
+    } else if argi < argc {
         build_cfg_set_str(&cfg.entry, argv[argi])
         if is_run {
             prog_start = argi + 1
             prog_count = argc - argi - 1
         }
-    } elseif build_cfg_load("build.zime", &cfg) ~= 0 {
+    } else if build_cfg_load("build.zime", &cfg) != 0 {
         fprintf(stderr, "No file specified and build.zime not found\n")
         build_cfg_free(&cfg)
         return 1
     }
 
-    if build_cfg_finalize(&cfg) ~= 0 {
+    if build_cfg_finalize(&cfg) != 0 {
         build_cfg_free(&cfg)
         return 1
     }
 
-    local ng_mode: str = cfg.ng_mode
-    if cli_ng ~= nil {
+    var ng_mode str = cfg.ng_mode
+    if cli_ng != nil {
         ng_mode = cli_ng
     }
-    if not driver_ng_mode_valid(ng_mode) {
+    if ! driver_ng_mode_valid(ng_mode) {
         fprintf(stderr, "Unknown NeiroG mode in build.zime: %s\n", ng_mode)
         build_cfg_free(&cfg)
         return 1
     }
-    local ng_enabled: bool = strcmp(ng_mode, "off") ~= 0
-    local ng_strict: bool = strcmp(ng_mode, "strict") == 0
+    var ng_enabled bool = strcmp(ng_mode, "off") != 0
+    var ng_strict bool = strcmp(ng_mode, "strict") == 0
 
     if ng_enabled {
-        local contracts: NgContracts
+        var contracts NgContracts
         ng_contracts_init(&contracts)
-        local scan_rc: i32 = ng_scan_config_if_needed(&cfg, "build.zime",
+        var scan_rc i32 = ng_scan_config_if_needed(&cfg, "build.zime",
                                                       "ng.contracts", &contracts)
         if scan_rc == 0 {
             printf("ng scan: %d contracts -> ng.contracts\n", contracts.count)
         }
         ng_contracts_free(&contracts)
-        if scan_rc ~= 0 {
+        if scan_rc != 0 {
             fprintf(stderr, "NeiroG: failed to prepare ng.contracts\n")
             build_cfg_free(&cfg)
             return 1
         }
     }
 
-    local rc: i32 = driver_build_project(&cfg, ng_enabled, ng_strict)
-    if rc ~= 0 {
+    var rc i32 = driver_build_project(&cfg, ng_enabled, ng_strict)
+    if rc != 0 {
         build_cfg_free(&cfg)
         return 1
     }
 
-    if not is_run {
+    if ! is_run {
         printf("Built: %s\n", cfg.out_bin)
         build_cfg_free(&cfg)
         return 0
@@ -444,14 +542,20 @@ fn driver_build_command(argc: i32, argv: str*, is_run: bool) -> i32 {
         build_cfg_free(&cfg)
         return 1
     }
+    if is_run && build_cfg_is_android(&cfg) {
+        fprintf(stderr, "Android target built: %s (install it with adb on a device or emulator)\n",
+                cfg.out_bin)
+        build_cfg_free(&cfg)
+        return 1
+    }
 
     rc = driver_run_program(cfg.out_bin, argv, prog_start, prog_count)
     build_cfg_free(&cfg)
     return rc
 }
 
-fn driver_check_target(target: str) -> i32 {
-    local args: str[5]
+func driver_check_target(target str) i32 {
+    var args [5]str
     args[0] = "zime"
     args[1] = "__check"
     args[2] = target
@@ -459,18 +563,18 @@ fn driver_check_target(target: str) -> i32 {
     return driver_run_zime(&args[0])
 }
 
-fn driver_check_command(argc: i32, argv: str*) -> i32 {
+func driver_check_command(argc i32, argv *str) i32 {
     if argc >= 3 {
         return driver_check_target(argv[2])
     }
-    local cfg: BuildConfig
+    var cfg BuildConfig
     build_cfg_init(&cfg)
-    if build_cfg_load("build.zime", &cfg) ~= 0 {
+    if build_cfg_load("build.zime", &cfg) != 0 {
         fprintf(stderr, "No file specified and build.zime not found\n")
         build_cfg_free(&cfg)
         return 1
     }
-    local rc: i32 = driver_check_target(cfg.entry)
+    var rc i32 = driver_check_target(cfg.entry)
     build_cfg_free(&cfg)
     return rc
 }

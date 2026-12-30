@@ -1,103 +1,105 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
 import "std/str"
 import "util"
 import "contracts"
 import "ast"
 
-struct NgOwned {
-    name: str
-    free_fn: str
-    cleanup: bool
+type NgOwned struct {
+    name str
+    free_fn str
+    cleanup bool
+    released bool
 }
 
-struct NgFnPlan {
-    locals: NgOwned*
-    count: i32
-    cap: i32
-    has_error: bool
-    error_line: i32
-    error_column: i32
-    error: char[512]
+type NgFnPlan struct {
+    locals *NgOwned
+    count i32
+    cap i32
+    has_error bool
+    error_line i32
+    error_column i32
+    error [512]char
 }
 
-struct NgAnalyzeCtx {
-    tree: NgTree*
-    contracts: NgContracts*
-    plan: NgFnPlan*
-    strict: bool
+type NgAnalyzeCtx struct {
+    tree *NgTree
+    contracts *NgContracts
+    plan *NgFnPlan
+    strict bool
 }
 
-fn ng_fn_plan_init(p: NgFnPlan*) {
-    p->locals = nil
-    p->count = 0
-    p->cap = 0
-    p->has_error = false
-    p->error_line = 0
-    p->error_column = 0
-    p->error[0] = 0
+func ng_fn_plan_init(p *NgFnPlan) {
+    p.locals = nil
+    p.count = 0
+    p.cap = 0
+    p.has_error = false
+    p.error_line = 0
+    p.error_column = 0
+    p.error[0] = 0
 }
 
-fn ng_fn_plan_free(p: NgFnPlan*) {
-    if p->locals ~= nil {
-        free((void*)p->locals)
+func ng_fn_plan_free(p *NgFnPlan) {
+    if p.locals != nil {
+        free((*void)p.locals)
     }
-    p->locals = nil
-    p->count = 0
-    p->cap = 0
+    p.locals = nil
+    p.count = 0
+    p.cap = 0
 }
 
-fn ng_plan_find(p: NgFnPlan*, name: str) -> NgOwned* {
+func ng_plan_find(p *NgFnPlan, name str) *NgOwned {
     if p == nil || name == nil {
         return nil
     }
-    local i: i32 = 0
-    while i < p->count {
-        if strcmp(p->locals[i].name, name) == 0 {
-            return &p->locals[i]
+    var i i32 = 0
+    for i < p.count {
+        if strcmp(p.locals[i].name, name) == 0 {
+            return &p.locals[i]
         }
         i++
     }
     return nil
 }
 
-fn ng_plan_add(p: NgFnPlan*, name: str, free_fn: str) -> NgOwned* {
-    local existing: NgOwned* = ng_plan_find(p, name)
-    if existing ~= nil {
+func ng_plan_add(p *NgFnPlan, name str, free_fn str) *NgOwned {
+    var existing *NgOwned = ng_plan_find(p, name)
+    if existing != nil {
         return existing
     }
-    if p->count == p->cap {
-        local cap: i32 = 8
-        if p->cap > 0 {
-            cap = p->cap * 2
+    if p.count == p.cap {
+        var cap i32 = 8
+        if p.cap > 0 {
+            cap = p.cap * 2
         }
-        local items: NgOwned* = (NgOwned*)realloc((void*)p->locals, (usize)cap * sizeof(NgOwned))
+        var items *NgOwned = (*NgOwned)realloc((*void)p.locals, (usize)cap * sizeof(NgOwned))
         if items == nil {
             return nil
         }
-        p->locals = items
-        p->cap = cap
+        p.locals = items
+        p.cap = cap
     }
-    local idx: i32 = p->count
-    p->count++
-    local item: NgOwned* = &p->locals[idx]
-    item->name = name
-    item->free_fn = free_fn
-    item->cleanup = true
+    var idx i32 = p.count
+    p.count++
+    var item *NgOwned = &p.locals[idx]
+    item.name = name
+    item.free_fn = free_fn
+    item.cleanup = true
+    item.released = false
     return item
 }
 
-fn ng_disable_local(plan: NgFnPlan*, name: str) {
-    local item: NgOwned* = ng_plan_find(plan, name)
-    if item ~= nil {
-        item->cleanup = false
+func ng_disable_local(plan *NgFnPlan, name str) {
+    var item *NgOwned = ng_plan_find(plan, name)
+    if item != nil {
+        item.cleanup = false
     }
 }
 
-fn ng_unwrap(tree: NgTree*, node: i32) -> i32 {
-    while node >= 0 {
+func ng_unwrap(tree *NgTree, node i32) i32 {
+    for node >= 0 {
         if ng_node_is(tree, node, "paren") || ng_node_is(tree, node, "cast") {
             node = ng_node_child(tree, node, 0)
         } else {
@@ -107,207 +109,313 @@ fn ng_unwrap(tree: NgTree*, node: i32) -> i32 {
     return node
 }
 
-fn ng_expr_ident(tree: NgTree*, node: i32) -> str {
-    local n: i32 = ng_unwrap(tree, node)
-    if not ng_node_is(tree, n, "id") {
+func ng_expr_ident(tree *NgTree, node i32) str {
+    var n i32 = ng_unwrap(tree, node)
+    if ! ng_node_is(tree, n, "id") {
         return nil
     }
-    local atom: i32 = ng_node_child(tree, n, 0)
+    var atom i32 = ng_node_child(tree, n, 0)
     return ng_node_atom(tree, atom)
 }
 
-fn ng_call_name(tree: NgTree*, node: i32) -> str {
-    local n: i32 = ng_unwrap(tree, node)
-    if not ng_node_is(tree, n, "call") {
+func ng_call_name(tree *NgTree, node i32) str {
+    var n i32 = ng_unwrap(tree, node)
+    if ! ng_node_is(tree, n, "call") {
         return nil
     }
-    local callee: i32 = ng_node_child(tree, n, 2)
-    local c: i32 = ng_unwrap(tree, callee)
-    if not ng_node_is(tree, c, "id") {
+    var callee i32 = ng_node_child(tree, n, 2)
+    var c i32 = ng_unwrap(tree, callee)
+    if ! ng_node_is(tree, c, "id") {
         return nil
     }
     return ng_node_atom(tree, ng_node_child(tree, c, 0))
 }
 
-fn ng_alloc_free_fn(tree: NgTree*, contracts: NgContracts*, node: i32) -> str {
-    local name: str = ng_call_name(tree, node)
+func ng_alloc_free_fn(tree *NgTree, contracts *NgContracts, node i32) str {
+    var name str = ng_call_name(tree, node)
     if name == nil {
         return nil
     }
-    local c: NgContract* = ng_contract_find(contracts, name)
-    if c == nil || not c->returns_alloc || c->free_fn == nil {
+    var c *NgContract = ng_contract_find(contracts, name)
+    if c == nil || ! c.returns_alloc || c.free_fn == nil {
         return nil
     }
-    return c->free_fn
+    return c.free_fn
 }
 
-declare fn ng_collect_locals(plan: NgFnPlan*, tree: NgTree*, node: i32, contracts: NgContracts*)
 
-fn ng_collect_stmt_list(plan: NgFnPlan*, tree: NgTree*, first: i32, contracts: NgContracts*) {
-    local cur: i32 = first
-    while cur >= 0 {
+func ng_collect_stmt_list(plan *NgFnPlan, tree *NgTree, first i32, contracts *NgContracts) {
+    var cur i32 = first
+    for cur >= 0 {
         ng_collect_locals(plan, tree, cur, contracts)
-        cur = tree->nodes[cur].next
+        cur = tree.nodes[cur].next
     }
 }
 
-fn ng_collect_locals(plan: NgFnPlan*, tree: NgTree*, node: i32, contracts: NgContracts*) {
-    if node < 0 || not ng_node_is(tree, node, "local") {
+func ng_collect_locals(plan *NgFnPlan, tree *NgTree, node i32, contracts *NgContracts) {
+    if node < 0 || ! ng_node_is(tree, node, "local") {
         if node >= 0 && ng_node_is(tree, node, "block") {
             ng_collect_stmt_list(plan, tree, ng_node_child(tree, node, 0), contracts)
-        } elseif node >= 0 && ng_node_is(tree, node, "if") {
-            local br: i32 = ng_node_child(tree, node, 0)
-            while br >= 0 {
+        } else if node >= 0 && ng_node_is(tree, node, "if") {
+            var br i32 = ng_node_child(tree, node, 0)
+            for br >= 0 {
                 if ng_node_is(tree, br, "branch") {
                     ng_collect_stmt_list(plan, tree, ng_node_child(tree, br, 1), contracts)
-                } elseif ng_node_is(tree, br, "else") {
+                } else if ng_node_is(tree, br, "else") {
                     ng_collect_stmt_list(plan, tree, ng_node_child(tree, br, 0), contracts)
                 }
-                br = tree->nodes[br].next
+                br = tree.nodes[br].next
             }
-        } elseif node >= 0 && ng_node_is(tree, node, "while") {
+        } else if node >= 0 && ng_node_is(tree, node, "while") {
             ng_collect_stmt_list(plan, tree, ng_node_child(tree, node, 1), contracts)
-        } elseif node >= 0 && ng_node_is(tree, node, "for") {
+        } else if node >= 0 && ng_node_is(tree, node, "for") {
+            ng_collect_locals(plan, tree, ng_node_child(tree, node, 0), contracts)
             ng_collect_stmt_list(plan, tree, ng_node_child(tree, node, 3), contracts)
         }
         return
     }
-    local name: str = ng_node_atom(tree, ng_node_child(tree, node, 0))
+    var name str = ng_node_atom(tree, ng_node_child(tree, node, 0))
     if name == nil {
         return
     }
-    local init: i32 = ng_node_child(tree, node, 1)
+    var init i32 = ng_node_child(tree, node, 1)
     if init < 0 {
         return
     }
-    local free_fn: str = ng_alloc_free_fn(tree, contracts, init)
-    if free_fn ~= nil {
+    var free_fn str = ng_alloc_free_fn(tree, contracts, init)
+    if free_fn != nil {
         ng_plan_add(plan, name, free_fn)
     }
 }
 
-fn ng_set_error(ctx: NgAnalyzeCtx*, line: i32, col: i32, func: str) {
-    if ctx->plan->has_error {
+func ng_set_error(ctx *NgAnalyzeCtx, line i32, col i32, fname str) {
+    if ctx.plan.has_error {
         return
     }
-    ctx->plan->has_error = true
-    ctx->plan->error_line = line
-    ctx->plan->error_column = col
-    snprintf(&ctx->plan->error[0], 512, "NeiroG strict: contract for '%s' is marked conflict", func)
+    ctx.plan.has_error = true
+    ctx.plan.error_line = line
+    ctx.plan.error_column = col
+    snprintf(&ctx.plan.error[0], 512, "NeiroG strict: contract for '%s' is marked conflict", fname)
 }
 
-declare fn ng_inspect_expr(ctx: NgAnalyzeCtx*, node: i32)
+func ng_set_release_error(ctx *NgAnalyzeCtx, line i32, col i32, name str) {
+    if ctx.plan.has_error {
+        return
+    }
+    ctx.plan.has_error = true
+    ctx.plan.error_line = line
+    ctx.plan.error_column = col
+    snprintf(&ctx.plan.error[0], 512, "NeiroG strict: '%s' is released more than once", name)
+}
 
-fn ng_expr_mentions(tree: NgTree*, node: i32, name: str) -> bool {
+
+func ng_expr_mentions(tree *NgTree, node i32, name str) bool {
     if node < 0 || name == nil {
         return false
     }
-    if tree->nodes[node].kind == 0 {
+    if tree.nodes[node].kind == 0 {
         return false
     }
     if ng_node_is(tree, node, "id") {
-        local atom: str = ng_node_atom(tree, ng_node_child(tree, node, 0))
-        return atom ~= nil && strcmp(atom, name) == 0
+        var atom str = ng_node_atom(tree, ng_node_child(tree, node, 0))
+        return atom != nil && strcmp(atom, name) == 0
     }
-    local cur: i32 = tree->nodes[node].first
+    var cur i32 = tree.nodes[node].first
     if ng_node_is(tree, node, "call") {
         cur = ng_node_child(tree, node, 2)
     }
-    while cur >= 0 {
+    for cur >= 0 {
         if ng_expr_mentions(tree, cur, name) {
             return true
         }
-        cur = tree->nodes[cur].next
+        cur = tree.nodes[cur].next
     }
     return false
 }
 
-fn ng_inspect_return(ctx: NgAnalyzeCtx*, ret: i32) {
+func ng_inspect_return(ctx *NgAnalyzeCtx, ret i32) {
     if ret < 0 {
         return
     }
-    local direct: str = ng_expr_ident(ctx->tree, ret)
-    if direct ~= nil && ng_plan_find(ctx->plan, direct) ~= nil {
-        if not ng_node_is(ctx->tree, ret, "id") {
-            ng_disable_local(ctx->plan, direct)
+    var direct str = ng_expr_ident(ctx.tree, ret)
+    if direct != nil && ng_plan_find(ctx.plan, direct) != nil {
+        if ! ng_node_is(ctx.tree, ret, "id") {
+            ng_disable_local(ctx.plan, direct)
         }
         ng_inspect_expr(ctx, ret)
         return
     }
-    local i: i32 = 0
-    while i < ctx->plan->count {
-        if ng_expr_mentions(ctx->tree, ret, ctx->plan->locals[i].name) {
-            ctx->plan->locals[i].cleanup = false
+    var i i32 = 0
+    for i < ctx.plan.count {
+        if ng_expr_mentions(ctx.tree, ret, ctx.plan.locals[i].name) {
+            ctx.plan.locals[i].cleanup = false
         }
         i++
     }
     ng_inspect_expr(ctx, ret)
 }
 
-declare fn ng_inspect_stmt_list(ctx: NgAnalyzeCtx*, first: i32)
 
-fn ng_inspect_stmt(ctx: NgAnalyzeCtx*, node: i32) {
-    if node < 0 {
+func ng_released_snapshot(plan *NgFnPlan) *bool {
+    if plan == nil || plan.count <= 0 {
+        return nil
+    }
+    var snap *bool = (*bool)malloc((usize)plan.count * sizeof(bool))
+    if snap == nil {
+        return nil
+    }
+    var i i32 = 0
+    for i < plan.count {
+        snap[i] = plan.locals[i].released
+        i++
+    }
+    return snap
+}
+
+func ng_released_restore(plan *NgFnPlan, snap *bool) {
+    if plan == nil || snap == nil {
         return
     }
-    local tree: NgTree* = ctx->tree
-    if ng_node_is(tree, node, "block") {
-        ng_inspect_stmt_list(ctx, ng_node_child(tree, node, 0))
-    } elseif ng_node_is(tree, node, "local") {
-        ng_inspect_expr(ctx, ng_node_child(tree, node, 1))
-    } elseif ng_node_is(tree, node, "expr") {
-        ng_inspect_expr(ctx, ng_node_child(tree, node, 0))
-    } elseif ng_node_is(tree, node, "if") {
-        local br: i32 = ng_node_child(tree, node, 0)
-        while br >= 0 {
+    var i i32 = 0
+    for i < plan.count {
+        plan.locals[i].released = snap[i]
+        i++
+    }
+}
+
+func ng_released_merge(plan *NgFnPlan, snap *bool) {
+    if plan == nil || snap == nil {
+        return
+    }
+    var i i32 = 0
+    for i < plan.count {
+        if snap[i] {
+            plan.locals[i].released = true
+        }
+        i++
+    }
+}
+
+func ng_block_returns(tree *NgTree, node i32) bool {
+    if tree == nil || node < 0 || ! ng_node_is(tree, node, "block") {
+        return false
+    }
+    var cur i32 = ng_node_child(tree, node, 0)
+    if cur < 0 {
+        return false
+    }
+    for tree.nodes[cur].next >= 0 {
+        cur = tree.nodes[cur].next
+    }
+    return ng_node_is(tree, cur, "return")
+}
+
+func ng_inspect_if(ctx *NgAnalyzeCtx, node i32) {
+    var tree *NgTree = ctx.tree
+    var outer *bool = ng_released_snapshot(ctx.plan)
+    var merged *bool = ng_released_snapshot(ctx.plan)
+    var has_else bool = false
+    if outer == nil || merged == nil {
+        if outer != nil {
+            free((*void)outer)
+        }
+        if merged != nil {
+            free((*void)merged)
+        }
+        var br i32 = ng_node_child(tree, node, 0)
+        for br >= 0 {
             if ng_node_is(tree, br, "branch") {
                 ng_inspect_expr(ctx, ng_node_child(tree, br, 0))
                 ng_inspect_stmt_list(ctx, ng_node_child(tree, br, 1))
-            } elseif ng_node_is(tree, br, "else") {
+            } else if ng_node_is(tree, br, "else") {
                 ng_inspect_stmt_list(ctx, ng_node_child(tree, br, 0))
             }
-            br = tree->nodes[br].next
+            br = tree.nodes[br].next
         }
-    } elseif ng_node_is(tree, node, "while") {
+        return
+    }
+    var br i32 = ng_node_child(tree, node, 0)
+    for br >= 0 {
+        if ng_node_is(tree, br, "branch") {
+            ng_inspect_expr(ctx, ng_node_child(tree, br, 0))
+            ng_released_restore(ctx.plan, outer)
+            var body i32 = ng_node_child(tree, br, 1)
+            ng_inspect_stmt_list(ctx, body)
+            if ! ng_block_returns(tree, body) {
+                ng_released_merge(ctx.plan, merged)
+            }
+        } else if ng_node_is(tree, br, "else") {
+            has_else = true
+            ng_released_restore(ctx.plan, outer)
+            var body i32 = ng_node_child(tree, br, 0)
+            ng_inspect_stmt_list(ctx, body)
+            if ! ng_block_returns(tree, body) {
+                ng_released_merge(ctx.plan, merged)
+            }
+        }
+        br = tree.nodes[br].next
+    }
+    if ! has_else {
+        ng_released_merge(ctx.plan, outer)
+    }
+    ng_released_restore(ctx.plan, merged)
+    free((*void)outer)
+    free((*void)merged)
+}
+
+func ng_inspect_stmt(ctx *NgAnalyzeCtx, node i32) {
+    if node < 0 {
+        return
+    }
+    var tree *NgTree = ctx.tree
+    if ng_node_is(tree, node, "block") {
+        ng_inspect_stmt_list(ctx, ng_node_child(tree, node, 0))
+    } else if ng_node_is(tree, node, "local") {
+        ng_inspect_expr(ctx, ng_node_child(tree, node, 1))
+    } else if ng_node_is(tree, node, "expr") {
+        ng_inspect_expr(ctx, ng_node_child(tree, node, 0))
+    } else if ng_node_is(tree, node, "if") {
+        ng_inspect_if(ctx, node)
+    } else if ng_node_is(tree, node, "while") {
         ng_inspect_expr(ctx, ng_node_child(tree, node, 0))
         ng_inspect_stmt_list(ctx, ng_node_child(tree, node, 1))
-    } elseif ng_node_is(tree, node, "for") {
-        ng_inspect_expr(ctx, ng_node_child(tree, node, 0))
+    } else if ng_node_is(tree, node, "for") {
+        ng_inspect_stmt(ctx, ng_node_child(tree, node, 0))
         ng_inspect_expr(ctx, ng_node_child(tree, node, 1))
         ng_inspect_expr(ctx, ng_node_child(tree, node, 2))
         ng_inspect_stmt_list(ctx, ng_node_child(tree, node, 3))
-    } elseif ng_node_is(tree, node, "return") {
+    } else if ng_node_is(tree, node, "return") {
         ng_inspect_return(ctx, ng_node_child(tree, node, 0))
     }
 }
 
-fn ng_inspect_stmt_list(ctx: NgAnalyzeCtx*, first: i32) {
-    local cur: i32 = first
-    local tree: NgTree* = ctx->tree
-    while cur >= 0 {
-        local next: i32 = tree->nodes[cur].next
+func ng_inspect_stmt_list(ctx *NgAnalyzeCtx, first i32) {
+    var cur i32 = first
+    var tree *NgTree = ctx.tree
+    for cur >= 0 {
+        var next i32 = tree.nodes[cur].next
         ng_inspect_stmt(ctx, cur)
         cur = next
     }
 }
 
-fn ng_inspect_expr(ctx: NgAnalyzeCtx*, node: i32) {
+func ng_inspect_expr(ctx *NgAnalyzeCtx, node i32) {
     if node < 0 {
         return
     }
-    local tree: NgTree* = ctx->tree
-    if tree->nodes[node].kind == 0 {
+    var tree *NgTree = ctx.tree
+    if tree.nodes[node].kind == 0 {
         return
     }
-    local kind: str = tree->nodes[node].text
+    var kind str = tree.nodes[node].text
     if strcmp(kind, "id") == 0 || strcmp(kind, "lit") == 0 || strcmp(kind, "nil") == 0 {
         return
     }
     if strcmp(kind, "addr") == 0 {
-        local operand: i32 = ng_node_child(tree, node, 0)
-        local ident: str = ng_expr_ident(tree, operand)
-        if ident ~= nil {
-            ng_disable_local(ctx->plan, ident)
+        var operand i32 = ng_node_child(tree, node, 0)
+        var ident str = ng_expr_ident(tree, operand)
+        if ident != nil {
+            ng_disable_local(ctx.plan, ident)
         }
         ng_inspect_expr(ctx, operand)
         return
@@ -333,40 +441,41 @@ fn ng_inspect_expr(ctx: NgAnalyzeCtx*, node: i32) {
         return
     }
     if strcmp(kind, "assign") == 0 || strcmp(kind, "assignop") == 0 {
-        local target_node: i32 = ng_node_child(tree, node, 0)
-        local value_node: i32 = ng_node_child(tree, node, 1)
-        local target: str = ng_expr_ident(tree, target_node)
-        local dst: NgOwned* = nil
-        if target ~= nil {
-            dst = ng_plan_find(ctx->plan, target)
+        var target_node i32 = ng_node_child(tree, node, 0)
+        var value_node i32 = ng_node_child(tree, node, 1)
+        var target str = ng_expr_ident(tree, target_node)
+        var dst *NgOwned = nil
+        if target != nil {
+            dst = ng_plan_find(ctx.plan, target)
         }
         if strcmp(kind, "assignop") == 0 {
-            if dst ~= nil {
-                dst->cleanup = false
+            if dst != nil {
+                dst.cleanup = false
             }
         } else {
-            local transfer: bool = false
-            local value: i32 = ng_unwrap(tree, value_node)
-            local source: str = ng_expr_ident(tree, value)
-            local src: NgOwned* = nil
-            if source ~= nil {
-                src = ng_plan_find(ctx->plan, source)
+            var transfer bool = false
+            var value i32 = ng_unwrap(tree, value_node)
+            var source str = ng_expr_ident(tree, value)
+            var src *NgOwned = nil
+            if source != nil {
+                src = ng_plan_find(ctx.plan, source)
             }
-            if src ~= nil {
+            if src != nil {
                 transfer = true
-                if target == nil || strcmp(source, target) ~= 0 {
-                    src->cleanup = false
-                    if dst ~= nil && (dst->free_fn == nil || src->free_fn == nil || strcmp(dst->free_fn, src->free_fn) ~= 0) {
-                        dst->cleanup = false
+                if target == nil || strcmp(source, target) != 0 {
+                    src.cleanup = false
+                    src.released = true
+                    if dst != nil && (dst.free_fn == nil || src.free_fn == nil || strcmp(dst.free_fn, src.free_fn) != 0) {
+                        dst.cleanup = false
                     }
                 }
             }
-            if dst ~= nil && not transfer {
-                local is_nil: bool = ng_node_is(tree, value, "nil")
-                local free_fn: str = ng_alloc_free_fn(tree, ctx->contracts, value_node)
-                local is_alloc: bool = free_fn ~= nil
-                if not is_nil && not is_alloc {
-                    dst->cleanup = false
+            if dst != nil && ! transfer {
+                var is_nil bool = ng_node_is(tree, value, "nil")
+                var free_fn str = ng_alloc_free_fn(tree, ctx.contracts, value_node)
+                var is_alloc bool = free_fn != nil
+                if ! is_nil && ! is_alloc {
+                    dst.cleanup = false
                 }
             }
         }
@@ -375,35 +484,42 @@ fn ng_inspect_expr(ctx: NgAnalyzeCtx*, node: i32) {
         return
     }
     if strcmp(kind, "call") == 0 {
-        local line: i32 = ng_node_int(tree, ng_node_child(tree, node, 0))
-        local col: i32 = ng_node_int(tree, ng_node_child(tree, node, 1))
-        local callee: i32 = ng_node_child(tree, node, 2)
+        var line i32 = ng_node_int(tree, ng_node_child(tree, node, 0))
+        var col i32 = ng_node_int(tree, ng_node_child(tree, node, 1))
+        var callee i32 = ng_node_child(tree, node, 2)
         ng_inspect_expr(ctx, callee)
-        local name: str = ng_call_name(tree, node)
-        local contract: NgContract* = nil
-        if name ~= nil {
-            contract = ng_contract_find(ctx->contracts, name)
+        var name str = ng_call_name(tree, node)
+        var contract *NgContract = nil
+        if name != nil {
+            contract = ng_contract_find(ctx.contracts, name)
         }
-        if ctx->strict && contract ~= nil && contract->status == 2 {
+        if ctx.strict && contract != nil && contract.status == 2 {
             ng_set_error(ctx, line, col, name)
         }
-        local arg: i32 = ng_node_child(tree, node, 3)
-        local idx: i32 = 0
-        while arg >= 0 {
-            local next: i32 = tree->nodes[arg].next
-            local ident: str = ng_expr_ident(tree, arg)
-            if ident ~= nil && ng_plan_find(ctx->plan, ident) ~= nil {
-                local consumed: bool = false
-                local sunk: bool = false
-                if contract ~= nil {
+        var arg i32 = ng_node_child(tree, node, 3)
+        var idx i32 = 0
+        for arg >= 0 {
+            var next i32 = tree.nodes[arg].next
+            var ident str = ng_expr_ident(tree, arg)
+            if ident != nil && ng_plan_find(ctx.plan, ident) != nil {
+                var consumed bool = false
+                var sunk bool = false
+                if contract != nil {
                     consumed = ng_contract_has_consume(contract, idx)
                     sunk = ng_contract_has_sink(contract, idx)
                 }
-                if name ~= nil && idx == 0 && ng_name_is_free_fn(ctx->contracts, name) {
+                if name != nil && idx == 0 && ng_name_is_free_fn(ctx.contracts, name) {
                     consumed = true
                 }
                 if consumed || sunk {
-                    ng_disable_local(ctx->plan, ident)
+                    var owned *NgOwned = ng_plan_find(ctx.plan, ident)
+                    if ctx.strict && owned != nil && owned.released {
+                        ng_set_release_error(ctx, line, col, ident)
+                    }
+                    if owned != nil {
+                        owned.released = true
+                    }
+                    ng_disable_local(ctx.plan, ident)
                 }
             }
             ng_inspect_expr(ctx, arg)
@@ -414,10 +530,10 @@ fn ng_inspect_expr(ctx: NgAnalyzeCtx*, node: i32) {
     }
 }
 
-fn ng_analyze_fn(tree: NgTree*, fn_node: i32, contracts: NgContracts*, strict: bool, plan: NgFnPlan*) {
+func ng_analyze_fn(tree *NgTree, fn_node i32, contracts *NgContracts, strict bool, plan *NgFnPlan) {
     ng_fn_plan_init(plan)
     ng_collect_stmt_list(plan, tree, ng_node_child(tree, fn_node, 2), contracts)
-    local ctx: NgAnalyzeCtx
+    var ctx NgAnalyzeCtx
     ctx.tree = tree
     ctx.contracts = contracts
     ctx.plan = plan
@@ -425,27 +541,27 @@ fn ng_analyze_fn(tree: NgTree*, fn_node: i32, contracts: NgContracts*, strict: b
     ng_inspect_stmt_list(&ctx, ng_node_child(tree, fn_node, 2))
 }
 
-fn ng_analyze_ast(tree: NgTree*, contracts: NgContracts*, plan_path: str, source: str, strict: bool) -> i32 {
-    local out: FILE* = fopen(plan_path, "w")
+func ng_analyze_ast(tree *NgTree, contracts *NgContracts, plan_path str, source str, strict bool) i32 {
+    var out *FILE = fopen(plan_path, "w")
     if out == nil {
         fprintf(stderr, "zime-ng: cannot write %s\n", plan_path)
         return -1
     }
-    local any_error: bool = false
-    local root: i32 = tree->nodes[0].first
-    while root >= 0 {
+    var any_error bool = false
+    var root i32 = tree.nodes[0].first
+    for root >= 0 {
         if ng_node_is(tree, root, "fn") {
-            local name: str = ng_node_atom(tree, ng_node_child(tree, root, 0))
-            local off: i32 = ng_node_int(tree, ng_node_child(tree, root, 1))
-            if name ~= nil && off == 0 {
-                local plan: NgFnPlan
+            var name str = ng_node_atom(tree, ng_node_child(tree, root, 0))
+            var off i32 = ng_node_int(tree, ng_node_child(tree, root, 1))
+            if name != nil && off == 0 {
+                var plan NgFnPlan
                 ng_analyze_fn(tree, root, contracts, strict, &plan)
                 if plan.has_error {
                     fprintf(stderr, "%s:%d:%d: error: %s\n", source, plan.error_line, plan.error_column, (str)&plan.error[0])
                     any_error = true
                 } else {
-                    local i: i32 = 0
-                    while i < plan.count {
+                    var i i32 = 0
+                    for i < plan.count {
                         if plan.locals[i].cleanup {
                             fprintf(out, "cleanup %s %s %s\n", name, plan.locals[i].name, plan.locals[i].free_fn)
                         }
@@ -455,7 +571,7 @@ fn ng_analyze_ast(tree: NgTree*, contracts: NgContracts*, plan_path: str, source
                 ng_fn_plan_free(&plan)
             }
         }
-        root = tree->nodes[root].next
+        root = tree.nodes[root].next
     }
     fclose(out)
     if any_error {

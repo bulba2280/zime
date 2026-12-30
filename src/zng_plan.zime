@@ -1,36 +1,36 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
 
-struct ZgOwnedLocal {
-    name: str
-    free_fn: str
-    cleanup: bool
+type ZgOwnedLocal struct {
+    name str
+    free_fn str
+    cleanup bool
 }
 
-struct ZgFnPlan {
-    locals: ZgOwnedLocal*
-    count: i32
-    cap: i32
+type ZgFnPlan struct {
+    locals *ZgOwnedLocal
+    count i32
+    cap i32
 }
 
-struct ZgPlanEntry {
-    fn_name: str
-    plan: ZgFnPlan
+type ZgPlanEntry struct {
+    fn_name str
+    plan ZgFnPlan
 }
 
-struct ZgPlanSet {
-    items: ZgPlanEntry*
-    count: i32
-    cap: i32
+type ZgPlanSet struct {
+    items *ZgPlanEntry
+    count i32
+    cap i32
 }
 
-fn zg_strdup(s: str) -> str {
+func zg_strdup(s str) str {
     if s == nil {
         return nil
     }
-    local n: usize = strlen(s) + 1
-    local p: char* = (char*)malloc(n)
+    var n usize = strlen(s) + 1
+    var p *char = (*char)malloc(n)
     if p == nil {
         return nil
     }
@@ -38,142 +38,141 @@ fn zg_strdup(s: str) -> str {
     return (str)p
 }
 
-fn zg_plan_set_find(set: ZgPlanSet*, fn_name: str) -> ZgFnPlan* {
+func zg_plan_set_find(set *ZgPlanSet, fn_name str) *ZgFnPlan {
     if set == nil || fn_name == nil {
         return nil
     }
-    local i: i32 = 0
-    while i < set->count {
-        if set->items[i].fn_name ~= nil &&
-           strcmp(set->items[i].fn_name, fn_name) == 0 {
-            return &set->items[i].plan
+    var i i32 = 0
+    for i < set.count {
+        if set.items[i].fn_name != nil &&
+           strcmp(set.items[i].fn_name, fn_name) == 0 {
+            return &set.items[i].plan
         }
         i++
     }
     return nil
 }
 
-fn zg_fn_plan_find(plan: ZgFnPlan*, name: str) -> ZgOwnedLocal* {
+func zg_fn_plan_find(plan *ZgFnPlan, name str) *ZgOwnedLocal {
     if plan == nil || name == nil {
         return nil
     }
-    local i: i32 = 0
-    while i < plan->count {
-        if plan->locals[i].name ~= nil &&
-           strcmp(plan->locals[i].name, name) == 0 {
-            return &plan->locals[i]
+    var i i32 = 0
+    for i < plan.count {
+        if plan.locals[i].name != nil &&
+           strcmp(plan.locals[i].name, name) == 0 {
+            return &plan.locals[i]
         }
         i++
     }
     return nil
 }
 
-fn zg_plan_set_entry(set: ZgPlanSet*, fn_name: str) -> ZgPlanEntry* {
+func zg_plan_set_entry(set *ZgPlanSet, fn_name str) *ZgPlanEntry {
     if set == nil || fn_name == nil {
         return nil
     }
-    local i: i32 = 0
-    while i < set->count {
-        if set->items[i].fn_name ~= nil &&
-           strcmp(set->items[i].fn_name, fn_name) == 0 {
-            return &set->items[i]
+    var i i32 = 0
+    for i < set.count {
+        if set.items[i].fn_name != nil &&
+           strcmp(set.items[i].fn_name, fn_name) == 0 {
+            return &set.items[i]
         }
         i++
     }
-    if set->count == set->cap {
-        local cap: i32 = 16
-        if set->cap > 0 {
-            cap = set->cap * 2
+    if set.count == set.cap {
+        var cap i32 = 16
+        if set.cap > 0 {
+            cap = set.cap * 2
         }
-        local items: ZgPlanEntry* = (ZgPlanEntry*)realloc(
-            (void*)set->items, (usize)cap * sizeof(ZgPlanEntry))
+        var items *ZgPlanEntry = (*ZgPlanEntry)realloc(
+            (*void)set.items, (usize)cap * sizeof(ZgPlanEntry))
         if items == nil {
             return nil
         }
-        set->items = items
-        set->cap = cap
+        set.items = items
+        set.cap = cap
     }
-    local idx: i32 = set->count
-    local entry: ZgPlanEntry* = &set->items[idx]
-    entry->fn_name = zg_strdup(fn_name)
-    entry->plan.locals = nil
-    entry->plan.count = 0
-    entry->plan.cap = 0
-    if entry->fn_name == nil {
+    var idx i32 = set.count
+    var entry *ZgPlanEntry = &set.items[idx]
+    entry.fn_name = zg_strdup(fn_name)
+    entry.plan.locals = nil
+    entry.plan.count = 0
+    entry.plan.cap = 0
+    if entry.fn_name == nil {
         return nil
     }
-    set->count++
+    set.count++
     return entry
 }
 
-fn zg_plan_add_local(plan: ZgFnPlan*, name: str, free_fn: str) -> bool {
+func zg_plan_add_local(plan *ZgFnPlan, name str, free_fn str) bool {
     if plan == nil || name == nil || free_fn == nil {
         return false
     }
-    if plan->count == plan->cap {
-        local cap: i32 = 4
-        if plan->cap > 0 {
-            cap = plan->cap * 2
+    if plan.count == plan.cap {
+        var cap i32 = 4
+        if plan.cap > 0 {
+            cap = plan.cap * 2
         }
-        local items: ZgOwnedLocal* = (ZgOwnedLocal*)realloc(
-            (void*)plan->locals, (usize)cap * sizeof(ZgOwnedLocal))
+        var items *ZgOwnedLocal = (*ZgOwnedLocal)realloc(
+            (*void)plan.locals, (usize)cap * sizeof(ZgOwnedLocal))
         if items == nil {
             return false
         }
-        plan->locals = items
-        plan->cap = cap
+        plan.locals = items
+        plan.cap = cap
     }
-    local idx: i32 = plan->count
-    local item: ZgOwnedLocal* = &plan->locals[idx]
-    item->name = zg_strdup(name)
-    item->free_fn = zg_strdup(free_fn)
-    item->cleanup = true
-    if item->name == nil || item->free_fn == nil {
-        if item->name ~= nil {
-            free((void*)item->name)
-            item->name = nil
+    var idx i32 = plan.count
+    var item *ZgOwnedLocal = &plan.locals[idx]
+    item.name = zg_strdup(name)
+    item.free_fn = zg_strdup(free_fn)
+    item.cleanup = true
+    if item.name == nil || item.free_fn == nil {
+        if item.name != nil {
+            free((*void)item.name)
+            item.name = nil
         }
-        if item->free_fn ~= nil {
-            free((void*)item->free_fn)
-            item->free_fn = nil
+        if item.free_fn != nil {
+            free((*void)item.free_fn)
+            item.free_fn = nil
         }
         return false
     }
-    plan->count++
+    plan.count++
     return true
 }
 
-declare fn zg_plan_set_free(set: ZgPlanSet*)
 
-fn zg_plan_set_load(path: str) -> ZgPlanSet* {
+func zg_plan_set_load(path str) *ZgPlanSet {
     if path == nil {
         return nil
     }
-    local f: FILE* = fopen(path, "r")
+    var f *FILE = fopen(path, "r")
     if f == nil {
         return nil
     }
-    local set: ZgPlanSet* = (ZgPlanSet*)calloc(1, sizeof(ZgPlanSet))
+    var set *ZgPlanSet = (*ZgPlanSet)calloc(1, sizeof(ZgPlanSet))
     if set == nil {
         fclose(f)
         return nil
     }
-    local line: char[2048]
-    while fgets(&line[0], 2048, f) ~= nil {
-        local cmd: char[32]
-        local fn_name: char[256]
-        local local_name: char[256]
-        local free_fn: char[256]
+    var line [2048]char
+    for fgets(&line[0], 2048, f) != nil {
+        var cmd [32]char
+        var fn_name [256]char
+        var local_name [256]char
+        var free_fn [256]char
         if sscanf(&line[0], "%31s %255s %255s %255s",
-                  &cmd[0], &fn_name[0], &local_name[0], &free_fn[0]) ~= 4 {
+                  &cmd[0], &fn_name[0], &local_name[0], &free_fn[0]) != 4 {
             continue
         }
-        if strcmp((str)&cmd[0], "cleanup") ~= 0 {
+        if strcmp((str)&cmd[0], "cleanup") != 0 {
             continue
         }
-        local entry: ZgPlanEntry* = zg_plan_set_entry(set, (str)&fn_name[0])
+        var entry *ZgPlanEntry = zg_plan_set_entry(set, (str)&fn_name[0])
         if entry == nil ||
-           not zg_plan_add_local(&entry->plan, (str)&local_name[0],
+           ! zg_plan_add_local(&entry.plan, (str)&local_name[0],
                                  (str)&free_fn[0]) {
             fclose(f)
             zg_plan_set_free(set)
@@ -184,42 +183,42 @@ fn zg_plan_set_load(path: str) -> ZgPlanSet* {
     return set
 }
 
-fn zg_plan_set_free(set: ZgPlanSet*) {
+func zg_plan_set_free(set *ZgPlanSet) {
     if set == nil {
         return
     }
-    local i: i32 = 0
-    while i < set->count {
-        if set->items[i].fn_name ~= nil {
-            free((void*)set->items[i].fn_name)
-            set->items[i].fn_name = nil
+    var i i32 = 0
+    for i < set.count {
+        if set.items[i].fn_name != nil {
+            free((*void)set.items[i].fn_name)
+            set.items[i].fn_name = nil
         }
-        local plan: ZgFnPlan* = &set->items[i].plan
-        local j: i32 = 0
-        while j < plan->count {
-            if plan->locals[j].name ~= nil {
-                free((void*)plan->locals[j].name)
-                plan->locals[j].name = nil
+        var plan *ZgFnPlan = &set.items[i].plan
+        var j i32 = 0
+        for j < plan.count {
+            if plan.locals[j].name != nil {
+                free((*void)plan.locals[j].name)
+                plan.locals[j].name = nil
             }
-            if plan->locals[j].free_fn ~= nil {
-                free((void*)plan->locals[j].free_fn)
-                plan->locals[j].free_fn = nil
+            if plan.locals[j].free_fn != nil {
+                free((*void)plan.locals[j].free_fn)
+                plan.locals[j].free_fn = nil
             }
             j++
         }
-        if plan->locals ~= nil {
-            free((void*)plan->locals)
-            plan->locals = nil
+        if plan.locals != nil {
+            free((*void)plan.locals)
+            plan.locals = nil
         }
-        plan->count = 0
-        plan->cap = 0
+        plan.count = 0
+        plan.cap = 0
         i++
     }
-    if set->items ~= nil {
-        free((void*)set->items)
-        set->items = nil
+    if set.items != nil {
+        free((*void)set.items)
+        set.items = nil
     }
-    set->count = 0
-    set->cap = 0
-    free((void*)set)
+    set.count = 0
+    set.cap = 0
+    free((*void)set)
 }

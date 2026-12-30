@@ -1,76 +1,76 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "math.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "math.h"
 
-struct NeuralMlp {
-    in_dim: i32
-    hidden_dim: i32
-    out_dim: i32
-    w1: f64*
-    b1: f64*
-    w2: f64*
-    b2: f64*
+type NeuralMlp struct {
+    in_dim i32
+    hidden_dim i32
+    out_dim i32
+    w1 *f64
+    b1 *f64
+    w2 *f64
+    b2 *f64
 }
 
-fn neural_mlp_free(m: NeuralMlp*) {
+func neural_mlp_free(m *NeuralMlp) {
     if m == nil {
         return
     }
-    if m->w1 ~= nil {
-        free((void*)m->w1)
-        m->w1 = nil
+    if m.w1 != nil {
+        free((*void)m.w1)
+        m.w1 = nil
     }
-    if m->b1 ~= nil {
-        free((void*)m->b1)
-        m->b1 = nil
+    if m.b1 != nil {
+        free((*void)m.b1)
+        m.b1 = nil
     }
-    if m->w2 ~= nil {
-        free((void*)m->w2)
-        m->w2 = nil
+    if m.w2 != nil {
+        free((*void)m.w2)
+        m.w2 = nil
     }
-    if m->b2 ~= nil {
-        free((void*)m->b2)
-        m->b2 = nil
+    if m.b2 != nil {
+        free((*void)m.b2)
+        m.b2 = nil
     }
-    m->in_dim = 0
-    m->hidden_dim = 0
-    m->out_dim = 0
+    m.in_dim = 0
+    m.hidden_dim = 0
+    m.out_dim = 0
 }
 
-fn neural_mlp_init(m: NeuralMlp*, in_dim: i32, hidden_dim: i32, out_dim: i32) -> i32 {
+func neural_mlp_init(m *NeuralMlp, in_dim i32, hidden_dim i32, out_dim i32) i32 {
     if m == nil {
         return -1
     }
-    m->in_dim = 0
-    m->hidden_dim = 0
-    m->out_dim = 0
-    m->w1 = nil
-    m->b1 = nil
-    m->w2 = nil
-    m->b2 = nil
+    m.in_dim = 0
+    m.hidden_dim = 0
+    m.out_dim = 0
+    m.w1 = nil
+    m.b1 = nil
+    m.w2 = nil
+    m.b2 = nil
     if in_dim <= 0 || hidden_dim <= 0 || out_dim <= 0 {
         return -1
     }
     if in_dim > 4096 || hidden_dim > 4096 || out_dim > 256 {
         return -1
     }
-    m->in_dim = in_dim
-    m->hidden_dim = hidden_dim
-    m->out_dim = out_dim
-    m->w1 = (f64*)calloc((usize)(hidden_dim * in_dim), sizeof(f64))
-    m->b1 = (f64*)calloc((usize)hidden_dim, sizeof(f64))
-    m->w2 = (f64*)calloc((usize)(out_dim * hidden_dim), sizeof(f64))
-    m->b2 = (f64*)calloc((usize)out_dim, sizeof(f64))
-    if m->w1 == nil || m->b1 == nil || m->w2 == nil || m->b2 == nil {
+    m.in_dim = in_dim
+    m.hidden_dim = hidden_dim
+    m.out_dim = out_dim
+    m.w1 = (*f64)calloc((usize)(hidden_dim * in_dim), sizeof(f64))
+    m.b1 = (*f64)calloc((usize)hidden_dim, sizeof(f64))
+    m.w2 = (*f64)calloc((usize)(out_dim * hidden_dim), sizeof(f64))
+    m.b2 = (*f64)calloc((usize)out_dim, sizeof(f64))
+    if m.w1 == nil || m.b1 == nil || m.w2 == nil || m.b2 == nil {
         neural_mlp_free(m)
         return -1
     }
     return 0
 }
 
-fn neural_rng_next(state: u64*) -> f64 {
-    local x: u64 = state[0]
+func neural_rng_next(state *u64) f64 {
+    var x u64 = state[0]
     if x == 0 {
         x = 88172645463325252
     }
@@ -81,54 +81,54 @@ fn neural_rng_next(state: u64*) -> f64 {
     return (f64)(x >> 11) / 9007199254740992.0
 }
 
-fn neural_mlp_randomize(m: NeuralMlp*, seed: i64) {
-    if m == nil || m->w1 == nil || m->w2 == nil {
+func neural_mlp_randomize(m *NeuralMlp, seed i64) {
+    if m == nil || m.w1 == nil || m.w2 == nil {
         return
     }
-    local state: u64 = (u64)seed + 88172645463325252
+    var state u64 = (u64)seed + 88172645463325252
     if state == 0 {
         state = 1
     }
-    local scale1: f64 = sqrt(6.0 / (f64)(m->in_dim + m->hidden_dim))
-    local scale2: f64 = sqrt(6.0 / (f64)(m->hidden_dim + m->out_dim))
-    local n1: i32 = m->hidden_dim * m->in_dim
-    local i: i32 = 0
-    while i < n1 {
-        m->w1[i] = (neural_rng_next(&state) * 2.0 - 1.0) * scale1
+    var scale1 f64 = sqrt(6.0 / (f64)(m.in_dim + m.hidden_dim))
+    var scale2 f64 = sqrt(6.0 / (f64)(m.hidden_dim + m.out_dim))
+    var n1 i32 = m.hidden_dim * m.in_dim
+    var i i32 = 0
+    for i < n1 {
+        m.w1[i] = (neural_rng_next(&state) * 2.0 - 1.0) * scale1
         i++
     }
     i = 0
-    while i < m->hidden_dim {
-        m->b1[i] = 0.0
+    for i < m.hidden_dim {
+        m.b1[i] = 0.0
         i++
     }
-    local n2: i32 = m->out_dim * m->hidden_dim
+    var n2 i32 = m.out_dim * m.hidden_dim
     i = 0
-    while i < n2 {
-        m->w2[i] = (neural_rng_next(&state) * 2.0 - 1.0) * scale2
+    for i < n2 {
+        m.w2[i] = (neural_rng_next(&state) * 2.0 - 1.0) * scale2
         i++
     }
     i = 0
-    while i < m->out_dim {
-        m->b2[i] = 0.0
+    for i < m.out_dim {
+        m.b2[i] = 0.0
         i++
     }
 }
 
-fn neural_mlp_forward_into(m: NeuralMlp*, x: f64*, hidden: f64*, probs: f64*) -> i32 {
+func neural_mlp_forward_into(m *NeuralMlp, x *f64, hidden *f64, probs *f64) i32 {
     if m == nil || x == nil || hidden == nil || probs == nil {
         return -1
     }
-    if m->in_dim <= 0 || m->hidden_dim <= 0 || m->out_dim <= 0 {
+    if m.in_dim <= 0 || m.hidden_dim <= 0 || m.out_dim <= 0 {
         return -1
     }
-    local h: i32 = 0
-    while h < m->hidden_dim {
-        local z: f64 = m->b1[h]
-        local base1: i32 = h * m->in_dim
-        local i: i32 = 0
-        while i < m->in_dim {
-            z = z + m->w1[base1 + i] * x[i]
+    var h i32 = 0
+    for h < m.hidden_dim {
+        var z f64 = m.b1[h]
+        var base1 i32 = h * m.in_dim
+        var i i32 = 0
+        for i < m.in_dim {
+            z = z + m.w1[base1 + i] * x[i]
             i++
         }
         if z > 0.0 {
@@ -139,15 +139,15 @@ fn neural_mlp_forward_into(m: NeuralMlp*, x: f64*, hidden: f64*, probs: f64*) ->
         h++
     }
 
-    local o: i32 = 0
-    local maxv: f64 = 0.0
-    local first: bool = true
-    while o < m->out_dim {
-        local logit: f64 = m->b2[o]
-        local base2: i32 = o * m->hidden_dim
-        local j: i32 = 0
-        while j < m->hidden_dim {
-            logit = logit + m->w2[base2 + j] * hidden[j]
+    var o i32 = 0
+    var maxv f64 = 0.0
+    var first bool = true
+    for o < m.out_dim {
+        var logit f64 = m.b2[o]
+        var base2 i32 = o * m.hidden_dim
+        var j i32 = 0
+        for j < m.hidden_dim {
+            logit = logit + m.w2[base2 + j] * hidden[j]
             j++
         }
         probs[o] = logit
@@ -158,17 +158,17 @@ fn neural_mlp_forward_into(m: NeuralMlp*, x: f64*, hidden: f64*, probs: f64*) ->
         o++
     }
 
-    local sum: f64 = 0.0
+    var sum f64 = 0.0
     o = 0
-    while o < m->out_dim {
-        local e: f64 = exp(probs[o] - maxv)
+    for o < m.out_dim {
+        var e f64 = exp(probs[o] - maxv)
         probs[o] = e
         sum = sum + e
         o++
     }
     if sum > 0.0 {
         o = 0
-        while o < m->out_dim {
+        for o < m.out_dim {
             probs[o] = probs[o] / sum
             o++
         }
@@ -176,27 +176,27 @@ fn neural_mlp_forward_into(m: NeuralMlp*, x: f64*, hidden: f64*, probs: f64*) ->
     return 0
 }
 
-fn neural_mlp_forward(m: NeuralMlp*, x: f64*, probs: f64*) -> i32 {
+func neural_mlp_forward(m *NeuralMlp, x *f64, probs *f64) i32 {
     if m == nil || x == nil || probs == nil {
         return -1
     }
-    local hidden: f64* = (f64*)malloc((usize)m->hidden_dim * sizeof(f64))
+    var hidden *f64 = (*f64)malloc((usize)m.hidden_dim * sizeof(f64))
     if hidden == nil {
         return -1
     }
-    local rc: i32 = neural_mlp_forward_into(m, x, hidden, probs)
-    free((void*)hidden)
+    var rc i32 = neural_mlp_forward_into(m, x, hidden, probs)
+    free((*void)hidden)
     return rc
 }
 
-fn neural_mlp_argmax(probs: f64*, count: i32) -> i32 {
+func neural_mlp_argmax(probs *f64, count i32) i32 {
     if probs == nil || count <= 0 {
         return -1
     }
-    local best: i32 = 0
-    local bestp: f64 = probs[0]
-    local i: i32 = 1
-    while i < count {
+    var best i32 = 0
+    var bestp f64 = probs[0]
+    var i i32 = 1
+    for i < count {
         if probs[i] > bestp {
             bestp = probs[i]
             best = i
@@ -206,118 +206,118 @@ fn neural_mlp_argmax(probs: f64*, count: i32) -> i32 {
     return best
 }
 
-fn neural_mlp_predict(m: NeuralMlp*, x: f64*) -> i32 {
-    if m == nil || x == nil || m->out_dim <= 0 {
+func neural_mlp_predict(m *NeuralMlp, x *f64) i32 {
+    if m == nil || x == nil || m.out_dim <= 0 {
         return -1
     }
-    local probs: f64* = (f64*)malloc((usize)m->out_dim * sizeof(f64))
+    var probs *f64 = (*f64)malloc((usize)m.out_dim * sizeof(f64))
     if probs == nil {
         return -1
     }
-    local rc: i32 = neural_mlp_forward(m, x, probs)
-    local result: i32 = -1
+    var rc i32 = neural_mlp_forward(m, x, probs)
+    var result i32 = -1
     if rc == 0 {
-        result = neural_mlp_argmax(probs, m->out_dim)
+        result = neural_mlp_argmax(probs, m.out_dim)
     }
-    free((void*)probs)
+    free((*void)probs)
     return result
 }
 
-fn neural_mlp_accuracy(m: NeuralMlp*, xs: f64*, ys: i32*, count: i32) -> f64 {
+func neural_mlp_accuracy(m *NeuralMlp, xs *f64, ys *i32, count i32) f64 {
     if m == nil || xs == nil || ys == nil || count <= 0 {
         return 0.0
     }
-    local hidden: f64* = (f64*)malloc((usize)m->hidden_dim * sizeof(f64))
-    local probs: f64* = (f64*)malloc((usize)m->out_dim * sizeof(f64))
+    var hidden *f64 = (*f64)malloc((usize)m.hidden_dim * sizeof(f64))
+    var probs *f64 = (*f64)malloc((usize)m.out_dim * sizeof(f64))
     if hidden == nil || probs == nil {
-        if hidden ~= nil {
-            free((void*)hidden)
+        if hidden != nil {
+            free((*void)hidden)
         }
-        if probs ~= nil {
-            free((void*)probs)
+        if probs != nil {
+            free((*void)probs)
         }
         return 0.0
     }
-    local correct: i32 = 0
-    local s: i32 = 0
-    while s < count {
-        local xbase: i32 = s * m->in_dim
+    var correct i32 = 0
+    var s i32 = 0
+    for s < count {
+        var xbase i32 = s * m.in_dim
         if neural_mlp_forward_into(m, &xs[xbase], hidden, probs) == 0 {
-            if neural_mlp_argmax(probs, m->out_dim) == ys[s] {
+            if neural_mlp_argmax(probs, m.out_dim) == ys[s] {
                 correct++
             }
         }
         s++
     }
-    free((void*)hidden)
-    free((void*)probs)
+    free((*void)hidden)
+    free((*void)probs)
     return (f64)correct / (f64)count
 }
 
-fn neural_mlp_train(m: NeuralMlp*, xs: f64*, ys: i32*, count: i32, epochs: i32, lr: f64, seed: i64) -> f64 {
+func neural_mlp_train(m *NeuralMlp, xs *f64, ys *i32, count i32, epochs i32, lr f64, seed i64) f64 {
     if m == nil || xs == nil || ys == nil || count <= 0 || epochs <= 0 || lr <= 0.0 {
         return -1.0
     }
-    local hidden: f64* = (f64*)malloc((usize)m->hidden_dim * sizeof(f64))
-    local probs: f64* = (f64*)malloc((usize)m->out_dim * sizeof(f64))
-    local d_out: f64* = (f64*)malloc((usize)m->out_dim * sizeof(f64))
-    local d_hidden: f64* = (f64*)malloc((usize)m->hidden_dim * sizeof(f64))
-    local order: i32* = (i32*)malloc((usize)count * sizeof(i32))
+    var hidden *f64 = (*f64)malloc((usize)m.hidden_dim * sizeof(f64))
+    var probs *f64 = (*f64)malloc((usize)m.out_dim * sizeof(f64))
+    var d_out *f64 = (*f64)malloc((usize)m.out_dim * sizeof(f64))
+    var d_hidden *f64 = (*f64)malloc((usize)m.hidden_dim * sizeof(f64))
+    var order *i32 = (*i32)malloc((usize)count * sizeof(i32))
     if hidden == nil || probs == nil || d_out == nil || d_hidden == nil || order == nil {
-        if hidden ~= nil {
-            free((void*)hidden)
+        if hidden != nil {
+            free((*void)hidden)
         }
-        if probs ~= nil {
-            free((void*)probs)
+        if probs != nil {
+            free((*void)probs)
         }
-        if d_out ~= nil {
-            free((void*)d_out)
+        if d_out != nil {
+            free((*void)d_out)
         }
-        if d_hidden ~= nil {
-            free((void*)d_hidden)
+        if d_hidden != nil {
+            free((*void)d_hidden)
         }
-        if order ~= nil {
-            free((void*)order)
+        if order != nil {
+            free((*void)order)
         }
         return -1.0
     }
 
-    local i: i32 = 0
-    while i < count {
+    var i i32 = 0
+    for i < count {
         order[i] = i
         i++
     }
-    local state: u64 = (u64)seed + 88172645463325252
+    var state u64 = (u64)seed + 88172645463325252
     if state == 0 {
         state = 1
     }
-    local last_loss: f64 = 0.0
-    local epoch: i32 = 0
-    while epoch < epochs {
+    var last_loss f64 = 0.0
+    var epoch i32 = 0
+    for epoch < epochs {
         i = count - 1
-        while i > 0 {
-            local j: i32 = (i32)(neural_rng_next(&state) * (f64)(i + 1))
+        for i > 0 {
+            var j i32 = (i32)(neural_rng_next(&state) * (f64)(i + 1))
             if j < 0 {
                 j = 0
             }
             if j > i {
                 j = i
             }
-            local tmp: i32 = order[i]
+            var tmp i32 = order[i]
             order[i] = order[j]
             order[j] = tmp
             i--
         }
 
-        local loss_sum: f64 = 0.0
-        local s: i32 = 0
-        while s < count {
-            local idx: i32 = order[s]
-            local label: i32 = ys[idx]
-            local xbase: i32 = idx * m->in_dim
+        var loss_sum f64 = 0.0
+        var s i32 = 0
+        for s < count {
+            var idx i32 = order[s]
+            var label i32 = ys[idx]
+            var xbase i32 = idx * m.in_dim
             neural_mlp_forward_into(m, &xs[xbase], hidden, probs)
-            local p: f64 = 0.0
-            if label >= 0 && label < m->out_dim {
+            var p f64 = 0.0
+            if label >= 0 && label < m.out_dim {
                 p = probs[label]
                 if p < 0.000000000001 {
                     p = 0.000000000001
@@ -325,9 +325,9 @@ fn neural_mlp_train(m: NeuralMlp*, xs: f64*, ys: i32*, count: i32, epochs: i32, 
                 loss_sum = loss_sum - log(p)
             }
 
-            local o: i32 = 0
-            while o < m->out_dim {
-                local target: f64 = 0.0
+            var o i32 = 0
+            for o < m.out_dim {
+                var target f64 = 0.0
                 if o == label {
                     target = 1.0
                 }
@@ -335,12 +335,12 @@ fn neural_mlp_train(m: NeuralMlp*, xs: f64*, ys: i32*, count: i32, epochs: i32, 
                 o++
             }
 
-            local h: i32 = 0
-            while h < m->hidden_dim {
-                local sum: f64 = 0.0
+            var h i32 = 0
+            for h < m.hidden_dim {
+                var sum f64 = 0.0
                 o = 0
-                while o < m->out_dim {
-                    sum = sum + m->w2[o * m->hidden_dim + h] * d_out[o]
+                for o < m.out_dim {
+                    sum = sum + m.w2[o * m.hidden_dim + h] * d_out[o]
                     o++
                 }
                 if hidden[h] > 0.0 {
@@ -352,25 +352,25 @@ fn neural_mlp_train(m: NeuralMlp*, xs: f64*, ys: i32*, count: i32, epochs: i32, 
             }
 
             o = 0
-            while o < m->out_dim {
-                local g: f64 = d_out[o]
-                m->b2[o] = m->b2[o] - lr * g
+            for o < m.out_dim {
+                var g f64 = d_out[o]
+                m.b2[o] = m.b2[o] - lr * g
                 h = 0
-                while h < m->hidden_dim {
-                    m->w2[o * m->hidden_dim + h] = m->w2[o * m->hidden_dim + h] - lr * g * hidden[h]
+                for h < m.hidden_dim {
+                    m.w2[o * m.hidden_dim + h] = m.w2[o * m.hidden_dim + h] - lr * g * hidden[h]
                     h++
                 }
                 o++
             }
 
             h = 0
-            while h < m->hidden_dim {
-                local gh: f64 = d_hidden[h]
-                m->b1[h] = m->b1[h] - lr * gh
-                local k: i32 = 0
-                while k < m->in_dim {
-                    local xv: f64 = xs[xbase + k]
-                    m->w1[h * m->in_dim + k] = m->w1[h * m->in_dim + k] - lr * gh * xv
+            for h < m.hidden_dim {
+                var gh f64 = d_hidden[h]
+                m.b1[h] = m.b1[h] - lr * gh
+                var k i32 = 0
+                for k < m.in_dim {
+                    var xv f64 = xs[xbase + k]
+                    m.w1[h * m.in_dim + k] = m.w1[h * m.in_dim + k] - lr * gh * xv
                     k++
                 }
                 h++
@@ -381,20 +381,20 @@ fn neural_mlp_train(m: NeuralMlp*, xs: f64*, ys: i32*, count: i32, epochs: i32, 
         epoch++
     }
 
-    free((void*)hidden)
-    free((void*)probs)
-    free((void*)d_out)
-    free((void*)d_hidden)
-    free((void*)order)
+    free((*void)hidden)
+    free((*void)probs)
+    free((*void)d_out)
+    free((*void)d_hidden)
+    free((*void)order)
     return last_loss
 }
 
-fn neural_write_values(f: FILE*, vals: f64*, count: i32) -> i32 {
+func neural_write_values(f *FILE, vals *f64, count i32) i32 {
     if f == nil || vals == nil || count < 0 {
         return -1
     }
-    local i: i32 = 0
-    while i < count {
+    var i i32 = 0
+    for i < count {
         if i > 0 {
             fputc(' ', f)
         }
@@ -407,14 +407,14 @@ fn neural_write_values(f: FILE*, vals: f64*, count: i32) -> i32 {
     return 0
 }
 
-fn neural_read_values(f: FILE*, vals: f64*, count: i32) -> i32 {
+func neural_read_values(f *FILE, vals *f64, count i32) i32 {
     if f == nil || vals == nil || count < 0 {
         return -1
     }
-    local i: i32 = 0
-    while i < count {
-        local v: f64 = 0.0
-        if fscanf(f, "%lf", &v) ~= 1 {
+    var i i32 = 0
+    for i < count {
+        var v f64 = 0.0
+        if fscanf(f, "%lf", &v) != 1 {
             return -1
         }
         vals[i] = v
@@ -423,81 +423,81 @@ fn neural_read_values(f: FILE*, vals: f64*, count: i32) -> i32 {
     return 0
 }
 
-fn neural_mlp_save(m: NeuralMlp*, path: str) -> i32 {
-    if m == nil || path == nil || m->w1 == nil || m->b1 == nil || m->w2 == nil || m->b2 == nil {
+func neural_mlp_save(m *NeuralMlp, path str) i32 {
+    if m == nil || path == nil || m.w1 == nil || m.b1 == nil || m.w2 == nil || m.b2 == nil {
         return -1
     }
-    local f: FILE* = fopen(path, "w")
+    var f *FILE = fopen(path, "w")
     if f == nil {
         return -1
     }
     fputs("neural-mlp-v1\n", f)
-    fprintf(f, "%d %d %d\n", m->in_dim, m->hidden_dim, m->out_dim)
-    local rc: i32 = 0
-    if neural_write_values(f, m->w1, m->hidden_dim * m->in_dim) ~= 0 {
+    fprintf(f, "%d %d %d\n", m.in_dim, m.hidden_dim, m.out_dim)
+    var rc i32 = 0
+    if neural_write_values(f, m.w1, m.hidden_dim * m.in_dim) != 0 {
         rc = -1
     }
-    if rc == 0 && neural_write_values(f, m->b1, m->hidden_dim) ~= 0 {
+    if rc == 0 && neural_write_values(f, m.b1, m.hidden_dim) != 0 {
         rc = -1
     }
-    if rc == 0 && neural_write_values(f, m->w2, m->out_dim * m->hidden_dim) ~= 0 {
+    if rc == 0 && neural_write_values(f, m.w2, m.out_dim * m.hidden_dim) != 0 {
         rc = -1
     }
-    if rc == 0 && neural_write_values(f, m->b2, m->out_dim) ~= 0 {
+    if rc == 0 && neural_write_values(f, m.b2, m.out_dim) != 0 {
         rc = -1
     }
-    if fclose(f) ~= 0 {
+    if fclose(f) != 0 {
         rc = -1
     }
     return rc
 }
 
-fn neural_mlp_load(m: NeuralMlp*, path: str) -> i32 {
+func neural_mlp_load(m *NeuralMlp, path str) i32 {
     if m == nil || path == nil {
         return -1
     }
-    local f: FILE* = fopen(path, "r")
+    var f *FILE = fopen(path, "r")
     if f == nil {
         return -1
     }
-    local magic: char[64]
+    var magic [64]char
     if fgets(&magic[0], 64, f) == nil {
         fclose(f)
         return -1
     }
-    if strncmp(&magic[0], "neural-mlp-v1", 13) ~= 0 {
+    if strncmp(&magic[0], "neural-mlp-v1", 13) != 0 {
         fclose(f)
         return -1
     }
-    local in_dim: i32 = 0
-    local hidden_dim: i32 = 0
-    local out_dim: i32 = 0
-    if fscanf(f, "%d %d %d", &in_dim, &hidden_dim, &out_dim) ~= 3 {
+    var in_dim i32 = 0
+    var hidden_dim i32 = 0
+    var out_dim i32 = 0
+    if fscanf(f, "%d %d %d", &in_dim, &hidden_dim, &out_dim) != 3 {
         fclose(f)
         return -1
     }
-    local tmp: NeuralMlp
-    if neural_mlp_init(&tmp, in_dim, hidden_dim, out_dim) ~= 0 {
+    var tmp NeuralMlp
+    if neural_mlp_init(&tmp, in_dim, hidden_dim, out_dim) != 0 {
         fclose(f)
         return -1
     }
-    local rc: i32 = 0
-    if neural_read_values(f, tmp.w1, hidden_dim * in_dim) ~= 0 {
+    var rc i32 = 0
+    if neural_read_values(f, tmp.w1, hidden_dim * in_dim) != 0 {
         rc = -1
     }
-    if rc == 0 && neural_read_values(f, tmp.b1, hidden_dim) ~= 0 {
+    if rc == 0 && neural_read_values(f, tmp.b1, hidden_dim) != 0 {
         rc = -1
     }
-    if rc == 0 && neural_read_values(f, tmp.w2, out_dim * hidden_dim) ~= 0 {
+    if rc == 0 && neural_read_values(f, tmp.w2, out_dim * hidden_dim) != 0 {
         rc = -1
     }
-    if rc == 0 && neural_read_values(f, tmp.b2, out_dim) ~= 0 {
+    if rc == 0 && neural_read_values(f, tmp.b2, out_dim) != 0 {
         rc = -1
     }
-    if fclose(f) ~= 0 {
+    if fclose(f) != 0 {
         rc = -1
     }
-    if rc ~= 0 {
+    if rc != 0 {
         neural_mlp_free(&tmp)
         return -1
     }

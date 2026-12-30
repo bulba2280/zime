@@ -8,6 +8,7 @@
 
 static void write_expr(FILE *out, const Expr *expr);
 static void write_stmt(FILE *out, const Stmt *stmt);
+static void write_stmt_list(FILE *out, const StmtList *list);
 
 static void write_expr(FILE *out, const Expr *expr) {
     if (!expr) {
@@ -93,6 +94,11 @@ static void write_expr(FILE *out, const Expr *expr) {
             write_expr(out, expr->as.paren);
             fputc(')', out);
             break;
+        case EXPR_LAMBDA:
+            fputs(" (lambda", out);
+            write_stmt_list(out, &expr->as.lambda.body);
+            fputc(')', out);
+            break;
         default:
             fputs(" (lit)", out);
             break;
@@ -154,12 +160,12 @@ static void write_stmt(FILE *out, const Stmt *stmt) {
             break;
         case STMT_FOR:
             fputs(" (for", out);
-            write_expr(out, stmt->as.fors.start);
-            write_expr(out, stmt->as.fors.end_expr);
-            if (stmt->as.fors.step_expr)
-                write_expr(out, stmt->as.fors.step_expr);
+            if (stmt->as.fors.init)
+                write_stmt(out, stmt->as.fors.init);
             else
                 fputs(" (nil)", out);
+            write_expr(out, stmt->as.fors.cond);
+            write_expr(out, stmt->as.fors.post);
             write_stmt_list(out, &stmt->as.fors.body);
             fputc(')', out);
             break;

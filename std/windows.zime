@@ -1,76 +1,76 @@
-cimport "windows.h"
-cimport "io.h"
-cimport "fcntl.h"
-cimport "process.h"
-cimport "direct.h"
-cimport "sys/stat.h"
-cimport "signal.h"
-cimport "errno.h"
-cimport "stdlib.h"
-cimport "stdio.h"
-cimport "string.h"
-cimport "tlhelp32.h"
+import c "windows.h"
+import c "io.h"
+import c "fcntl.h"
+import c "process.h"
+import c "direct.h"
+import c "sys/stat.h"
+import c "signal.h"
+import c "errno.h"
+import c "stdlib.h"
+import c "stdio.h"
+import c "string.h"
+import c "tlhelp32.h"
 
 import "std/str"
 
-struct WinPipe {
-    read_fd: i32
-    write_fd: i32
+type WinPipe struct {
+    read_fd i32
+    write_fd i32
 }
 
-struct WinRun {
-    exit_code: i32
-    out_text: str
-    err_text: str
+type WinRun struct {
+    exit_code i32
+    out_text str
+    err_text str
 }
 
-struct WinUname {
-    sysname: str
-    hostname: str
-    release: str
-    version: str
-    machine: str
+type WinUname struct {
+    sysname str
+    hostname str
+    release str
+    version str
+    machine str
 }
 
-fn win_free(text: str) {
+func win_free(text str) {
     if text != nil {
-        free((void*)text)
+        free((*void)text)
     }
 }
 
-fn win_last_error() -> i32 {
+func win_last_error() i32 {
     return (i32)GetLastError()
 }
 
-fn win_error() -> str {
-    local code: i32 = (i32)GetLastError()
-    local msg: char* = nil
-    local n: DWORD = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nil, (u32)code, 0, (char*)&msg, 0, nil)
+func win_error() str {
+    var code i32 = (i32)GetLastError()
+    var msg *char = nil
+    var n DWORD = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nil, (u32)code, 0, (*char)&msg, 0, nil)
     if n == 0 || msg == nil {
         return str_from_i32(code)
     }
 
-    local out: str = str_clone(msg)
-    LocalFree((void*)msg)
+    var out str = str_clone(msg)
+    LocalFree((*void)msg)
     return out
 }
 
-fn win_pid() -> i32 {
+func win_pid() i32 {
     return (i32)GetCurrentProcessId()
 }
 
-fn win_ppid() -> i32 {
-    local pid: u32 = (u32)GetCurrentProcessId()
-    local snap: void* = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+func win_ppid() i32 {
+    var pid u32 = (u32)GetCurrentProcessId()
+    var snap *void = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if snap == INVALID_HANDLE_VALUE {
         return -1
     }
 
-    local entry: PROCESSENTRY32
+    var entry PROCESSENTRY32
     entry.dwSize = sizeof(PROCESSENTRY32)
-    local parent: i32 = -1
-    local ok: i32 = Process32First(snap, &entry)
-    while ok != 0 {
+    var parent i32 = -1
+    var ok i32 = Process32First(snap, &entry)
+    for ok != 0 {
         if entry.th32ProcessID == pid {
             parent = (i32)entry.th32ParentProcessID
             break
@@ -82,52 +82,52 @@ fn win_ppid() -> i32 {
     return parent
 }
 
-fn win_cpu_count() -> i32 {
-    local info: SYSTEM_INFO
+func win_cpu_count() i32 {
+    var info SYSTEM_INFO
     GetNativeSystemInfo(&info)
     return (i32)info.dwNumberOfProcessors
 }
 
-fn win_page_size() -> i32 {
-    local info: SYSTEM_INFO
+func win_page_size() i32 {
+    var info SYSTEM_INFO
     GetNativeSystemInfo(&info)
     return (i32)info.dwPageSize
 }
 
-fn win_isatty(fd: i32) -> bool {
+func win_isatty(fd i32) bool {
     if fd < 0 {
         return false
     }
     return _isatty(fd) != 0
 }
 
-fn win_exit(code: i32) {
+func win_exit(code i32) {
     exit(code)
 }
 
-fn win_getenv(name: str) -> str {
+func win_getenv(name str) str {
     if name == nil {
         return nil
     }
     return getenv(name)
 }
 
-fn win_setenv(name: str, value: str) -> bool {
+func win_setenv(name str, value str) bool {
     if name == nil || value == nil {
         return false
     }
     return _putenv_s(name, value) == 0
 }
 
-fn win_unsetenv(name: str) -> bool {
+func win_unsetenv(name str) bool {
     if name == nil {
         return false
     }
     return _putenv_s(name, "") == 0
 }
 
-fn win_cwd() -> str {
-    local buf: char* = (char*)malloc(4096)
+func win_cwd() str {
+    var buf *char = (*char)malloc(4096)
     if buf == nil {
         return nil
     }
@@ -138,23 +138,23 @@ fn win_cwd() -> str {
     return (str)buf
 }
 
-fn win_chdir(path: str) -> bool {
+func win_chdir(path str) bool {
     if path == nil {
         return false
     }
     return _chdir(path) == 0
 }
 
-fn win_uname() -> WinUname {
-    local out: WinUname
+func win_uname() WinUname {
+    var out WinUname
     out.sysname = str_clone("Windows")
     out.hostname = nil
     out.release = nil
     out.version = nil
     out.machine = nil
 
-    local host: char[256]
-    local host_len: DWORD = 256
+    var host [256]char
+    var host_len DWORD = 256
     if GetComputerNameA(&host[0], &host_len) != 0 {
         if host_len >= 256 {
             host_len = 255
@@ -165,11 +165,11 @@ fn win_uname() -> WinUname {
         out.hostname = str_clone("unknown")
     }
 
-    local ver: OSVERSIONINFOA
+    var ver OSVERSIONINFOA
     memset(&ver, 0, sizeof(OSVERSIONINFOA))
     ver.dwOSVersionInfoSize = sizeof(OSVERSIONINFOA)
     if GetVersionExA(&ver) != 0 {
-        local buf: char[64]
+        var buf [64]char
         snprintf(&buf[0], 64, "%u.%u", (u32)ver.dwMajorVersion, (u32)ver.dwMinorVersion)
         out.release = str_clone(&buf[0])
         snprintf(&buf[0], 64, "build %u", (u32)ver.dwBuildNumber)
@@ -179,14 +179,14 @@ fn win_uname() -> WinUname {
         out.version = str_clone("unknown")
     }
 
-    local info: SYSTEM_INFO
+    var info SYSTEM_INFO
     GetNativeSystemInfo(&info)
-    local arch: i32 = (i32)info.wProcessorArchitecture
+    var arch i32 = (i32)info.wProcessorArchitecture
     if arch == PROCESSOR_ARCHITECTURE_AMD64 {
         out.machine = str_clone("x86_64")
-    } elseif arch == PROCESSOR_ARCHITECTURE_INTEL {
+    } else if arch == PROCESSOR_ARCHITECTURE_INTEL {
         out.machine = str_clone("x86")
-    } elseif arch == PROCESSOR_ARCHITECTURE_ARM64 {
+    } else if arch == PROCESSOR_ARCHITECTURE_ARM64 {
         out.machine = str_clone("arm64")
     } else {
         out.machine = str_clone("unknown")
@@ -195,81 +195,81 @@ fn win_uname() -> WinUname {
     return out
 }
 
-fn win_uname_free(u: WinUname*) {
+func win_uname_free(u *WinUname) {
     if u == nil {
         return
     }
-    win_free(u->sysname)
-    win_free(u->hostname)
-    win_free(u->release)
-    win_free(u->version)
-    win_free(u->machine)
-    u->sysname = nil
-    u->hostname = nil
-    u->release = nil
-    u->version = nil
-    u->machine = nil
+    win_free(u.sysname)
+    win_free(u.hostname)
+    win_free(u.release)
+    win_free(u.version)
+    win_free(u.machine)
+    u.sysname = nil
+    u.hostname = nil
+    u.release = nil
+    u.version = nil
+    u.machine = nil
 }
 
-fn win_sigint() -> i32 {
+func win_sigint() i32 {
     return SIGINT
 }
 
-fn win_sigterm() -> i32 {
+func win_sigterm() i32 {
     return SIGTERM
 }
 
-fn win_sigbreak() -> i32 {
+func win_sigbreak() i32 {
     return SIGBREAK
 }
 
-fn win_sigabrt() -> i32 {
+func win_sigabrt() i32 {
     return SIGABRT
 }
 
-fn win_sigfpe() -> i32 {
+func win_sigfpe() i32 {
     return SIGFPE
 }
 
-fn win_sigill() -> i32 {
+func win_sigill() i32 {
     return SIGILL
 }
 
-fn win_sigsegv() -> i32 {
+func win_sigsegv() i32 {
     return SIGSEGV
 }
 
-fn win_signal_ignore(sig: i32) -> bool {
+func win_signal_ignore(sig i32) bool {
     return signal(sig, SIG_IGN) != SIG_ERR
 }
 
-fn win_signal_default(sig: i32) -> bool {
+func win_signal_default(sig i32) bool {
     return signal(sig, SIG_DFL) != SIG_ERR
 }
 
-fn win_raise(sig: i32) -> bool {
+func win_raise(sig i32) bool {
     return raise(sig) == 0
 }
 
-fn win_kill(pid: i32, sig: i32) -> bool {
+func win_kill(pid i32, sig i32) bool {
     if pid <= 0 {
         return false
     }
-    local handle: void* = OpenProcess(PROCESS_TERMINATE, false, (u32)pid)
+    var handle *void = OpenProcess(PROCESS_TERMINATE, false, (u32)pid)
     if handle == nil {
         return false
     }
-    local ok: bool = TerminateProcess(handle, (u32)sig) != 0
+    var ok bool = TerminateProcess(handle, (u32)sig) != 0
     CloseHandle(handle)
     return ok
 }
 
-fn win_pipe() -> WinPipe {
-    local p: WinPipe
+func win_pipe() WinPipe {
+    var p WinPipe
     p.read_fd = -1
     p.write_fd = -1
 
-    local fds: i32[2]
+    var fds [2]i32
     if _pipe(&fds[0], 4096, _O_BINARY) != 0 {
         return p
     }
@@ -278,72 +278,72 @@ fn win_pipe() -> WinPipe {
     return p
 }
 
-fn win_pipe_close(p: WinPipe*) {
+func win_pipe_close(p *WinPipe) {
     if p == nil {
         return
     }
-    if p->read_fd >= 0 {
-        _close(p->read_fd)
-        p->read_fd = -1
+    if p.read_fd >= 0 {
+        _close(p.read_fd)
+        p.read_fd = -1
     }
-    if p->write_fd >= 0 {
-        _close(p->write_fd)
-        p->write_fd = -1
+    if p.write_fd >= 0 {
+        _close(p.write_fd)
+        p.write_fd = -1
     }
 }
 
-fn win_open_read(path: str) -> i32 {
+func win_open_read(path str) i32 {
     if path == nil {
         return -1
     }
     return _open(path, _O_RDONLY | _O_BINARY)
 }
 
-fn win_open_write(path: str) -> i32 {
+func win_open_write(path str) i32 {
     if path == nil {
         return -1
     }
     return _open(path, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE)
 }
 
-fn win_open_append(path: str) -> i32 {
+func win_open_append(path str) i32 {
     if path == nil {
         return -1
     }
     return _open(path, _O_WRONLY | _O_CREAT | _O_APPEND | _O_BINARY, _S_IREAD | _S_IWRITE)
 }
 
-fn win_close(fd: i32) -> bool {
+func win_close(fd i32) bool {
     if fd < 0 {
         return false
     }
     return _close(fd) == 0
 }
 
-fn win_dup(fd: i32) -> i32 {
+func win_dup(fd i32) i32 {
     if fd < 0 {
         return -1
     }
     return _dup(fd)
 }
 
-fn win_dup2(old_fd: i32, new_fd: i32) -> bool {
+func win_dup2(old_fd i32, new_fd i32) bool {
     if old_fd < 0 || new_fd < 0 {
         return false
     }
     return _dup2(old_fd, new_fd) == 0
 }
 
-fn win_fd_read(fd: i32, max_bytes: i32) -> str {
+func win_fd_read(fd i32, max_bytes i32) str {
     if fd < 0 || max_bytes <= 0 {
         return nil
     }
-    local buf: char* = (char*)malloc((usize)(max_bytes + 1))
+    var buf *char = (*char)malloc((usize)(max_bytes + 1))
     if buf == nil {
         return nil
     }
 
-    local n: i32 = (i32)_read(fd, buf, (u32)max_bytes)
+    var n i32 = (i32)_read(fd, buf, (u32)max_bytes)
     if n < 0 {
         free(buf)
         return nil
@@ -352,15 +352,15 @@ fn win_fd_read(fd: i32, max_bytes: i32) -> str {
     return (str)buf
 }
 
-fn win_fd_read_all(fd: i32) -> str {
+func win_fd_read_all(fd i32) str {
     if fd < 0 {
         return nil
     }
 
-    local buf: StrBuf = strbuf_new()
-    local chunk: char[4096]
-    while true {
-        local n: i32 = (i32)_read(fd, &chunk[0], 4096)
+    var buf StrBuf = strbuf_new()
+    var chunk [4096]char
+    for true {
+        var n i32 = (i32)_read(fd, &chunk[0], 4096)
         if n < 0 {
             strbuf_free(&buf)
             return nil
@@ -373,14 +373,14 @@ fn win_fd_read_all(fd: i32) -> str {
     return strbuf_finish(&buf)
 }
 
-fn win_fd_write_len(fd: i32, data: str, length: i32) -> i32 {
+func win_fd_write_len(fd i32, data str, length i32) i32 {
     if fd < 0 || data == nil || length < 0 {
         return -1
     }
 
-    local written: i32 = 0
-    while written < length {
-        local n: i32 = (i32)_write(fd, data + written, (u32)(length - written))
+    var written i32 = 0
+    for written < length {
+        var n i32 = (i32)_write(fd, data + written, (u32)(length - written))
         if n < 0 {
             return -1
         }
@@ -392,30 +392,30 @@ fn win_fd_write_len(fd: i32, data: str, length: i32) -> i32 {
     return written
 }
 
-fn win_fd_write(fd: i32, text: str) -> i32 {
+func win_fd_write(fd i32, text str) i32 {
     if text == nil {
         return -1
     }
     return win_fd_write_len(fd, text, (i32)strlen(text))
 }
 
-fn win_fd_readable(fd: i32, timeout_ms: i32) -> bool {
+func win_fd_readable(fd i32, timeout_ms i32) bool {
     if fd < 0 {
         return false
     }
-    local handle: void* = (void*)_get_osfhandle(fd)
-    if handle == nil || handle == (void*)-1 {
+    var handle *void = (*void)_get_osfhandle(fd)
+    if handle == nil || handle == (*void)-1 {
         return false
     }
     if GetFileType(handle) != FILE_TYPE_PIPE {
         return true
     }
 
-    local start: u32 = GetTickCount()
-    while true {
-        local avail: DWORD = 0
+    var start u32 = GetTickCount()
+    for true {
+        var avail DWORD = 0
         if PeekNamedPipe(handle, nil, 0, nil, &avail, nil) == 0 {
-            local err: u32 = GetLastError()
+            var err u32 = GetLastError()
             if err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED {
                 return true
             }
@@ -434,18 +434,18 @@ fn win_fd_readable(fd: i32, timeout_ms: i32) -> bool {
     }
 }
 
-fn win_wait_pid(pid: i32) -> i32 {
+func win_wait_pid(pid i32) i32 {
     if pid <= 0 {
         return -1
     }
-    local handle: void* = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, (u32)pid)
+    var handle *void = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, (u32)pid)
     if handle == nil {
         return -1
     }
 
-    local wait: DWORD = WaitForSingleObject(handle, INFINITE)
-    local code: DWORD = 0
-    local ok: bool = GetExitCodeProcess(handle, &code) != 0
+    var wait DWORD = WaitForSingleObject(handle, INFINITE)
+    var code DWORD = 0
+    var ok bool = GetExitCodeProcess(handle, &code) != 0
     CloseHandle(handle)
     if wait != WAIT_OBJECT_0 || !ok {
         return -1
@@ -453,88 +453,88 @@ fn win_wait_pid(pid: i32) -> i32 {
     return (i32)code
 }
 
-fn win_exec(path: str, argv: str*) -> bool {
+func win_exec(path str, argv *str) bool {
     if path == nil || argv == nil {
         return false
     }
-    _execv(path, (const char**)argv)
+    _execv(path, (**const char)argv)
     return false
 }
 
-fn win_execp(file: str, argv: str*) -> bool {
+func win_execp(file str, argv *str) bool {
     if file == nil || argv == nil {
         return false
     }
-    _execvp(file, (const char**)argv)
+    _execvp(file, (**const char)argv)
     return false
 }
 
-fn win_shell(command: str) -> i32 {
+func win_shell(command str) i32 {
     if command == nil {
         return -1
     }
     return (i32)system(command)
 }
 
-fn win_shell_async(command: str) -> i32 {
+func win_shell_async(command str) i32 {
     if command == nil {
         return -1
     }
 
-    local cmdlen: usize = strlen(command) + 16
-    local cmdline: char* = (char*)malloc(cmdlen)
+    var cmdlen usize = strlen(command) + 16
+    var cmdline *char = (*char)malloc(cmdlen)
     if cmdline == nil {
         return -1
     }
     snprintf(cmdline, cmdlen, "cmd.exe /C %s", command)
 
-    local si: STARTUPINFOA
+    var si STARTUPINFOA
     memset(&si, 0, sizeof(STARTUPINFOA))
     si.cb = sizeof(STARTUPINFOA)
 
-    local pi: PROCESS_INFORMATION
-    local ok: bool = CreateProcessA(nil, cmdline, nil, nil, false, 0, nil, nil, &si, &pi) != 0
+    var pi PROCESS_INFORMATION
+    var ok bool = CreateProcessA(nil, cmdline, nil, nil, false, 0, nil, nil, &si, &pi) != 0
     free(cmdline)
     if !ok {
         return -1
     }
 
-    local pid: i32 = (i32)pi.dwProcessId
+    var pid i32 = (i32)pi.dwProcessId
     CloseHandle(pi.hThread)
     CloseHandle(pi.hProcess)
     return pid
 }
 
-fn win_exec_wait(path: str, argv: str*) -> i32 {
+func win_exec_wait(path str, argv *str) i32 {
     if path == nil || argv == nil {
         return -1
     }
-    return (i32)_spawnv(_P_WAIT, path, (const char**)argv)
+    return (i32)_spawnv(_P_WAIT, path, (**const char)argv)
 }
 
-fn win_execvp_wait(file: str, argv: str*) -> i32 {
+func win_execvp_wait(file str, argv *str) i32 {
     if file == nil || argv == nil {
         return -1
     }
-    return (i32)_spawnvp(_P_WAIT, file, (const char**)argv)
+    return (i32)_spawnvp(_P_WAIT, file, (**const char)argv)
 }
 
-fn win_run_free(r: WinRun*) {
+func win_run_free(r *WinRun) {
     if r == nil {
         return
     }
-    if r->out_text != nil {
-        free((void*)r->out_text)
-        r->out_text = nil
+    if r.out_text != nil {
+        free((*void)r.out_text)
+        r.out_text = nil
     }
-    if r->err_text != nil {
-        free((void*)r->err_text)
-        r->err_text = nil
+    if r.err_text != nil {
+        free((*void)r.err_text)
+        r.err_text = nil
     }
 }
 
-fn win_drain_pipe(handle: void*, out: StrBuf*) -> bool {
-    local avail: DWORD = 0
+func win_drain_pipe(handle *void, out *StrBuf) bool {
+    var avail DWORD = 0
     if PeekNamedPipe(handle, nil, 0, nil, &avail, nil) == 0 {
         return false
     }
@@ -542,13 +542,13 @@ fn win_drain_pipe(handle: void*, out: StrBuf*) -> bool {
         return true
     }
 
-    local chunk: char[4096]
-    while avail > 0 {
-        local want: DWORD = avail
+    var chunk [4096]char
+    for avail > 0 {
+        var want DWORD = avail
         if want > 4096 {
             want = 4096
         }
-        local got: DWORD = 0
+        var got DWORD = 0
         if ReadFile(handle, &chunk[0], want, &got, nil) == 0 {
             return false
         }
@@ -563,8 +563,8 @@ fn win_drain_pipe(handle: void*, out: StrBuf*) -> bool {
     return true
 }
 
-fn win_capture(command: str) -> WinRun {
-    local result: WinRun
+func win_capture(command str) WinRun {
+    var result WinRun
     result.exit_code = -1
     result.out_text = nil
     result.err_text = nil
@@ -573,15 +573,15 @@ fn win_capture(command: str) -> WinRun {
         return result
     }
 
-    local sa: SECURITY_ATTRIBUTES
+    var sa SECURITY_ATTRIBUTES
     sa.nLength = sizeof(SECURITY_ATTRIBUTES)
     sa.lpSecurityDescriptor = nil
     sa.bInheritHandle = true
 
-    local out_r: void* = nil
-    local out_w: void* = nil
-    local err_r: void* = nil
-    local err_w: void* = nil
+    var out_r *void = nil
+    var out_w *void = nil
+    var err_r *void = nil
+    var err_w *void = nil
     if CreatePipe(&out_r, &out_w, &sa, 0) == 0 {
         return result
     }
@@ -591,8 +591,8 @@ fn win_capture(command: str) -> WinRun {
         return result
     }
 
-    local cmdlen: usize = strlen(command) + 16
-    local cmdline: char* = (char*)malloc(cmdlen)
+    var cmdlen usize = strlen(command) + 16
+    var cmdline *char = (*char)malloc(cmdlen)
     if cmdline == nil {
         CloseHandle(out_r)
         CloseHandle(out_w)
@@ -602,7 +602,7 @@ fn win_capture(command: str) -> WinRun {
     }
     snprintf(cmdline, cmdlen, "cmd.exe /C %s", command)
 
-    local si: STARTUPINFOA
+    var si STARTUPINFOA
     memset(&si, 0, sizeof(STARTUPINFOA))
     si.cb = sizeof(STARTUPINFOA)
     si.dwFlags = STARTF_USESTDHANDLES
@@ -610,8 +610,8 @@ fn win_capture(command: str) -> WinRun {
     si.hStdError = err_w
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE)
 
-    local pi: PROCESS_INFORMATION
-    local ok: bool = CreateProcessA(nil, cmdline, nil, nil, true, 0, nil, nil, &si, &pi) != 0
+    var pi PROCESS_INFORMATION
+    var ok bool = CreateProcessA(nil, cmdline, nil, nil, true, 0, nil, nil, &si, &pi) != 0
     free(cmdline)
     if !ok {
         CloseHandle(out_r)
@@ -625,14 +625,14 @@ fn win_capture(command: str) -> WinRun {
     CloseHandle(err_w)
     CloseHandle(pi.hThread)
 
-    local out_buf: StrBuf = strbuf_new()
-    local err_buf: StrBuf = strbuf_new()
-    local out_open: bool = true
-    local err_open: bool = true
-    local running: bool = true
-    local exit_code: DWORD = STILL_ACTIVE
+    var out_buf StrBuf = strbuf_new()
+    var err_buf StrBuf = strbuf_new()
+    var out_open bool = true
+    var err_open bool = true
+    var running bool = true
+    var exit_code DWORD = STILL_ACTIVE
 
-    while running || out_open || err_open {
+    for running || out_open || err_open {
         if running && GetExitCodeProcess(pi.hProcess, &exit_code) != 0 && exit_code != STILL_ACTIVE {
             running = false
         }

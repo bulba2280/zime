@@ -1,0 +1,360 @@
+import c "stdlib.h"
+import c "string.h"
+
+import "std/str"
+
+type IntVec struct {
+    items *i32
+    count i32
+    cap i32
+}
+
+type StrVec struct {
+    items *str
+    count i32
+    cap i32
+}
+
+type StrMapEntry struct {
+    key str
+    value str
+    used bool
+}
+
+type StrMap struct {
+    entries *StrMapEntry
+    cap i32
+    count i32
+}
+
+func coll_dup(s str) str {
+    if s == nil {
+        return nil
+    }
+    var n i32 = (i32)strlen(s)
+    var buf *char = (*char)malloc((usize)(n + 1))
+    if buf == nil {
+        return nil
+    }
+    memcpy(buf, s, (usize)n)
+    buf[n] = 0
+    return (str)buf
+}
+
+func intvec_init(v *IntVec) {
+    if v == nil {
+        return
+    }
+    v.items = nil
+    v.count = 0
+    v.cap = 0
+}
+
+func intvec_free(v *IntVec) {
+    if v == nil {
+        return
+    }
+    if v.items != nil {
+        free((*void)v.items)
+    }
+    intvec_init(v)
+}
+
+func intvec_push(v *IntVec, value i32) {
+    if v == nil {
+        return
+    }
+    if v.count == v.cap {
+        var cap i32 = 8
+        if v.cap > 0 {
+            cap = v.cap * 2
+        }
+        var items *i32 = (*i32)realloc((*void)v.items, (usize)cap * sizeof(i32))
+        if items == nil {
+            return
+        }
+        v.items = items
+        v.cap = cap
+    }
+    v.items[v.count] = value
+    v.count++
+}
+
+func intvec_get(v *IntVec, index i32) i32 {
+    if v == nil || index < 0 || index >= v.count {
+        return 0
+    }
+    return v.items[index]
+}
+
+func intvec_set(v *IntVec, index i32, value i32) bool {
+    if v == nil || index < 0 || index >= v.count {
+        return false
+    }
+    v.items[index] = value
+    return true
+}
+
+func intvec_contains(v *IntVec, value i32) bool {
+    if v == nil {
+        return false
+    }
+    var i i32 = 0
+    for i < v.count {
+        if v.items[i] == value {
+            return true
+        }
+        i++
+    }
+    return false
+}
+
+func strvec_init(v *StrVec) {
+    if v == nil {
+        return
+    }
+    v.items = nil
+    v.count = 0
+    v.cap = 0
+}
+
+func strvec_free(v *StrVec) {
+    if v == nil {
+        return
+    }
+    var i i32 = 0
+    for i < v.count {
+        if v.items[i] != nil {
+            free((*void)v.items[i])
+        }
+        i++
+    }
+    if v.items != nil {
+        free((*void)v.items)
+    }
+    strvec_init(v)
+}
+
+func strvec_push(v *StrVec, value str) {
+    if v == nil || value == nil {
+        return
+    }
+    if v.count == v.cap {
+        var cap i32 = 8
+        if v.cap > 0 {
+            cap = v.cap * 2
+        }
+        var items *str = (*str)realloc((*void)v.items, (usize)cap * sizeof(str))
+        if items == nil {
+            return
+        }
+        v.items = items
+        v.cap = cap
+    }
+    var copy str = coll_dup(value)
+    if copy == nil {
+        return
+    }
+    v.items[v.count] = copy
+    v.count++
+}
+
+func strvec_get(v *StrVec, index i32) str {
+    if v == nil || index < 0 || index >= v.count {
+        return nil
+    }
+    return v.items[index]
+}
+
+func strvec_contains(v *StrVec, value str) bool {
+    if v == nil || value == nil {
+        return false
+    }
+    var i i32 = 0
+    for i < v.count {
+        if strcmp(v.items[i], value) == 0 {
+            return true
+        }
+        i++
+    }
+    return false
+}
+
+func strvec_join(v *StrVec, sep str) str {
+    if v == nil {
+        return nil
+    }
+    if sep == nil {
+        sep = ""
+    }
+    var total i32 = 1
+    var sep_len i32 = (i32)strlen(sep)
+    var i i32 = 0
+    for i < v.count {
+        total += (i32)strlen(v.items[i])
+        if i + 1 < v.count {
+            total += sep_len
+        }
+        i++
+    }
+    var buf *char = (*char)malloc((usize)total)
+    if buf == nil {
+        return nil
+    }
+    var pos i32 = 0
+    i = 0
+    for i < v.count {
+        var n i32 = (i32)strlen(v.items[i])
+        memcpy(buf + pos, v.items[i], (usize)n)
+        pos += n
+        if i + 1 < v.count && sep_len > 0 {
+            memcpy(buf + pos, sep, (usize)sep_len)
+            pos += sep_len
+        }
+        i++
+    }
+    buf[pos] = 0
+    return (str)buf
+}
+
+func strmap_hash(key str, cap i32) u64 {
+    if key == nil || cap <= 0 {
+        return 0
+    }
+    var h u64 = (u64)1469598103934665603
+    var i i32 = 0
+    for key[i] != 0 {
+        h = h ^ (u64)(key[i] & 255)
+        h = h * (u64)1099511628211
+        i++
+    }
+    return h % (u64)cap
+}
+
+func strmap_init(m *StrMap) {
+    if m == nil {
+        return
+    }
+    m.entries = nil
+    m.cap = 0
+    m.count = 0
+}
+
+func strmap_free(m *StrMap) {
+    if m == nil {
+        return
+    }
+    var i i32 = 0
+    for i < m.cap {
+        if m.entries[i].used {
+            if m.entries[i].key != nil {
+                free((*void)m.entries[i].key)
+            }
+            if m.entries[i].value != nil {
+                free((*void)m.entries[i].value)
+            }
+        }
+        i++
+    }
+    if m.entries != nil {
+        free((*void)m.entries)
+    }
+    strmap_init(m)
+}
+
+func strmap_grow(m *StrMap) {
+    if m == nil {
+        return
+    }
+    var old_cap i32 = m.cap
+    var old_entries *StrMapEntry = m.entries
+    var new_cap i32 = 16
+    if old_cap > 0 {
+        new_cap = old_cap * 2
+    }
+    var entries *StrMapEntry = (*StrMapEntry)calloc((usize)new_cap, sizeof(StrMapEntry))
+    if entries == nil {
+        return
+    }
+    m.entries = entries
+    m.cap = new_cap
+    m.count = 0
+    var i i32 = 0
+    for i < old_cap {
+        if old_entries[i].used {
+            var slot i32 = (i32)strmap_hash(old_entries[i].key, new_cap)
+            for entries[slot].used {
+                slot = (slot + 1) % new_cap
+            }
+            entries[slot].key = old_entries[i].key
+            entries[slot].value = old_entries[i].value
+            entries[slot].used = true
+            m.count++
+        }
+        i++
+    }
+    if old_entries != nil {
+        free((*void)old_entries)
+    }
+}
+
+func strmap_put(m *StrMap, key str, value str) bool {
+    if m == nil || key == nil || value == nil {
+        return false
+    }
+    if m.cap == 0 || (m.count + 1) * 10 >= m.cap * 7 {
+        strmap_grow(m)
+    }
+    if m.cap == 0 {
+        return false
+    }
+    var slot i32 = (i32)strmap_hash(key, m.cap)
+    for m.entries[slot].used {
+        if strcmp(m.entries[slot].key, key) == 0 {
+            var copy str = coll_dup(value)
+            if copy == nil {
+                return false
+            }
+            free((*void)m.entries[slot].value)
+            m.entries[slot].value = copy
+            return true
+        }
+        slot = (slot + 1) % m.cap
+    }
+    var kcopy str = coll_dup(key)
+    var vcopy str = coll_dup(value)
+    if kcopy == nil || vcopy == nil {
+        if kcopy != nil {
+            free((*void)kcopy)
+        }
+        if vcopy != nil {
+            free((*void)vcopy)
+        }
+        return false
+    }
+    m.entries[slot].key = kcopy
+    m.entries[slot].value = vcopy
+    m.entries[slot].used = true
+    m.count++
+    return true
+}
+
+func strmap_get(m *StrMap, key str) str {
+    if m == nil || key == nil || m.cap == 0 {
+        return nil
+    }
+    var slot i32 = (i32)strmap_hash(key, m.cap)
+    var probes i32 = 0
+    for probes < m.cap && m.entries[slot].used {
+        if strcmp(m.entries[slot].key, key) == 0 {
+            return m.entries[slot].value
+        }
+        slot = (slot + 1) % m.cap
+        probes++
+    }
+    return nil
+}
+
+func strmap_has(m *StrMap, key str) bool {
+    return strmap_get(m, key) != nil
+}

@@ -40,6 +40,7 @@ typedef enum {
     EXPR_CAST,
     EXPR_POSTFIX,
     EXPR_PAREN,
+    EXPR_LAMBDA,
 } ExprKind;
 
 typedef enum {
@@ -94,6 +95,19 @@ typedef struct {
     size_t cap;
 } ExprList;
 
+typedef struct {
+    Stmt **items;
+    size_t count;
+    size_t cap;
+} StmtList;
+
+typedef struct {
+    char *name;
+    Type *ty;
+    int line;
+    int column;
+} Param;
+
 struct Type {
     char *name;
     int pointers;
@@ -120,21 +134,15 @@ struct Expr {
         struct { Type *ty; Expr *value; } cast;
         struct { Op op; Expr *operand; } postfix;
         Expr *paren;
+        struct {
+            Param *params;
+            size_t param_count;
+            size_t param_cap;
+            Type *ret;
+            StmtList body;
+        } lambda;
     } as;
 };
-
-typedef struct {
-    Stmt **items;
-    size_t count;
-    size_t cap;
-} StmtList;
-
-typedef struct {
-    char *name;
-    Type *ty;
-    int line;
-    int column;
-} Param;
 
 typedef struct {
     char *name;
@@ -179,12 +187,9 @@ struct Stmt {
         } ifs;
         struct { Expr *cond; StmtList body; } whiles;
         struct {
-            char *var;
-            Type *ty;
-            Expr *start;
-            Expr *end_expr;
-            bool inclusive;
-            Expr *step_expr;
+            Stmt *init;
+            Expr *cond;
+            Expr *post;
             StmtList body;
         } fors;
         Expr *ret;
@@ -216,6 +221,9 @@ typedef struct {
             StmtList body;
             bool is_prototype;
             bool ng_off;
+            bool is_method;
+            char *recv_name;
+            Type *recv_ty;
         } func;
         struct {
             char *name;

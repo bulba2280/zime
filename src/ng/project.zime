@@ -1,0 +1,399 @@
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
+import c "sys/stat.h"
+
+import "std/str"
+import "util"
+import "config"
+
+func project_usage(prog str) {
+    fprintf(stderr, "Usage: %s init [--force] [dir]\n", prog)
+    fprintf(stderr, "       %s install [--force] [--name name] <path-or-url>\n", prog)
+    fprintf(stderr, "       %s version\n", prog)
+}
+
+func project_shell_quote(s str) str {
+    if s == nil {
+        return ng_dup("''")
+    }
+    var n i32 = 0
+    var i i32 = 0
+    for s[i] != 0 {
+        if s[i] == '\'' {
+            n += 4
+        } else {
+            n++
+        }
+        i++
+    }
+    var buf *char = (*char)malloc((usize)(n + 3))
+    if buf == nil {
+        return nil
+    }
+    var w i32 = 0
+    buf[w] = '\''
+    w++
+    i = 0
+    for s[i] != 0 {
+        if s[i] == '\'' {
+            buf[w] = '\''
+            w++
+            buf[w] = '\\'
+            w++
+            buf[w] = '\''
+            w++
+            buf[w] = '\''
+            w++
+        } else {
+            buf[w] = s[i]
+            w++
+        }
+        i++
+    }
+    buf[w] = '\''
+    w++
+    buf[w] = 0
+    return (str)buf
+}
+
+func project_write_file(path str, text str) bool {
+    var f *FILE = fopen(path, "w")
+    if f == nil {
+        return false
+    }
+    if text != nil {
+        fputs(text, f)
+    }
+    return fclose(f) == 0
+}
+
+func project_valid_name(name str) bool {
+    if name == nil || name[0] == 0 {
+        return false
+    }
+    if strcmp(name, ".") == 0 || strcmp(name, "..") == 0 {
+        return false
+    }
+    var i i32 = 0
+    for name[i] != 0 {
+        var c char = name[i]
+        var ok bool = (c >= 'a' && c <= 'z') ||
+                         (c >= 'A' && c <= 'Z') ||
+                         (c >= '0' && c <= '9') ||
+                         c == '_' || c == '-' || c == '.'
+        if ! ok {
+            return false
+        }
+        i++
+    }
+    return true
+}
+
+func project_source_name(source str) str {
+    if source == nil {
+        return nil
+    }
+    var stop i32 = (i32)strlen(source)
+    for stop > 0 {
+        var c char = source[stop - 1]
+        if c == '/' || c == '\\' {
+            stop--
+        } else {
+            break
+        }
+    }
+    var start i32 = stop
+    for start > 0 {
+        var c char = source[start - 1]
+        if c == '/' || c == '\\' || c == ':' {
+            break
+        }
+        start--
+    }
+    if stop - start > 4 && strncmp(source + stop - 4, ".git", 4) == 0 {
+        stop -= 4
+    }
+    return ng_strndup(source + start, stop - start)
+}
+
+func project_dir_has_git(path str) bool {
+    var git_dir str = ng_path_join(path, ".git")
+    var ok bool = ng_file_exists(git_dir)
+    if git_dir != nil {
+        free((*void)git_dir)
+    }
+    return ok
+}
+
+func project_contains_dep(text str, name str) bool {
+    if text == nil || name == nil {
+        return false
+    }
+    var plain [512]char
+    var prefixed [512]char
+    snprintf(&plain[0], 512, "dep \"%s\"", name)
+    snprintf(&prefixed[0], 512, "dependency \"%s\"", name)
+    if strstr(text, (str)&plain[0]) != nil {
+        return true
+    }
+    return strstr(text, (str)&prefixed[0]) != nil
+}
+
+func project_append_dep(name str) bool {
+    if ! ng_file_exists("build.zime") {
+        return false
+    }
+    var text str = ng_read_file("build.zime")
+    if text == nil {
+        return false
+    }
+    if project_contains_dep(text, name) {
+        free((*void)text)
+        return true
+    }
+    var f *FILE = fopen("build.zime", "a")
+    if f == nil {
+        free((*void)text)
+        return false
+    }
+    var n i32 = (i32)strlen(text)
+    if n > 0 && text[n - 1] != '\n' {
+        fputc('\n', f)
+    }
+    fprintf(f, "dep \"%s\"\n", name)
+    fclose(f)
+    free((*void)text)
+    return true
+}
+
+func ng_init_command(argc i32, argv *str) i32 {
+    var force bool = false
+    var dir str = "."
+    var i i32 = 2
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--force") == 0 || strcmp(arg, "-f") == 0 {
+            force = true
+        } else if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            project_usage(argv[0])
+            return 0
+        } else if arg[0] == '-' {
+            fprintf(stderr, "zime init: unknown option %s\n", arg)
+            return 1
+        } else if strcmp(dir, ".") == 0 {
+            dir = arg
+        } else {
+            fprintf(stderr, "zime init: unexpected argument %s\n", arg)
+            return 1
+        }
+        i++
+    }
+
+    if ! ng_mkdir_p(dir) && ! ng_file_exists(dir) {
+        fprintf(stderr, "zime init: cannot create %s\n", dir)
+        return 1
+    }
+
+    var main_path str = ng_path_join(dir, "main.zime")
+    var build_path str = ng_path_join(dir, "build.zime")
+    if ! force && (ng_file_exists(main_path) || ng_file_exists(build_path)) {
+        fprintf(stderr, "zime init: %s already contains main.zime or build.zime (use --force)\n", dir)
+        free((*void)main_path)
+        free((*void)build_path)
+        return 1
+    }
+
+    var main_text str = "package main\n\nimport \"std/io\"\n\nfunc main() i32 {\n    io_println(\"Hello from Zime\")\n    return 0\n}\n"
+    var build_text str = "# Zime project configuration.\nentry \"main.zime\"\nout \"build/app\"\nversion \"0.1.0\"\ntarget \"linux\"\nstd \"c23\"\nng \"auto\"\n"
+
+    if ! project_write_file(main_path, main_text) {
+        fprintf(stderr, "zime init: cannot write %s\n", main_path)
+        free((*void)main_path)
+        free((*void)build_path)
+        return 1
+    }
+    if ! project_write_file(build_path, build_text) {
+        fprintf(stderr, "zime init: cannot write %s\n", build_path)
+        free((*void)main_path)
+        free((*void)build_path)
+        return 1
+    }
+
+    printf("Created Zime project in %s\n", dir)
+    printf("Next steps:\n")
+    if strcmp(dir, ".") != 0 {
+        printf("  cd %s\n", dir)
+    }
+    printf("  zime build\n")
+    printf("  zime run\n")
+    free((*void)main_path)
+    free((*void)build_path)
+    return 0
+}
+
+func ng_install_command(argc i32, argv *str) i32 {
+    var source str = nil
+    var name str = nil
+    var force bool = false
+    var i i32 = 2
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--force") == 0 || strcmp(arg, "-f") == 0 {
+            force = true
+            i++
+            continue
+        }
+        if strcmp(arg, "--name") == 0 || strcmp(arg, "-n") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime install: --name needs a value\n")
+                return 1
+            }
+            name = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--name=") {
+            name = arg + 7
+            i++
+            continue
+        }
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            project_usage(argv[0])
+            return 0
+        }
+        if arg[0] == '-' {
+            fprintf(stderr, "zime install: unknown option %s\n", arg)
+            return 1
+        }
+        if source != nil {
+            fprintf(stderr, "zime install: unexpected argument %s\n", arg)
+            return 1
+        }
+        source = arg
+        i++
+    }
+
+    if source == nil {
+        fprintf(stderr, "zime install: missing path or URL\n")
+        project_usage(argv[0])
+        return 1
+    }
+    if name == nil {
+        name = project_source_name(source)
+    }
+    if ! project_valid_name(name) {
+        fprintf(stderr, "zime install: invalid package name '%s'\n", name)
+        return 1
+    }
+
+    if ! ng_mkdir_p("vendor") && ! ng_file_exists("vendor") {
+        fprintf(stderr, "zime install: cannot create vendor directory\n")
+        return 1
+    }
+    var dest str = ng_path_join("vendor", name)
+    if ng_file_exists(dest) {
+        if ! force {
+            fprintf(stderr, "zime install: %s already exists (use --force)\n", dest)
+            free((*void)dest)
+            return 1
+        }
+        var quoted str = project_shell_quote(dest)
+        var rm_cmd str = nil
+        if quoted != nil {
+            var n i32 = (i32)strlen(quoted) + 16
+            var buf *char = (*char)malloc((usize)n)
+            if buf != nil {
+                snprintf(buf, (usize)n, "rm -rf -- %s", quoted)
+                rm_cmd = (str)buf
+            }
+        }
+        if rm_cmd == nil || system(rm_cmd) != 0 {
+            fprintf(stderr, "zime install: cannot remove %s\n", dest)
+            if rm_cmd != nil {
+                free((*void)rm_cmd)
+            }
+            free((*void)quoted)
+            free((*void)dest)
+            return 1
+        }
+        free((*void)rm_cmd)
+        free((*void)quoted)
+    }
+
+    var is_url bool = str_starts_with(source, "http://") ||
+                         str_starts_with(source, "https://") ||
+                         str_starts_with(source, "git@") ||
+                         str_starts_with(source, "ssh://") ||
+                         str_starts_with(source, "git://") ||
+                         str_ends_with(source, ".git")
+    var qsrc str = project_shell_quote(source)
+    var qdst str = project_shell_quote(dest)
+    var cmd str = nil
+    if qsrc != nil && qdst != nil {
+        var extra i32 = 0
+        if is_url {
+            extra = 64
+        } else if project_dir_has_git(source) {
+            extra = 32
+        } else {
+            extra = 32
+        }
+        var n i32 = (i32)strlen(qsrc) + (i32)strlen(qdst) + extra + 32
+        var buf *char = (*char)malloc((usize)n)
+        if buf != nil {
+            if is_url {
+                snprintf(buf, (usize)n, "git clone --depth 1 -- %s %s", qsrc, qdst)
+            } else if project_dir_has_git(source) {
+                snprintf(buf, (usize)n, "git clone -- %s %s", qsrc, qdst)
+            } else {
+                snprintf(buf, (usize)n, "cp -R -- %s %s", qsrc, qdst)
+            }
+            cmd = (str)buf
+        }
+    }
+    if cmd == nil {
+        fprintf(stderr, "zime install: out of memory\n")
+        free((*void)qsrc)
+        free((*void)qdst)
+        free((*void)dest)
+        return 1
+    }
+    if ! is_url && ! project_dir_has_git(source) && ! ng_file_exists(source) {
+        fprintf(stderr, "zime install: source not found: %s\n", source)
+        free((*void)cmd)
+        free((*void)qsrc)
+        free((*void)qdst)
+        free((*void)dest)
+        return 1
+    }
+
+    printf("[install] %s\n", cmd)
+    var rc i32 = system(cmd)
+    free((*void)cmd)
+    free((*void)qsrc)
+    free((*void)qdst)
+    if rc != 0 {
+        fprintf(stderr, "zime install: failed to install %s\n", name)
+        free((*void)dest)
+        return 1
+    }
+    if ! ng_file_exists(dest) {
+        fprintf(stderr, "zime install: destination was not created: %s\n", dest)
+        free((*void)dest)
+        return 1
+    }
+    if project_append_dep(name) {
+        printf("Dependency '%s' installed in %s and added to build.zime\n", name, dest)
+    } else {
+        printf("Dependency '%s' installed in %s\n", name, dest)
+    }
+    free((*void)dest)
+    return 0
+}
+
+func ng_version_command() i32 {
+    printf("zime 0.5.0 (NeiroG enabled, self-hosted)\n")
+    return 0
+}

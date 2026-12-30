@@ -1,0 +1,219 @@
+import c "stdlib.h"
+import c "string.h"
+
+func path_dup_n(text str, n i32) str {
+    if text == nil || n < 0 {
+        return nil
+    }
+    var buf *char = (*char)malloc((usize)(n + 1))
+    if buf == nil {
+        return nil
+    }
+    if n > 0 {
+        memcpy(buf, text, (usize)n)
+    }
+    buf[n] = 0
+    return (str)buf
+}
+
+func path_is_sep(c char) bool {
+    return c == '/' || c == '\\'
+}
+
+func path_free(text str) {
+    if text != nil {
+        free((*void)text)
+    }
+}
+
+func path_is_absolute(p str) bool {
+    if p == nil || p[0] == 0 {
+        return false
+    }
+    if p[0] == '/' {
+        return true
+    }
+    return p[0] != 0 && p[1] == ':' && path_is_sep(p[2])
+}
+
+func path_basename(p str) str {
+    if p == nil || p[0] == 0 {
+        return path_dup_n("", 0)
+    }
+    var stop i32 = (i32)strlen(p)
+    for stop > 1 && path_is_sep(p[stop - 1]) {
+        stop--
+    }
+    var start i32 = stop
+    for start > 0 && ! path_is_sep(p[start - 1]) {
+        start--
+    }
+    return path_dup_n(p + start, stop - start)
+}
+
+func path_dirname(p str) str {
+    if p == nil || p[0] == 0 {
+        return path_dup_n(".", 1)
+    }
+    var stop i32 = (i32)strlen(p)
+    for stop > 1 && path_is_sep(p[stop - 1]) {
+        stop--
+    }
+    for stop > 0 && ! path_is_sep(p[stop - 1]) {
+        stop--
+    }
+    if stop == 0 {
+        return path_dup_n(".", 1)
+    }
+    for stop > 1 && path_is_sep(p[stop - 1]) {
+        stop--
+    }
+    if stop == 0 {
+        return path_dup_n("/", 1)
+    }
+    return path_dup_n(p, stop)
+}
+
+func path_extension(p str) str {
+    if p == nil {
+        return path_dup_n("", 0)
+    }
+    var stop i32 = (i32)strlen(p)
+    var slash i32 = -1
+    var dot i32 = -1
+    var i i32 = 0
+    for i < stop {
+        if path_is_sep(p[i]) {
+            slash = i
+            dot = -1
+        } else if p[i] == '.' {
+            dot = i
+        }
+        i++
+    }
+    if dot <= slash {
+        return path_dup_n("", 0)
+    }
+    return path_dup_n(p + dot, stop - dot)
+}
+
+func path_stem(p str) str {
+    if p == nil {
+        return path_dup_n("", 0)
+    }
+    var stop i32 = (i32)strlen(p)
+    var slash i32 = -1
+    var dot i32 = -1
+    var i i32 = 0
+    for i < stop {
+        if path_is_sep(p[i]) {
+            slash = i
+            dot = -1
+        } else if p[i] == '.' {
+            dot = i
+        }
+        i++
+    }
+    var base_start i32 = slash + 1
+    if dot > base_start {
+        stop = dot
+    }
+    return path_dup_n(p + base_start, stop - base_start)
+}
+
+func path_join(a str, b str) str {
+    if a == nil || a[0] == 0 {
+        if b == nil {
+            return path_dup_n("", 0)
+        }
+        return path_dup_n(b, (i32)strlen(b))
+    }
+    if b == nil || b[0] == 0 {
+        return path_dup_n(a, (i32)strlen(a))
+    }
+    if path_is_absolute(b) {
+        return path_dup_n(b, (i32)strlen(b))
+    }
+    var alen i32 = (i32)strlen(a)
+    var blen i32 = (i32)strlen(b)
+    var need_sep bool = ! path_is_sep(a[alen-1])
+    var total i32 = alen + blen
+    if need_sep {
+        total++
+    }
+    var buf *char = (*char)malloc((usize)(total + 1))
+    if buf == nil {
+        return nil
+    }
+    memcpy(buf, a, (usize)alen)
+    var pos i32 = alen
+    if need_sep {
+        buf[pos] = '/'
+        pos++
+    }
+    memcpy(buf + pos, b, (usize)blen)
+    buf[total] = 0
+    return (str)buf
+}
+
+func path_normalize(p str) str {
+    if p == nil || p[0] == 0 {
+        return path_dup_n(".", 1)
+    }
+    var len i32 = (i32)strlen(p)
+    var absolute bool = p[0] == '/'
+    var out *char = (*char)malloc((usize)(len + 2))
+    if out == nil {
+        return nil
+    }
+    var out_len i32 = 0
+    var i i32 = 0
+    for i < len {
+        for i < len && p[i] == '/' {
+            i++
+        }
+        if i >= len {
+            break
+        }
+        var start i32 = i
+        for i < len && p[i] != '/' {
+            i++
+        }
+        var part_len i32 = i - start
+        var is_dot bool = part_len == 1 && p[start] == '.'
+        var is_dotdot bool = part_len == 2 && p[start] == '.' && p[start + 1] == '.'
+        if is_dot {
+            continue
+        }
+        if is_dotdot {
+            var back i32 = out_len
+            for back > 0 && out[back - 1] != '/' {
+                back--
+            }
+            if back > 0 {
+                out_len = back - 1
+                continue
+            }
+            if absolute {
+                continue
+            }
+        }
+        if out_len > 0 && out[out_len - 1] != '/' {
+            out[out_len] = '/'
+            out_len++
+        }
+        memcpy(out + out_len, p + start, (usize)part_len)
+        out_len += part_len
+    }
+    if absolute {
+        if out_len == 0 {
+            out[out_len] = '/'
+            out_len++
+        }
+    } else if out_len == 0 {
+        out[out_len] = '.'
+        out_len++
+    }
+    out[out_len] = 0
+    return (str)out
+}

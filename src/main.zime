@@ -1,23 +1,23 @@
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "unistd.h"
-cimport "sys/wait.h"
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
+import c "sys/wait.h"
 
 import "parser"
 import "codegen"
 import "ng_ast_bridge"
 import "paths"
 
-fn zm_find_zime_ng(out: char*, out_size: i32) {
-    local home: str = zime_home()
-    if home ~= nil {
-        local n: i32 = snprintf(out, (usize)out_size, "%s/bin/zime-ng", home)
+func zm_find_zime_ng(out *char, out_size i32) {
+    var home str = zime_home()
+    if home != nil {
+        var n i32 = snprintf(out, (usize)out_size, "%s/bin/zime-ng", home)
         if n > 0 && n < out_size && access((str)out, 0) == 0 {
-            free((void*)home)
+            free((*void)home)
             return
         }
-        free((void*)home)
+        free((*void)home)
     }
     if access("./bin/zime-ng", 0) == 0 {
         snprintf(out, (usize)out_size, "%s", "./bin/zime-ng")
@@ -26,18 +26,18 @@ fn zm_find_zime_ng(out: char*, out_size: i32) {
     snprintf(out, (usize)out_size, "%s", "bin/zime-ng")
 }
 
-fn zm_run_tool(path: str, args: str*) -> i32 {
-    local pid: i32 = (i32)fork()
+func zm_run_tool(path str, args *str) i32 {
+    var pid i32 = (i32)fork()
     if pid < 0 {
         perror("fork")
         return 1
     }
     if pid == 0 {
-        execv(path, (char**)args)
+        execv(path, (**char)args)
         perror(path)
         _exit(127)
     }
-    local status: i32 = 0
+    var status i32 = 0
     if waitpid(pid, &status, 0) < 0 {
         perror("waitpid")
         return 1
@@ -51,57 +51,57 @@ fn zm_run_tool(path: str, args: str*) -> i32 {
     return 1
 }
 
-fn zm_internal_check(argc: i32, argv: str*) -> i32 {
-    if argc ~= 3 {
+func zm_internal_check(argc i32, argv *str) i32 {
+    if argc != 3 {
         fprintf(stderr, "zime: __check <file|->\n")
         return 1
     }
     if strcmp(argv[2], "-") == 0 {
-        local src: str = zp_read_stdin()
+        var src str = zp_read_stdin()
         if src == nil {
             fprintf(stderr, "Failed to read stdin\n")
             return 1
         }
-        local result: i32 = zp_check_source(src, "stdin.zime")
-        free((void*)src)
+        var result i32 = zp_check_source(src, "stdin.zime")
+        free((*void)src)
         return result
     }
     return zp_check_file(argv[2])
 }
 
-fn zm_internal_ast(argc: i32, argv: str*) -> i32 {
-    if argc ~= 4 {
+func zm_internal_ast(argc i32, argv *str) i32 {
+    if argc != 4 {
         fprintf(stderr, "zime: __ast <source> <out>\n")
         return 1
     }
-    local src: str = zp_read_file(argv[2])
+    var src str = zp_read_file(argv[2])
     if src == nil {
         fprintf(stderr, "zime: cannot read %s\n", argv[2])
         return 1
     }
-    local rc: i32 = ng_write_ast_file(src, argv[2], argv[3])
-    free((void*)src)
+    var rc i32 = ng_write_ast_file(src, argv[2], argv[3])
+    free((*void)src)
     if rc == 0 {
         return 0
     }
     return 1
 }
 
-fn zm_internal_transpile(argc: i32, argv: str*) -> i32 {
+func zm_internal_transpile(argc i32, argv *str) i32 {
     if argc < 4 {
         fprintf(stderr, "zime: __transpile <source> <out.c> [--plan file] [--strict]\n")
         return 1
     }
-    local source: str = argv[2]
-    local out_path: str = argv[3]
-    local plan_path: str = nil
-    local strict: bool = false
-    local i: i32 = 4
-    while i < argc {
+    var source str = argv[2]
+    var out_path str = argv[3]
+    var plan_path str = nil
+    var strict bool = false
+    var i i32 = 4
+    for i < argc {
         if strcmp(argv[i], "--plan") == 0 && i + 1 < argc {
             i++
             plan_path = argv[i]
-        } elseif strcmp(argv[i], "--strict") == 0 {
+        } else if strcmp(argv[i], "--strict") == 0 {
             strict = true
         } else {
             fprintf(stderr, "zime: unknown transpile option: %s\n", argv[i])
@@ -110,35 +110,35 @@ fn zm_internal_transpile(argc: i32, argv: str*) -> i32 {
         i++
     }
 
-    local src: str = zp_read_file(source)
+    var src str = zp_read_file(source)
     if src == nil {
         fprintf(stderr, "zime: cannot read %s\n", source)
         return 1
     }
-    local out: FILE* = fopen(out_path, "w")
+    var out *FILE = fopen(out_path, "w")
     if out == nil {
         perror(out_path)
-        free((void*)src)
+        free((*void)src)
         return 1
     }
 
-    local ng_enabled: bool = false
-    if plan_path ~= nil {
+    var ng_enabled bool = false
+    if plan_path != nil {
         ng_enabled = true
     }
-    local result: i32 = transpile_with_ng_plan(src, source, out, ng_enabled,
+    var result i32 = transpile_with_ng_plan(src, source, out, ng_enabled,
                                                strict, plan_path)
     fclose(out)
-    free((void*)src)
+    free((*void)src)
 
-    if result ~= 0 {
+    if result != 0 {
         remove(out_path)
         return 1
     }
     return 0
 }
 
-fn main(argc: i32, argv: str*) -> i32 {
+func main(argc i32, argv *str) i32 {
     if argc >= 2 {
         if strcmp(argv[1], "__check") == 0 {
             return zm_internal_check(argc, argv)
@@ -151,7 +151,7 @@ fn main(argc: i32, argv: str*) -> i32 {
         }
     }
 
-    local path: char[4096]
+    var path [4096]char
     zm_find_zime_ng(&path[0], 4096)
     if argc >= 2 && strcmp(argv[1], "ng") == 0 {
         return zm_run_tool((str)&path[0], argv + 1)
