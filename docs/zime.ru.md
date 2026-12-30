@@ -2,11 +2,13 @@
 
 **Языки:** [English](zime.en.md) | Русский
 
-Zime: компилируемый язык программирования с синтаксисом в духе Lua и
+Zime: компилируемый язык программирования с Go-подобным синтаксисом и
 семантикой C23. Исходный код транспилируется в C и собирается системным
-компилятором (`gcc`, MinGW). Сборщика мусора, виртуальной машины и глобальных
-переменных нет; памятью управляет программа. Встроенный анализатор владения
-NeiroG (NG) умеет добавлять очистку ресурсов C на этапе компиляции.
+компилятором (`gcc`, MinGW, Android NDK clang). Сборщика мусора, виртуальной
+машины и глобальных переменных нет. NeiroG (NG) это встроенный анализатор
+владения: он добавляет очистку ресурсов C на этапе компиляции, понимает
+встроенную стандартную библиотеку и в строгом режиме умеет отклонять повторное
+освобождение.
 
 ## Установка
 
@@ -16,31 +18,55 @@ NeiroG (NG) умеет добавлять очистку ресурсов C на
 curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh
 ```
 
-Скрипт распаковывает репозиторий в `~/.local/share/zime`, собирает компилятор
-(если есть `make` и `gcc`) и создаёт симлинк `~/.local/bin/zime`.
+Установщик учитывает релизы, полностью написан на английском и выводит цветной
+статус. Он:
+
+1. определяет ОС и архитектуру процессора;
+2. находит последний релиз GitHub и скачивает подходящий файл
+   (`zime-<версия>-linux-<арх>.tar.gz`), если он существует;
+3. при отсутствии файла релиза переходит к сборке из архива исходников тега,
+   используя `make` и `gcc`/`clang`, или к ветке `main`, если релиза нет;
+4. устанавливает в `~/.local/share/zime` или `$PREFIX/opt/zime` в Termux и
+   Android, а ссылки `zime` и `zime-ng` создаёт в `~/.local/bin` (или
+   `$PREFIX/bin`).
+
+Если stdout является терминалом, установщик может показать `assets/zime.png`
+через протокол графики kitty, inline-изображения iTerm2/WezTerm или утилиты
+`chafa`, `viu` и `img2sixly`, когда они доступны. Задайте `NO_COLOR=1` или
+`ZIME_NO_IMAGE=1`, чтобы отключить цвет или изображение.
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 zime run main.zime
 ```
 
+Переменные окружения установщика: `ZIME_VERSION` (тег релиза, по умолчанию
+`latest`), `ZIME_INSTALL_DIR`, `ZIME_BIN_DIR`, `ZIME_SOURCE_ONLY=1` (пропустить
+бинарные файлы релиза) и `ZIME_REPO` (использовать форк). Файлы релиза
+собираются `.github/workflows/release.yml` при отправке тега `v*`. В Windows
+запускайте установщик из MSYS2, Git Bash или WSL и разрешите сборку из
+исходников; нативная сборка самого компилятора под Windows пока не
+предоставляется.
+
 ### Сборка из исходников
 
 Требования: `gcc` с поддержкой `-std=c23`, `make`, `sh`. Библиотека
-`vendor/flib/lib/libflib.a` уже лежит в репозитории.
+`vendor/flib/lib/libflib.a` уже находится в репозитории.
 
 ```bash
 make
 ./bin/zime check src/main.zime
 ```
 
-`make` собирает `bin/zime` и `bin/zime-ng`. Очистка:
+`make` собирает `bin/zime` и `bin/zime-ng`. Чтобы удалить сгенерированные
+файлы:
 
 ```bash
 make clean
 ```
 
-`make clean` удаляет только генерируемые каталоги `build/` и `src/ng/build/`.
+`make clean` удаляет только сгенерированные каталоги `build/` и
+`src/ng/build/`.
 
 ## Командная строка
 
@@ -49,14 +75,17 @@ make clean
 | `zime run [опции] [файл.zime] [аргументы...]` | собрать и запустить |
 | `zime build [опции] [файл.zime]` | только собрать |
 | `zime check [файл.zime]` | проверить синтаксис и семантику без сборки |
-| `zime ng scan\|show\|verify` | работа с контрактами NeiroG |
+| `zime init [--force] [каталог]` | создать `main.zime` и `build.zime` |
+| `zime install [--force] [--name имя] <путь-или-url>` | добавить зависимость в `vendor/` |
+| `zime version` | вывести версию компилятора |
+| `zime ng scan\|show\|verify` | управлять контрактами NeiroG |
 | `zime __check <файл\|->` | внутренняя проверка; `-` читает stdin |
-| `zime __ast <исходник> <out.sexpr>` | сериализовать AST |
-| `zime __transpile <исходник> <out.c> [--plan файл] [--strict]` | только транспиляция |
+| `zime __ast <источник> <out.sexpr>` | сериализовать AST |
+| `zime __transpile <источник> <out.c> [--plan файл] [--strict]` | только транспиляция |
 
-Если файл не указан, `build`, `run` и `check` читают `build.zime` из текущего
-каталога. Опция `--ng=off|auto|strict` перекрывает значение `ng` из
-`build.zime` на один запуск.
+Без аргумента файла `build`, `run` и `check` читают `build.zime` в текущем
+каталоге. `--ng=off|auto|strict` переопределяет значение `ng` из `build.zime`
+на один запуск.
 
 ```bash
 zime run main.zime
@@ -65,8 +94,8 @@ zime run
 zime check -
 ```
 
-Аргументы запускаемой программы указываются после имени файла. При запуске
-через `build.zime` их отделяет `--`:
+Аргументы программы идут после имени исходного файла. При запуске из
+`build.zime` отделяйте их через `--`:
 
 ```bash
 zime run greet.zime --name zime file.txt
@@ -75,44 +104,46 @@ zime run -- --name zime file.txt
 
 Минимальная программа:
 
-```lua
+```zime
+package main
+
 import "std/io"
 
-fn main() -> i32 {
+func main() i32 {
     io_println("hello, world")
     return 0
 }
 ```
 
-`main` возвращает `i32` (код возврата процесса). `return 0` означает успех.
-`main` может принимать `argc: i32, argv: str*`.
+`main` возвращает `i32` (код возврата процесса); `return 0` означает успех.
+`main` может принимать `argc i32, argv *str`.
 
 ## Язык
 
 ### Комментарии и литералы
 
-Комментарии бывают двух видов: `--` до конца строки и `//` до конца строки.
-После `--` ставьте пробел (`-- комментарий`): `--имя` в выражении лексер может
-разобрать как префиксный декремент.
+Комментарии: `//` до конца строки и `/* ... */` для блочных комментариев.
 
-```lua
-local dec: i32 = 42
-local hex: i32 = 0xFF
-local bin: i32 = 0b1010
-local oct: i32 = 0755
-local flt: f64 = 1.5e-3
-local chr: char = '\n'
-local text: str = "hello\tworld\n"
+```zime
+var dec i32 = 42
+var hex i32 = 0xFF
+var bin i32 = 0b1010
+var oct i32 = 0755
+var flt f64 = 1.5e-3
+var chr char = '\n'
+var text str = "hello\tworld\n"
 ```
 
-* Целые: декада с суффиксами `u`, `U`, `l`, `L`, шестнадцатеричные `0x`,
-  двоичные `0b`, восьмеричные с ведущим `0`.
+* Целые: десятичные с суффиксами `u`, `U`, `l`, `L`; шестнадцатеричные с `0x`;
+  двоичные с `0b`; восьмеричные с ведущим `0`.
 * Вещественные: `3.14`, `.5`, `1e-5`, суффикс `f`.
 * Строки и символы: экранирование как в C (`\n`, `\t`, `\\`, `\"`, `\0`,
   `\xNN`).
-* Ключевые слова: `local fn if then else elseif while do for to until step
-  return break continue end cimport import struct type declare and or not nil
-  true false`.
+* Ключевые слова: `package import func var if else for range return break
+  continue type struct nil true false`. Слово `c` в `import c "заголовок.h"`
+  контекстное.
+* Литералы `nil`, `true` и `false` имеют обычный смысл; `nil` превращается в
+  `nullptr`.
 
 ### Типы
 
@@ -127,118 +158,129 @@ local text: str = "hello\tworld\n"
 | `usize` | `size_t` | размер в байтах |
 | `void` | `void` | отсутствие значения |
 
-Указатель записывается звёздочкой после типа: `i32*`, `char*`, `void*`,
-`str*`, `Node**`. Нулевой указатель: `nil` (в C генерируется `nullptr`).
-Массив объявляется после имени: `local a: i32[10]`. Размер массива должен быть
-константным выражением; границы не проверяются.
+Типы записываются в Go-порядке:
+
+* Указатель обозначается звёздочкой перед типом: `*i32`, `*char`, `*void`,
+  `*str`, `*Node`, `**char`. Генератор C выводит звёздочки после типа (`i32*`,
+  `char*`).
+* Массив объявляется длиной перед типом элемента: `[10]i32`, `[64]char`,
+  `[2]*Node`, `[2][3]i32`. Генератор C выводит порядок C
+  (`i32 name[10]`, `Node* name[2]`, `i32 name[2][3]`).
+* Размер массива должен быть константным выражением; границы не проверяются.
+* Нулевой указатель: `nil` (в C генерируется `nullptr`).
 
 ### Объявления и области видимости
 
-```lua
-local x: i32 = 10        // тип и инициализатор
-local y = 20             // тип выводится
-local buf: char[64]      // массив без инициализации
-local p: Node* = nil     // указатель
-local v: Vec2            // структура
+```zime
+var x i32 = 10        // type and initializer
+var y = 20            // type inferred
+var buf [64]char      // uninitialised array
+var p *Node = nil     // pointer
+var v Vec2            // struct
+z := x + y            // short declaration, type inferred
 ```
 
-Без типа `local` требует инициализатор. Массивы не инициализируются списком; заполняйте элементы по индексам. Глобальных переменных нет: состояние
-передаётся через структуры и указатели. Переменная живёт до конца блока
-`{ ... }` или `do ... end`.
+`var` объявляет переменную. Без типа требуется инициализатор. `:=` это краткая
+форма, которая объявляет переменную и выводит её тип из инициализатора.
+Массивы нельзя инициализировать списком значений; присваивайте элементы по
+индексу. Глобальных переменных нет: состояние передаётся через структуры и
+указатели. Переменная живёт до конца своего блока `{ ... }`.
 
 ### Операторы
 
 * Арифметика: `+`, `-`, `*`, `/`, `%`, унарные `+` и `-`.
-* Сравнения: `<`, `<=`, `>`, `>=`, `==`, `!=`, `~=` (синоним `!=`).
-* Логика: `&&`/`and`, `||`/`or`, `!`/`not`; вычисление с коротким замыканием.
+* Сравнения: `<`, `<=`, `>`, `>=`, `==`, `!=`.
+* Логика: `&&`, `||`, `!`; вычисление с коротким замыканием.
 * Битовые: `&`, `|`, `^`, `~`, `<<`, `>>`.
 * Присваивание: `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`,
   `>>=`, а также префиксные и постфиксные `++`/`--`.
-* Тернарный оператор: `cond ? a : b`.
-* Приведение типа: `(i32)x`, `(void*)p`, `(str)buf`.
+* Приведение: `(i32)x`, `(*void)p`, `(str)buf`.
+* Адрес и разыменование: `&x`, `*p`.
 
 Приоритет операторов (от высшего к низшему):
 
 | Приоритет | Операторы | Ассоциативность |
 | :--- | :--- | :--- |
-| 1 | `()`, `[]`, `.`, `->`, постфиксные `++`, `--` | слева направо |
-| 2 | `!`/`not`, `~`, унарные `+`, `-`, `&`, `*`, префиксные `++`/`--`, `(тип)` | справа налево |
+| 1 | `()`, `[]`, `.`, постфиксные `++`, `--` | слева направо |
+| 2 | `!`, `~`, унарные `+`, `-`, `&`, `*`, префиксные `++`/`--`, `(тип)` | справа налево |
 | 3 | `*`, `/`, `%` | слева направо |
 | 4 | `+`, `-` | слева направо |
 | 5 | `<<`, `>>` | слева направо |
 | 6 | `<`, `<=`, `>`, `>=` | слева направо |
-| 7 | `==`, `!=`, `~=` | слева направо |
+| 7 | `==`, `!=` | слева направо |
 | 8 | `&` | слева направо |
 | 9 | `^` | слева направо |
 | 10 | `\|` | слева направо |
-| 11 | `&&`, `and` | слева направо |
-| 12 | `\|\|`, `or` | слева направо |
-| 13 | `?:` | справа налево |
-| 14 | `=` и составные присваивания | справа налево |
+| 11 | `&&` | слева направо |
+| 12 | `\|\|` | слева направо |
+| 13 | `=` и составные присваивания | справа налево |
 
-Целочисленное деление отбрасывает дробную часть. Для `f64` остаток берётся
-через `math_fmod` из `std/math`.
+Условного оператора нет; используйте `if`/`else`. Целочисленное деление
+отбрасывает дробную часть. Для `f64` остаток берётся через `math_fmod` из
+`std/math`.
 
 ### Управление потоком
 
-Блоки можно оформлять двумя способами: фигурными скобками или словами
-`then`/`do`/`end`. Смешивать стили в одном блоке нельзя. Точка с запятой
-необязательна.
+Блоки оформляются только фигурными скобками. Инструкции разделяются переводами
+строк или точкой с запятой.
 
-```lua
+```zime
 if x < 0 {
     io_println("negative")
-} elseif x == 0 {
+} else if x == 0 {
     io_println("zero")
 } else {
     io_println("positive")
 }
 
-while i < 10 {
-    i++
-}
-
-for i = 0 until 10 {
+for i := 0; i < 10; i++ {
     // 0..9
 }
+
+for x > 0 {
+    x--
+}
 ```
 
-В стиле `end`:
+Есть три формы цикла:
 
-```lua
-if x < 0 then
-    io_println("negative")
-elseif x == 0 then
-    io_println("zero")
-else
-    io_println("positive")
-end
+* `for i := range n { ... }` перебирает `0, 1, ..., n-1`. Переменная цикла
+  имеет тип `i32`; `n` задаёт верхнюю границу, проверяемую перед каждой
+  итерацией.
+* `for init; condition; post { ... }` это общий цикл в стиле C. `init` может
+  быть объявлением `var`, объявлением `:=`, выражением или пустым;
+  `condition` и `post` могут быть пустыми.
+* `for condition { ... }` это цикл в стиле while. `for { ... }` зацикливается
+  навсегда.
 
-while i < 10 do
-    i++
-end
+`break` выходит из цикла, `continue` переходит к следующей итерации.
+`switch` и `goto` отсутствуют; используйте `if`/`else if` или ранний `return`.
 
-for i = 0 until 10 do
-    // 0..9
-end
+### Функциональные литералы
+
+Анонимные функции записываются через `func` с телом в виде блока:
+
+```zime
+import "std/io"
+
+func main() i32 {
+    var square = func(x i32) i32 {
+        return x * x
+    }
+    io_println_i32(square(7))
+    return 0
+}
 ```
 
-`until` исключает верхнюю границу, `to` включает её. Шаг задаётся `step`
-(по умолчанию 1) и может быть отрицательным; переменная цикла может иметь
-тип:
-
-```lua
-for i = 0 to 10 step 2 { ... }
-for i: i32 = 10 to 0 step -1 { ... }
-```
-
-`break` прерывает цикл, `continue` переходит к следующей итерации. `switch` и
-`goto` отсутствуют; используйте `if`/`elseif` или ранний `return`.
+Тип результата можно опустить для функции `void`. Функциональные литералы
+превращаются в статические C-функции и не захватывают локальные переменные.
+Объявляйте их через `var` или `:=`, чтобы C-тип был выведен; отдельного
+объявляемого типа указателя на функцию в Zime нет.
 
 ### Функции
 
-```lua
-fn clamp_i32(x: i32, lo: i32, hi: i32) -> i32 {
+```zime
+func clamp_i32(x i32, lo i32, hi i32) i32 {
     if x < lo {
         return lo
     }
@@ -249,41 +291,25 @@ fn clamp_i32(x: i32, lo: i32, hi: i32) -> i32 {
 }
 ```
 
-Без `-> тип` функция возвращает `void`. Параметр без типа считается `i32`,
-но явные типы предпочтительны.
-
-Функцию, определённую ниже в том же файле, нужно предварительно объявить:
-
-```lua
-import "std/io"
-
-declare fn add(a: i32, b: i32) -> i32
-
-fn main() -> i32 {
-    io_println_i32(add(19, 23))
-    return 0
-}
-
-fn add(a: i32, b: i32) -> i32 {
-    return a + b
-}
-```
+Без типа результата функция возвращает `void`. Каждый параметр имеет тип.
+Функции можно определять в любом порядке: компилятор сам выводит прототипы,
+поэтому предварительные объявления не нужны.
 
 Аргументы передаются по значению. Чтобы изменить переменную вызывающего кода,
 передайте её адрес:
 
-```lua
+```zime
 import "std/io"
 
-fn swap(a: i32*, b: i32*) {
-    local tmp: i32 = *a
+func swap(a *i32, b *i32) {
+    var tmp i32 = *a
     *a = *b
     *b = tmp
 }
 
-fn main() -> i32 {
-    local x: i32 = 1
-    local y: i32 = 2
+func main() i32 {
+    var x i32 = 1
+    var y i32 = 2
     swap(&x, &y)
     io_println_i32(x)
     io_println_i32(y)
@@ -295,78 +321,92 @@ fn main() -> i32 {
 
 `import "путь"` подключает другой `.zime`-файл; расширение можно не указывать.
 Все объявления верхнего уровня импортированного файла становятся доступны в
-текущем. Повторный и циклический импорт безопасны: файл подключается один раз.
+текущем (импорты используют единое плоское пространство имён). Каждый файл
+подключается один раз, поэтому повторный и циклический импорт безопасны.
 
-Поиск идёт в таком порядке:
+Порядок поиска:
 
 1. каталог импортирующего файла;
 2. текущий рабочий каталог;
-3. каталог установки Zime (`ZIME_HOME` или каталог рядом с `bin/zime`).
+3. `vendor/` и каталог `vendor/` проекта;
+4. каталог установки Zime (`ZIME_HOME` или каталог рядом с `bin/zime`) и его
+   `vendor/`.
 
-Пример `examples/import/math.zime`:
+Также принимается группа импортов:
 
-```lua
-fn add(a: i32, b: i32) -> i32
-    return a + b
-end
+```zime
+import (
+    "std/io"
+    "std/str"
+)
 ```
 
-Пример `examples/import/main.zime`:
+`examples/import/math.zime`:
 
-```lua
+```zime
+func add(a i32, b i32) i32 {
+    return a + b
+}
+```
+
+`examples/import/main.zime`:
+
+```zime
 import "math"
-cimport "stdio.h"
+import c "stdio.h"
 
-fn main() -> i32
+func main() i32 {
     printf("%d\n", add(2, 3))
     return 0
-end
+}
 ```
 
-`cimport "заголовок.h"` подключает C-заголовок (`#include <...>`) и открывает
-его объявления. См. раздел «Взаимодействие с C».
+`import c "заголовок.h"` подключает C-заголовок (`#include <...>`) и открывает
+его объявления. См. раздел "Взаимодействие с C".
 
 ### Указатели и массивы
 
 `&` берёт адрес, `*` разыменовывает указатель. В выражении имя массива
 превращается в указатель на первый элемент; `a[i]` эквивалентно `*(a + i)`.
 
-```lua
-local x: i32 = 5
-local p: i32* = &x
+```zime
+var x i32 = 5
+var p *i32 = &x
 *p = *p + 1
 
-local nums: i32[4]
+var nums [4]i32
 nums[0] = 10
-fn sum(a: i32*, n: i32) -> i32 {
-    local s: i32 = 0
-    for i = 0 until n {
+
+func sum(a *i32, n i32) i32 {
+    var s i32 = 0
+    for i := 0; i < n; i++ {
         s += *(a + i)
     }
     return s
 }
-// вызов: sum(&nums[0], 4)
+
+// call: sum(&nums[0], 4)
 ```
 
 Указатель сдвигается на элементы своего типа, разность указателей измеряется
-в элементах. При передаче массива в функцию передавайте `&a[0]`. Массивы
-объявлений вроде `i32[2][3]` являются массивом массивов; для матриц проще
-хранить `i32*` и считать индекс как `i * cols + j`.
+в элементах. При передаче массива в функцию передавайте `&a[0]`. Объявление
+вроде `[2][3]i32` задаёт двумерный массив; для матриц часто проще хранить
+`*i32` и считать индекс как `i * cols + j`.
 
 ### Динамическая память
 
 Доступны функции C из `stdlib.h` (`malloc`, `calloc`, `realloc`, `free`,
 `memset`). `sizeof` вызывается как функция: `sizeof(Node)`, `sizeof(i32)`.
 
-```lua
-cimport "stdlib.h"
+```zime
+import c "stdlib.h"
 
-fn alloc_ints(n: usize) -> i32* {
-    local a: i32* = (i32*)malloc(n * sizeof(i32))
+func alloc_ints(n usize) *i32 {
+    var a *i32 = (*i32)malloc(n * sizeof(i32))
     if a == nil {
         return nil
     }
-    for i = 0 until (i32)n {
+    for i := 0; i < (i32)n; i++ {
         a[i] = 0
     }
     return a
@@ -376,13 +416,13 @@ fn alloc_ints(n: usize) -> i32* {
 Правила:
 
 * проверяйте `nil` после `malloc`/`calloc`/`realloc`;
-* каждому успешному `malloc` соответствует один `free`;
-* если `realloc` вернул `nil`, старый указатель нужно освободить;
+* каждому успешному `malloc` соответствует ровно один `free`;
+* если `realloc` вернул `nil`, старый указатель всё ещё нужно освободить;
 * не возвращайте указатель на локальный массив;
 * не освобождайте один указатель дважды.
 
-Тип `str` соответствует `const char*`, поэтому для `free` нужен явный каст:
-`free((void*)s)`.
+`str` соответствует `const char*`, поэтому для `free` нужен явный каст:
+`free((*void)s)`.
 
 Функции стандартной библиотеки возвращают строки в куче. Освобождайте их
 парной функцией:
@@ -405,49 +445,56 @@ fn alloc_ints(n: usize) -> i32* {
 (`linux_getenv`, `win_getenv`), `linux_error` и `fs_error`, принадлежат
 библиотеке и не освобождаются.
 
-### Структуры
+### Структуры и методы
 
-```lua
-struct Vec2 {
-    x: f32
-    y: f32
+```zime
+type Vec2 struct {
+    x f32
+    y f32
 }
 
-fn scale(v: Vec2*, k: f32) {
-    v->x *= k
-    v->y *= k
+func (v *Vec2) scale(k f32) {
+    v.x *= k
+    v.y *= k
+}
+
+func (v Vec2) sum() f32 {
+    return v.x + v.y
 }
 ```
 
-Доступ к полю значения: `.`; к полю указателя: `->`. Структуры передаются
-и возвращаются по значению; большие структуры передавайте по указателю.
-Агрегатных инициализаторов нет: поля присваиваются по одному или в
-конструкторе.
+Поля можно группировать в одной строке: `x, y f32`. Доступ к полям идёт через
+`.` и для значений, и для указателей; компилятор при необходимости вставляет
+`->` в сгенерированный C и сам добавляет/убирает `&`/`*` для получателей
+методов. Структуры передаются и возвращаются по значению; большие структуры
+передавайте по указателю. Агрегатных инициализаторов нет: присваивайте поля по
+одному или пишите конструктор.
 
 Псевдонимы типов и предварительные объявления:
 
-```lua
+```zime
 type Byte = u8
-declare struct Node
+type Node struct
 
-struct Node {
-    value: i32
-    next: Node*
+type Node struct {
+    value i32
+    next *Node
 }
 ```
 
-`declare struct` нужен для самоссылающихся структур. `union` и битовых полей в
-языке нет; используйте C-заголовки и приведение типов.
+Неполное объявление `type Node struct` используется для самоссылающихся
+структур перед полным определением. Синтаксиса `union` и битовых полей нет;
+используйте C-заголовки и приведения, когда это нужно.
 
-Структура из C-заголовка, имя которой содержит `struct` (например,
-`struct stat`), используется с этим префиксом:
+Структура C, имя которой содержит `struct` (например, `struct stat`),
+используется с этим префиксом:
 
-```lua
-cimport "sys/stat.h"
+```zime
+import c "sys/stat.h"
 
-fn file_size(path: str) -> i64 {
-    local st: struct stat
-    if stat(path, &st) ~= 0 {
+func file_size(path str) i64 {
+    var st struct stat
+    if stat(path, &st) != 0 {
         return -1
     }
     return (i64)st.st_size
@@ -456,38 +503,37 @@ fn file_size(path: str) -> i64 {
 
 ### Аннотации NeiroG
 
-Перед `fn` или `declare fn` можно поставить `@ng("off")` или `@ng("auto")`:
+Перед `func` можно поставить `@ng("off")` или `@ng("auto")`:
 
-```lua
+```zime
 @ng("off")
-fn legacy_wrapper(p: void*) -> i32 {
-    // ручное управление памятью
+func legacy_wrapper(p *void) i32 {
+    // manual memory management
     return 0
 }
 ```
 
-Аннотация допустима только на функциях. Подробности в разделе «NeiroG».
-
+Аннотация допустима только на функциях. См. раздел "NeiroG".
 ## Стандартная библиотека
 
 Модули подключаются через `import "std/<имя>"`. Реализация лежит в `std/` и
-написана на Zime.
+написана на Zime. Ниже сигнатуры записаны типами Zime (`*T` для указателей).
 
 ### std/io
 
 | Функция | Назначение |
 | :--- | :--- |
-| `io_write(s) -> i32` | записать строку в stdout, вернуть число байт |
-| `io_print(s)`, `io_println(s)` | вывод строки без/с переводом строки |
-| `io_eprint(s)`, `io_eprintln(s)` | то же в stderr |
-| `io_print_i32`, `io_println_i32`, `io_eprintln_i32` | целые `i32` |
-| `io_print_i64`, `io_println_i64` | целые `i64` |
-| `io_print_f64`, `io_println_f64` | вещественные (`%g`) |
+| `io_write(s str) i32` | записать строку в stdout, вернуть число байт |
+| `io_print(s str)`, `io_println(s str)` | вывод строки без/с переводом строки |
+| `io_eprint(s str)`, `io_eprintln(s str)` | то же в stderr |
+| `io_print_i32(x i32)`, `io_println_i32(x i32)`, `io_eprintln_i32(x i32)` | целые `i32` |
+| `io_print_i64(x i64)`, `io_println_i64(x i64)` | целые `i64` |
+| `io_print_f64(x f64)`, `io_println_f64(x f64)` | вещественные (`%g`) |
 | `io_flush()` | сбросить stdout |
-| `io_read_line() -> str` | строка до `\n`, `nil` в конце ввода |
-| `io_read_all() -> str` | весь stdin |
-| `io_prompt(text) -> str` | напечатать подсказку и прочитать строку |
-| `io_free(s)` | освободить строку |
+| `io_read_line() str` | строка до `\n` или `nil` в конце ввода |
+| `io_read_all() str` | весь stdin |
+| `io_prompt(text str) str` | напечатать подсказку и прочитать строку |
+| `io_free(s str)` | освободить строку |
 
 ### std/fs
 
@@ -495,45 +541,45 @@ fn legacy_wrapper(p: void*) -> i32 {
 
 | Функция | Назначение |
 | :--- | :--- |
-| `fs_exists(path) -> bool` | путь существует |
-| `fs_is_file(path)`, `fs_is_dir(path)` | тип объекта |
-| `fs_size(path) -> i64` | размер файла или `-1` |
-| `fs_read(path) -> str` | прочитать файл (`fs_free`) |
-| `fs_write(path, text)`, `fs_append(path, text)` | записать/дописать |
-| `fs_copy(src, dst)`, `fs_move(src, dst)` | копировать/переместить |
-| `fs_remove(path)`, `fs_remove_dir(path)` | удалить файл/каталог |
-| `fs_mkdir(path)`, `fs_mkdir_p(path)` | создать каталог/родительские |
-| `fs_list(path) -> str` | список каталога (`fs_free`) |
-| `fs_error() -> str` | последняя ошибка flib |
-| `fs_free(text)` | освободить строку |
+| `fs_exists(path str) bool` | путь существует |
+| `fs_is_file(path str) bool`, `fs_is_dir(path str) bool` | тип объекта |
+| `fs_size(path str) i64` | размер файла или `-1` |
+| `fs_read(path str) str` | прочитать файл (`fs_free`) |
+| `fs_write(path str, text str) bool`, `fs_append(path str, text str) bool` | записать/дописать |
+| `fs_copy(src str, dst str) bool`, `fs_move(src str, dst str) bool` | копировать/переместить |
+| `fs_remove(path str) bool`, `fs_remove_dir(path str) bool` | удалить файл/каталог |
+| `fs_mkdir(path str) bool`, `fs_mkdir_p(path str) bool` | создать каталог/родительские |
+| `fs_list(path str) str` | список каталога (`fs_free`) |
+| `fs_error() str` | последняя ошибка flib |
+| `fs_free(text str)` | освободить строку |
 
 ### std/str
 
 | Функция | Назначение |
 | :--- | :--- |
-| `str_len(s) -> i32` | длина |
-| `str_eq(a, b) -> bool` | сравнение (учитывает `nil`) |
-| `str_starts_with(s, p)`, `str_ends_with(s, p)` | префикс/суффикс |
-| `str_contains(s, sub)`, `str_index_of(s, sub) -> i32` | поиск подстроки |
-| `str_clone(s) -> str` | копия |
-| `str_slice(s, start, stop) -> str` | подстрока `[start, stop)` |
-| `str_trim(s) -> str` | обрезать пробельные символы |
-| `str_to_i32/i64/f64` | разобрать число |
-| `str_from_i32/i64/f64` | число в строку |
-| `str_free(s)` | освободить строку |
+| `str_len(s str) i32` | длина |
+| `str_eq(a str, b str) bool` | сравнение (учитывает `nil`) |
+| `str_starts_with(s str, p str) bool`, `str_ends_with(s str, p str) bool` | префикс/суффикс |
+| `str_contains(s str, sub str) bool`, `str_index_of(s str, sub str) i32` | поиск подстроки |
+| `str_clone(s str) str` | копия |
+| `str_slice(s str, start i32, stop i32) str` | подстрока `[start, stop)` |
+| `str_trim(s str) str` | обрезать пробельные символы |
+| `str_to_i32(s str) i32`, `str_to_i64(s str) i64`, `str_to_f64(s str) f64` | разобрать число |
+| `str_from_i32(x i32) str`, `str_from_i64(x i64) str`, `str_from_f64(x f64) str` | число в строку |
+| `str_free(s str)` | освободить строку |
 
 `StrBuf`:
 
 | Функция | Назначение |
 | :--- | :--- |
-| `strbuf_new() -> StrBuf` | создать буфер |
-| `strbuf_reserve(b, extra)` | зарезервировать место |
-| `strbuf_append(b, s)`, `strbuf_append_len(b, s, n)` | дописать строку/фрагмент |
-| `strbuf_append_char(b, c)` | дописать символ |
-| `strbuf_clear(b)` | очистить |
-| `strbuf_str(b) -> str` | временный указатель, не освобождать |
-| `strbuf_finish(b) -> str` | забрать строку (`str_free`) |
-| `strbuf_free(b)` | освободить буфер |
+| `strbuf_new() StrBuf` | создать буфер |
+| `strbuf_reserve(b *StrBuf, extra i32)` | зарезервировать место |
+| `strbuf_append(b *StrBuf, s str)`, `strbuf_append_len(b *StrBuf, s str, n i32)` | дописать строку/фрагмент |
+| `strbuf_append_char(b *StrBuf, c char)` | дописать символ |
+| `strbuf_clear(b *StrBuf)` | очистить |
+| `strbuf_str(b *StrBuf) str` | временный указатель, не освобождать |
+| `strbuf_finish(b *StrBuf) str` | забрать строку (`str_free`) |
+| `strbuf_free(b *StrBuf)` | освободить буфер |
 
 ### std/math
 
@@ -552,27 +598,27 @@ fn legacy_wrapper(p: void*) -> i32 {
 
 | Функция | Назначение |
 | :--- | :--- |
-| `time_now_s()`, `time_now_ms()` | время Unix в секундах/миллисекундах |
-| `time_monotonic_ms()` | монотонные миллисекунды |
-| `time_sleep_ms(ms)`, `time_sleep_s(seconds)` | пауза |
-| `time_format(fmt) -> str` | текущее время по шаблону `strftime` |
-| `time_format_at(ts, fmt)`, `time_format_utc_at(ts, fmt)` | форматирование метки времени |
-| `time_iso()`, `time_date()` | `YYYY-MM-DD HH:MM:SS` и `YYYY-MM-DD` |
-| `time_free(s)` | освободить строку |
+| `time_now_s() i64`, `time_now_ms() i64` | время Unix в секундах/миллисекундах |
+| `time_monotonic_ms() i64` | монотонные миллисекунды |
+| `time_sleep_ms(ms i32)`, `time_sleep_s(seconds i32)` | пауза |
+| `time_format(fmt str) str` | текущее время по шаблону `strftime` |
+| `time_format_at(ts i64, fmt str) str`, `time_format_utc_at(ts i64, fmt str) str` | форматирование метки времени |
+| `time_iso() str`, `time_date() str` | `YYYY-MM-DD HH:MM:SS` и `YYYY-MM-DD` |
+| `time_free(s str)` | освободить строку |
 
 ### std/args
 
 | Функция | Назначение |
 | :--- | :--- |
-| `args_new(argc, argv) -> Args` | создать разборщик |
-| `args_free(a)` | освободить служебные данные |
-| `args_program(a) -> str` | имя программы |
-| `args_count(a) -> i32` | число аргументов без имени программы |
-| `args_raw(a, index) -> str` | аргумент по индексу |
-| `args_flag(a, name) -> bool` | наличие флага (`-v`) |
-| `args_option(a, name, fallback) -> str` | значение `--name val` или `--name=val` |
-| `args_option_i32/i64/f64(a, name, fallback)` | числовые опции |
-| `args_positional_count(a)`, `args_positional(a, index)` | позиционные аргументы |
+| `args_new(argc i32, argv *str) Args` | создать разборщик |
+| `args_free(a *Args)` | освободить служебные данные |
+| `args_program(a *Args) str` | имя программы |
+| `args_count(a *Args) i32` | число аргументов без имени программы |
+| `args_raw(a *Args, index i32) str` | аргумент по индексу |
+| `args_flag(a *Args, name str) bool` | наличие флага (`-v`) |
+| `args_option(a *Args, name str, fallback str) str` | значение `--name val` или `--name=val` |
+| `args_option_i32`, `args_option_i64`, `args_option_f64` | числовые опции |
+| `args_positional_count(a *Args) i32`, `args_positional(a *Args, index i32) str` | позиционные аргументы |
 
 Использованные опции и флаги исключаются из позиционных аргументов:
 `args_positional` возвращает оставшиеся слова, не начинающиеся с `-`.
@@ -598,14 +644,14 @@ fn legacy_wrapper(p: void*) -> i32 {
   `linux_execvp_wait`, `linux_shell`, `linux_shell_async`, `linux_wait_pid`,
   `linux_capture`.
 
-`linux_capture(command)` запускает shell-команду и одновременно читает её
+`linux_capture(command str)` запускает shell-команду и одновременно читает её
 stdout и stderr, возвращая `LinuxRun`:
 
-```lua
-struct LinuxRun {
-    exit_code: i32
-    stdout: str
-    stderr: str
+```zime
+type LinuxRun struct {
+    exit_code i32
+    stdout str
+    stderr str
 }
 ```
 
@@ -638,56 +684,253 @@ struct LinuxRun {
 
 `win_getenv` возвращает указатель, принадлежащий библиотеке. Строки из
 `win_cwd`, `win_error`, `win_fd_read` и `win_fd_read_all` освобождаются через
-`win_free`; поля `WinUname` освобождает `win_uname_free`, результат `win_capture`
-освобождает `win_run_free`.
+`win_free`; поля `WinUname` освобождает `win_uname_free`, результат
+`win_capture` освобождает `win_run_free`.
 
 ### std/neural
 
 Внутренний нейроклассификатор для `bin/zime-ng`; напрямую в программах не
 используется. Веса лежат в `std/neural_ng.weights`.
 
+### std/json
+
+Строгий JSON-парсер и сериализатор с небольшим DOM. У узла `Json` есть поле
+`kind`, а `json_type(j)` возвращает `"null"`, `"bool"`, `"number"`, `"string"`,
+`"array"`, `"object"` или `"null"` для `nil`.
+
+| Функция | Назначение |
+| :--- | :--- |
+| `json_parse(text str) *Json` | разобрать полный JSON-документ, `nil` при ошибке |
+| `json_parse_ex(text str, err *char, err_size i32) *Json` | разобрать и записать `line N column M: ...` в `err` |
+| `json_stringify(j *Json) str` | сериализовать дерево (освобождать через `free`) |
+| `json_free(j *Json)` | освободить дерево и всех потомков |
+| `json_type(j *Json) str` | имя типа |
+| `json_get(object *Json, key str) *Json` | заимствованный указатель на член объекта |
+| `json_get_index(array *Json, index i32) *Json` | заимствованный указатель на элемент массива |
+| `json_new_null() *Json`, `json_new_bool(v bool) *Json`, `json_new_number(v f64) *Json` | скалярные конструкторы |
+| `json_new_string(s str) *Json`, `json_new_array() *Json`, `json_new_object() *Json` | конструкторы |
+| `json_array_push(array *Json, value *Json) bool` | добавить элемент, владение переходит к массиву |
+| `json_object_set(object *Json, key str, value *Json) bool` | вставить или заменить, владение переходит к объекту |
+| `json_object_index(object *Json, key str) i32` | индекс члена или `-1` |
+
+Парсер поддерживает экранирование RFC 8259, `\uXXXX` и суррогатные пары,
+отклоняет лишние данные после значения, неэкранированные управляющие символы и
+некорректные числа, а также ограничивает вложенность 128 уровнями, чтобы
+вредоносный ввод не переполнил стек C. При повторяющихся ключах объекта
+остаётся последнее значение. Парсер выделяет каждый узел и строку отдельно;
+`json_free` освобождает всё дерево. `json_array_push` и `json_object_set`
+всегда забирают владение `value`: при ошибке они сами освобождают значение,
+поэтому повторно освобождать его нельзя. NG помечает аргумент значения этих
+функций как sink и отменяет автоматическую очистку после вызова. NG знает, что
+`json_parse`, `json_parse_ex` и семейство `json_new_*` выделяют память,
+освобождаемую через `json_free`.
+
+```zime
+import "std/io"
+import "std/json"
+
+func main() i32 {
+    var err [128]char
+    var root *Json = json_parse_ex("{\"name\":\"zime\",\"items\":[1,2]}", &err[0], 128)
+    if root == nil {
+        io_eprintln((str)&err[0])
+        return 1
+    }
+    io_println(json_get(root, "name").string)
+    var text str = json_stringify(root)
+    io_println(text)
+    free((*void)text)
+    json_free(root)
+    return 0
+}
+```
+
+### std/browser
+
+Помощники для открытия URL и обработки строк, связанных с браузером. Все
+функции, возвращающие строку, возвращают копию в куче; освобождайте её через
+`browser_free` или `free`.
+
+| Функция | Назначение |
+| :--- | :--- |
+| `browser_open(url str) bool` | открыть URL в браузере по умолчанию (`xdg-open`, `termux-open`, `open` или `cmd /C start`) |
+| `browser_open_file(path str) bool` | открыть локальный файл через `browser_open` |
+| `browser_url_encode(text str) str` | процентное кодирование компонента запроса |
+| `browser_url_decode(text str) str` | декодировать `%XX` и `+` |
+| `browser_html_escape(text str) str` | экранировать `&`, `<`, `>`, `"`, `'` |
+| `browser_query_value(url str, key str) str` | декодированное значение параметра запроса или `nil` |
+| `browser_free(text str)` | освободить возвращённую строку |
+
+В POSIX-системах `browser_open` заключает URL в одинарные кавычки, а в Windows
+отклоняет кавычки, переводы строк и `%` перед вызовом `system`. Где возможно,
+браузер запускается асинхронно; функция сообщает, что команда запуска
+принята, и не ждёт загрузки страницы.
+
+### std/path
+
+Переносимые строковые помощники для путей. Возвращённые строки лежат в куче;
+освобождайте их через `path_free` (внутри вызывается `free`).
+
+| Функция | Назначение |
+| :--- | :--- |
+| `path_join(a str, b str) str` | соединить компоненты через `/`, абсолютный `b` сохраняется |
+| `path_basename(p str) str` | последний компонент |
+| `path_dirname(p str) str` | родительский каталог |
+| `path_extension(p str) str` | расширение вместе с точкой |
+| `path_stem(p str) str` | имя файла без расширения |
+| `path_normalize(p str) str` | свернуть `.`, `..` и повторяющиеся разделители |
+| `path_is_absolute(p str) bool` | начинается с `/` или `C:/`/`C:\` |
+| `path_free(s str)` | освободить полученную строку |
+
+Лексические помощники считают разделителями и `/`, и `\`. NG воспринимает
+выделяющие функции как освобождаемые через `free`.
+
+### std/env
+
+Работа с окружением и текущим каталогом. `env_get` возвращает указатель,
+принадлежащий окружению C; освобождать его нельзя. `env_cwd` возвращает
+строку в куче, освобождаемую через `env_free`. `env_home` возвращает `HOME`
+или `USERPROFILE` без копирования.
+
+| Функция | Назначение |
+| :--- | :--- |
+| `env_get(name str) str` | прочитать переменную, `nil` если её нет |
+| `env_has(name str) bool` | проверить наличие переменной |
+| `env_set(name str, value str) bool` | установить или перезаписать (в Windows через `_putenv_s`) |
+| `env_unset(name str) bool` | удалить переменную |
+| `env_cwd() str`, `env_chdir(path str) bool` | текущий каталог |
+| `env_home() str` | домашний каталог |
+| `env_free(s str)` | освободить результат `env_cwd` |
+
+### std/collections
+
+Небольшие динамические контейнеры с явным временем жизни:
+
+* `IntVec`: `intvec_init`, `intvec_free`, `intvec_push`, `intvec_get`,
+  `intvec_set`, `intvec_contains`;
+* `StrVec`: `strvec_init`, `strvec_free`, `strvec_push`, `strvec_get`,
+  `strvec_contains`, `strvec_join` (возвращает строку в куче);
+* `StrMap`: `strmap_init`, `strmap_free`, `strmap_put`, `strmap_get`,
+  `strmap_has` (хеш-таблица со строками; ключи и значения копируются).
+
+```zime
+import "std/collections"
+
+func main() i32 {
+    var words StrVec
+    strvec_init(&words)
+    strvec_push(&words, "zime")
+    strvec_push(&words, "ng")
+    var joined str = strvec_join(&words, ", ")
+    // use joined, then release with free((*void)joined)
+    free((*void)joined)
+    strvec_free(&words)
+    return 0
+}
+```
+
+`intvec_get` возвращает `0`, а `strvec_get` возвращает `nil` при выходе
+индекса за границы. `strvec_push` копирует строку, `strvec_free` освобождает
+все копии, `strmap_free` освобождает все ключи и значения.
+
 ## Сборка
+
+### Проекты и зависимости
+
+`zime init` создаёт готовый к сборке проект:
+
+```bash
+zime init myapp
+cd myapp
+zime build
+zime run
+```
+
+Он записывает `main.zime` с точкой входа, печатающей `Hello from Zime`, и
+`build.zime` с `entry "main.zime"`, `out "build/app"`, `version "0.1.0"`,
+`target "linux"`, `std "c23"` и `ng "auto"`. Существующие файлы защищены, если
+не передан `--force`.
+
+`zime install` добавляет локальный каталог или Git-репозиторий как
+зависимость проекта:
+
+```bash
+zime install ../mylib
+zime install https://github.com/example/mylib.git --name mylib
+```
+
+Файлы копируются или клонируются в `vendor/<имя>`, а в `build.zime`
+дописывается `dep "<имя>"`. Для удалённых Git-установок используется
+`--depth 1`; флаг `--force` заменяет существующий `vendor/<имя>`. Имя должно
+быть обычным именем каталога (буквы, цифры, `_`, `-`, `.`; `..` запрещено).
+
+Во время `zime build` для каждой объявленной зависимости проверяется наличие
+каталога. Если у неё есть `include/`, этот каталог добавляется как
+`-Ivendor/<имя>/include`; `.c`-файлы внутри зависимости (до двух уровней
+вложенности, исключая `build`, `tests`, `examples` и скрытые каталоги)
+компилируются автоматически. Модули Zime из зависимости можно подключать как
+`import "<имя>/<файл>"`: поиск ведётся в каталоге импортирующего файла, текущем
+каталоге и `vendor/`.
+
+```text
+# build.zime
+entry       "main.zime"
+out         "build/app"
+dep         "mylib"
+prebuild    "sh tools/generate.sh"
+postbuild   "sh tools/sign.sh"
+```
+
+`prebuild` (псевдоним `script`) выполняется до генерации кода; `postbuild`
+выполняется после успешного вызова C-компилятора. Оба получают shell-команду
+ровно в том виде, как она записана.
 
 ### build.zime
 
 `zime build` читает `build.zime` из текущего каталога. Формат: строки
-`ключ "значение"`, комментарии начинаются с `--`.
+`ключ "значение"`; комментарии начинаются с `#` (или `//`).
 
-| Директива | Назначение | По умолчанию |
+| Директива | Назначение | Значение по умолчанию |
 | :--- | :--- | :--- |
 | `entry` | главный `.zime`-файл | `main.zime` |
-| `out` | путь к бинарнику | `build/zime_out` |
-| `target` | `linux` или `windows` | `linux` |
-| `compiler`, `cc` | C-компилятор | `gcc`; для `windows`: `x86_64-w64-mingw32-gcc` |
+| `out` | выходной бинарник | `build/zime_out` |
+| `version` | строка версии проекта | `0.1.0` |
+| `description` | описание проекта | - |
+| `target` | `linux`, `windows` или `android` | `linux` |
+| `compiler`, `cc` | C-компилятор | `gcc`; `x86_64-w64-mingw32-gcc` для `windows`; `ANDROID_CC` или `aarch64-linux-android-clang` для `android` |
 | `std` | стандарт C | `c23` |
+| `dep`, `dependency` | зависимость, установленная в `vendor/` | - |
+| `prebuild`, `script` | shell-команда перед сборкой | - |
+| `postbuild` | shell-команда после успешной сборки | - |
 | `include` | путь `-I` | - |
 | `csrc` | дополнительный `.c`-файл | - |
 | `lib` | статическая библиотека | - |
 | `define` | макрос `-D` | - |
 | `flag`, `cflag` | флаг компилятора | - |
-| `ldflag` | флаг линковки | - |
+| `ldflag` | флаг компоновщика | - |
 | `pkg` | пакет `pkg-config` | - |
 | `pkgconfig` | команда `pkg-config` | `pkg-config` |
 | `ng` | режим NeiroG: `off`, `auto`, `strict` | `off` |
 
-`include`, `csrc`, `lib`, `define`, `flag`, `cflag`, `ldflag` и `pkg` можно
-указывать несколько раз. Неизвестные ключи игнорируются; неверный `target`
+`include`, `csrc`, `dep`, `lib`, `define`, `flag`, `cflag`, `ldflag` и `pkg`
+можно повторять. Неизвестные ключи игнорируются; недопустимый `target`
 останавливает сборку:
 
 ```text
-Unknown target: plan9 (expected linux or windows)
+Unknown target: plan9 (expected linux, windows or android)
 ```
 
 Порядок аргументов компилятора: компилятор, `-std=...`, `-static` для Windows,
-`build/out.c`, `csrc`, `-I`, `-D`, `flag`, `lib`, вывод `pkg-config --cflags
---libs`, `ldflag`, `-o out`. При наличии `flib.h` в сгенерированном коде
-автоматически добавляются путь и `libflib.a` из `vendor/flib`, если они не
-заданы; при наличии `math.h` добавляется `-lm`.
+`-fPIE` для Android, `build/out.c`, `csrc` (включая найденные исходники
+зависимостей), `-I`, `-D`, `flag`, `lib`, вывод `pkg-config --cflags --libs`,
+`ldflag`, `-pie` для Android, `-o out`. Если сгенерированный код включает
+`flib.h` и пути не заданы, автоматически добавляются include-путь `vendor/flib`
+и `libflib.a`; `math.h` приводит к добавлению `-lm`.
 
 Пример `build.zime`:
 
-```lua
--- Example project configuration.
+```text
+# Example project configuration.
 entry    "main.zime"
 out      "build/app"
 target   "linux"
@@ -697,9 +940,10 @@ include  "vendor/flib/include"
 lib      "vendor/flib/lib/libflib.a"
 flag     "-O2"
 ng       "off"
--- For a Windows cross-build use:
--- target   "windows"
--- compiler "x86_64-w64-mingw32-gcc"
+# For a Windows cross-build use:
+# target   "windows"
+# compiler "x86_64-w64-mingw32-gcc"
+# For Android use target "android" and optionally ANDROID_CC.
 ```
 
 ### Кросс-сборка для Windows
@@ -712,7 +956,7 @@ sudo apt install mingw-w64
 
 Укажите `target "windows"` в `build.zime`:
 
-```lua
+```text
 entry  "main.zime"
 out    "build/app"
 target "windows"
@@ -726,15 +970,17 @@ wine build/app.exe
 Для `target "windows"` сборщик:
 
 * выбирает `x86_64-w64-mingw32-gcc`, если `compiler`/`cc` не задан;
-* добавляет `-static`, если его нет в `flag` или `ldflag`;
+* добавляет `-static`, если его ещё нет в `flag` или `ldflag`;
 * дописывает `.exe` к `out`.
 
-Другой компилятор задаётся явно, например
-`compiler "i686-w64-mingw32-gcc"` для 32-битной Windows. `zime run` для
-Windows-цели только собирает бинарник и выводит
-`Windows target built: ... (run it with wine)`.
+Переопределить компилятор можно явно, например
+`compiler "i686-w64-mingw32-gcc"` для 32-битного Windows. Для этого пути нужен
+MinGW-w64 на машине сборки; обычная сборка под Linux его не проверяет.
+`zime run` для цели Windows только собирает бинарник, печатает
+`Windows target built: ... (run it with wine)` и возвращает статус 1, потому
+что исполнение не выполняется.
 
-Без `build.zime` используется отдельный скрипт:
+Без `build.zime` используйте отдельный скрипт:
 
 ```bash
 ./build-windows.sh main.zime app.exe
@@ -742,84 +988,107 @@ Windows-цели только собирает бинарник и выводи�
 ```
 
 `build-windows.sh` вызывает `x86_64-w64-mingw32-gcc` (переопределяется
-переменной `ZIME_MINGW_CC`) с `-std=c23 -O2 -static`, транспилируя исходник во
-временный каталог. Если имя `.exe` не указано, оно выводится из имени
-исходника.
+`ZIME_MINGW_CC`) с `-std=c23 -O2 -static`, транспилируя исходник во временный
+каталог. Если имя `.exe` не указано, оно берётся из имени исходника.
 
 Пример программы для Windows:
 
-```lua
+```zime
 import "std/io"
 import "std/windows"
 
-fn main() -> i32 {
-    local u: WinUname = win_uname()
+func main() i32 {
+    var u WinUname = win_uname()
     io_print("machine: ")
     io_println(u.machine)
     io_print("cpus: ")
     io_println_i32(win_cpu_count())
     win_uname_free(&u)
 
-    local r: WinRun = win_capture("echo hello")
+    var r WinRun = win_capture("echo hello")
     io_print(r.out_text)
-    local code: i32 = r.exit_code
+    var code i32 = r.exit_code
     win_run_free(&r)
     return code
 }
 ```
 
+### Кросс-сборка для Android
+
+Поддержка Android использует драйвер Clang из NDK. Укажите `target "android"`
+в `build.zime` и либо задайте `ANDROID_CC` как путь к компилятору NDK, либо
+добавьте `aarch64-linux-android-clang` в `PATH`:
+
+```bash
+export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.0.12077973"
+export ANDROID_CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+zime build
+adb push build/app /data/local/tmp/zime-app
+adb shell chmod +x /data/local/tmp/zime-app
+adb shell /data/local/tmp/zime-app
+```
+
+Цель Android добавляет `-fPIE` и `-pie`, если эти флаги ещё не заданы.
+Для этого пути нужен Android NDK на машине сборки; обычная сборка под Linux
+его не проверяет. `zime run` собирает бинарник, печатает подсказку про `adb` вместо попытки
+запустить ARM-бинарник на машине сборки, и возвращает статус 1, потому что
+исполнение не выполнялось. С этой схемой работают чистые программы Zime и
+C-зависимости, собираемые Bionic; `std/linux`, `std/fs` и `vendor/flib` пока
+ориентированы на настольный Linux и не входят в поддержку Android.
+
 ## Взаимодействие с C
 
-`cimport "stdio.h"` вставляет `#include <stdio.h>` в сгенерированный C и
+`import c "stdio.h"` вставляет `#include <stdio.h>` в сгенерированный C и
 открывает объявления заголовка. Для функций стандартной библиотеки Zime
-обычно достаточно `import "std/..."`; `cimport` нужен для C API и сторонних
+обычно достаточно `import "std/..."`; `import c` нужен для C API и сторонних
 библиотек.
 
 | Zime | C23 | Использование |
 | :--- | :--- | :--- |
 | `str` | `const char*` | строки и литералы |
-| `char*` | `char*` | изменяемые буферы (`malloc`, `fgets`) |
-| `void*` | `void*` | `malloc`, `free`, `memcpy`, `memset` |
+| `*char` | `char*` | изменяемые буферы (`malloc`, `fgets`) |
+| `*void` | `void*` | `malloc`, `free`, `memcpy`, `memset` |
 | `usize` | `size_t` | размеры в байтах |
 | `struct stat` | `struct stat` | C-структуры без `typedef` |
-| `FILE*` | `FILE*` | `fopen`, `fgets`, `fclose` |
+| `*FILE` | `FILE*` | `fopen`, `fgets`, `fclose` |
 
 Частые случаи:
 
-* `free((void*)s)`: для `str` (`const char*`) каст к `void*` убирает
-  предупреждение компилятора.
-* `malloc((usize)n)`: приводите размер к `usize`, результат к нужному типу
-  указателя.
-* В variadic-функциях (`execl(..., (char*)nil)`) приводите `nil` к нужному
+* `free((*void)s)`: приведение `str` (`const char*`) к `*void` избавляет от
+  предупреждения компилятора.
+* `malloc((usize)n)`: приводите размер к `usize`, а результат к нужному типу
+  указателя, например `var p *char = (*char)malloc(...)`.
+* В вариативных функциях (`execl(..., (*char)nil)`) приводите `nil` к нужному
   типу указателя.
-* Для массива передавайте адрес первого элемента: `pipe(&fds[0])`.
-* Для `printf` с 64-битными целыми используйте `(long long)` и `%lld`.
-* `errno` после `cimport "errno.h"` читается как переменная;
+* Для массивов передавайте адрес первого элемента: `pipe(&fds[0])`.
+* Для `printf` с 64-битными целыми приводите к `(i64)` или `(long long)` и
+  используйте `%lld`.
+* После `import c "errno.h"` переменная `errno` читается как переменная;
   `strerror(errno)` возвращает текст ошибки.
 
 Чтение первой строки файла через C API:
 
-```lua
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "errno.h"
+```zime
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "errno.h"
 
-fn read_first_line(path: str) -> str {
-    local f: FILE* = fopen(path, "r")
+func read_first_line(path str) str {
+    var f *FILE = fopen(path, "r")
     if f == nil {
         fprintf(stderr, "open %s: %s\n", path, strerror(errno))
         return nil
     }
 
-    local buf: char* = (char*)malloc((usize)512)
+    var buf *char = (*char)malloc((usize)512)
     if buf == nil {
         fclose(f)
         return nil
     }
 
     if fgets(buf, 512, f) == nil {
-        free(buf)
+        free((*void)buf)
         fclose(f)
         return nil
     }
@@ -828,52 +1097,67 @@ fn read_first_line(path: str) -> str {
     return (str)buf
 }
 
-fn main() -> i32 {
-    local line: str = read_first_line("data.txt")
-    if line ~= nil {
+func main() i32 {
+    var line str = read_first_line("data.txt")
+    if line != nil {
         printf("%s", line)
-        free((void*)line)
+        free((*void)line)
     }
     return 0
 }
 ```
-
 ## NeiroG
 
-NeiroG (NG) это анализатор владения для C API. Он не меняет рантайм и не
-добавляет сборщик мусора. На этапе компиляции NG:
+NeiroG (NG) это движок владения и очистки Zime. Он не меняет среду выполнения
+и не добавляет сборщик мусора: он делает очистку C-ресурсов безопасной и почти
+автоматической на этапе компиляции. NG включается через `ng "auto"` или
+`ng "strict"` в `build.zime`, либо через `--ng=auto|strict` в командной строке.
+На этапе компиляции NG:
 
-1. сканирует C-заголовки из `include` и `pkg` и строит контракты функций;
-2. сохраняет контракты в `ng.contracts`;
-3. анализирует AST и строит план очистки `build/ng/plan.txt`;
-4. кодогенератор добавляет локальным переменным атрибут
-   `__attribute__((cleanup(...)))`.
+1. сканирует C-заголовки из `include`, `pkg` и каталогов зависимостей и
+   строит контракты функций;
+2. объединяет встроенные контракты для C/POSIX API, GLib/GTK/Cairo/JavaScriptCore
+   и встроенных помощников `std/json`, `std/path`, `std/env`, `std/browser`,
+   `std/str`, `std/io` и `std/collections`;
+3. сохраняет контракты в `ng.contracts`;
+4. анализирует AST, отслеживает передачу владения и строит план очистки в
+   `build/ng/plan.txt`;
+5. генератор кода добавляет `__attribute__((cleanup(...)))` локальным
+   переменным и отключает двойную очистку после передачи владения;
+6. в режиме `strict` NG отклоняет повторное освобождение одной владеющей
+   локальной переменной.
+
+Коротко: локальная переменная с ресурсом от известного производителя
+очищается на всех выходах из блока, включая ранние `return`. Передача
+переменной в `free`, `fclose`, `json_free` или другой потребитель отменяет
+автоматическую очистку и считается явным освобождением.
 
 ### Режимы
 
 | Режим | Поведение |
 | :--- | :--- |
-| `off` | NG выключен (по умолчанию) |
-| `auto` | скан заголовков, анализ и вставка очистки |
-| `strict` | то же, но конфликт контрактов останавливает сборку |
+| `off` | NG отключён (по умолчанию) |
+| `auto` | сканировать заголовки, анализировать, вставлять очистку; явное освобождение отключает очистку |
+| `strict` | как `auto`, плюс проверки конфликтов и повторного освобождения останавливают сборку |
 
-Режим задаётся `ng "..."` в `build.zime` или `--ng=...` в командной строке.
-Функцию можно исключить из анализа:
+Режим задаётся через `ng "..."` в `build.zime` или `--ng=...` в командной
+строке. Чтобы исключить функцию из анализа:
 
-```lua
+```zime
 @ng("off")
-fn legacy_wrapper(p: void*) -> i32 {
+func legacy_wrapper(p *void) i32 {
     return 0
 }
 ```
 
 Поддерживаются строки `"off"` и `"auto"`; аннотация ставится только перед
-функцией или прототипом.
+функцией. Для функций без типа результата возвращаемую аннотацию не пишут.
 
 ### Контракты
 
-Файл `ng.contracts` имеет текстовый формат. Комментарии начинаются с `#`; метаданные кэша
-записываются строками `# meta ...`.
+`ng.contracts` это текстовый файл. Комментарии начинаются с `#`; метаданные
+кэша записываются как `# meta ...`. Символ `->` в этом формате часть синтаксиса
+контрактов, а не исходного кода Zime.
 
 ```text
 malloc = alloc -> free, nullable
@@ -887,32 +1171,43 @@ strstr = returns_borrowed, borrows(0)
 
 | Форма | Значение |
 | :--- | :--- |
-| `alloc -> free_fn, nullable` | возвращает новый ресурс; освобождается `free_fn`; результат может быть `nil` |
+| `alloc -> free_fn, nullable` | возвращает новый ресурс, освобождаемый через `free_fn`; результат может быть `nil` |
 | `consumes(n)` | забирает владение аргументом `n` |
 | `sinks(n)` | поглощает аргумент `n` (например, контейнер) |
 | `borrows(n)` | только читает аргумент `n` |
-| `returns_borrowed` | результат заимствован и не освобождается |
+| `returns_borrowed` | результат заимствован и не должен освобождаться |
 
-Несколько правил для одной функции перечисляются через запятую. `nullable`
-можно указывать вместе с `returns_borrowed`/`borrows`/`sinks`, если функция
-возвращает `nil`. Правила можно дописывать вручную; NG загружает их при
-следующем запуске.
+Несколько правил одной функции разделяются запятыми. `nullable` можно
+сочетать с `returns_borrowed`/`borrows`/`sinks` для функций, которые могут
+вернуть `nil`. Правила можно дописывать вручную; NG загрузит их при следующем
+запуске.
+
+Встроенные выделения включают семейство `malloc`/`calloc`/`realloc`,
+`strdup`/`strndup`, `fopen`/`popen`/`opendir`/`dlopen`, конструкторы GLib и
+Cairo, а также функции встроенной библиотеки. Например, `path_join`,
+`str_clone`, `time_iso`, `browser_url_encode` и `json_stringify` освобождаются
+через `free`; `json_parse`, `json_parse_ex` и `json_new_*` освобождаются через
+`json_free`. Локальная переменная вроде `var p str = path_join("a", "b")`
+получает автоматическую очистку в режиме `auto`, а `path_free(p)` или
+`free((*void)p)` её отменяет. Повторный вызов потребителя для одной
+переменной выдаёт `NeiroG strict: '<имя>' is released more than once`.
 
 ### Команды и кэш
 
 ```bash
 zime ng scan   [--build build.zime] [--out ng.contracts] [--if-needed]
 zime ng show   [--file ng.contracts]
-zime ng verify [--file ng.contracts] [--quiet] [функция ...]
+zime ng verify [--file ng.contracts] [--quiet] [function ...]
 ```
 
-* `scan` сканирует заголовки и записывает `ng.contracts`. Если файл свежий
-  (совпадают `build_mtime`, `headers_mtime`, `headers_hash`,
-  `header_count`), сканирование пропускается; `--if-needed` включает эту
-  проверку явно.
+* `scan` сканирует заголовки и пишет `ng.contracts`. Если файл свежий
+  (`build_mtime`, `headers_mtime`, `headers_hash`, `header_count`
+  совпадают), сканирование пропускается; `--if-needed` включает эту проверку
+  явно.
 * `show` печатает контракты в читаемом виде.
-* `verify` собирает ASan/LSan-пробы для выбранных функций и помечает контракт
-  `verified` или `conflict`. В режиме `strict` конфликт останавливает сборку.
+* `verify` строит ASan/LSan-пробы для выбранных функций и помечает каждый
+  контракт как `verified` или `conflict`. В режиме `strict` конфликт
+  останавливает сборку.
 
 Метаданные в начале `ng.contracts`:
 
@@ -928,13 +1223,13 @@ zime ng verify [--file ng.contracts] [--quiet] [функция ...]
 
 ### Нейросетевой fallback
 
-Если эвристики по имени и сигнатуре не дали ответа, NG использует небольшой
-нейроклассификатор. Он предсказывает категорию (`alloc` с вероятной
-free-функцией, `sink`, `borrow`, `consume` или «неизвестно»).
+Когда эвристики по имени и сигнатуре неуверенны, NG спрашивает небольшой
+нейроклассификатор. Он предсказывает категорию (`alloc` с вероятной функцией
+освобождения, `sink`, `borrow`, `consume` или неизвестно).
 
-* веса: `std/neural_ng.weights`, реализация: `std/neural.zime`;
+* веса: `std/neural_ng.weights`; реализация: `std/neural.zime`;
 * обучение: `src/ng/neural_train.zime`;
-* предсказание применяется только при уверенности выше `0.80`;
+* предсказания применяются только при уверенности выше `0.80`;
 * детерминированные правила и `@ng("off")` всегда имеют приоритет.
 
 Нейросеть работает только на этапе анализа и не попадает в сгенерированный C.
@@ -946,6 +1241,11 @@ free-функцией, `sink`, `borrow`, `consume` или «неизвестно
 * Автоматическая очистка рассчитана на локальные переменные-указатели.
   Массивы, циклические структуры и владение внутри структур глубоко не
   анализируются.
+* Использование ресурса после освобождения, если значение не передаётся
+  другому потребителю, текущая строгая проверка не обнаруживает; для таких
+  ошибок по-прежнему полезны ASan/LSan.
+* Функциональные литералы анализируются как сгенерированные C-функции;
+  владение ресурсами через границу литерала не отслеживается.
 * Если функция управляет памятью сама, отключите анализ через `@ng("off")` или
   `ng "off"` для всего проекта.
 
@@ -1007,7 +1307,7 @@ int demo_buf_sum(const DemoBuf *buf) {
 
 `examples/ng/build.zime`:
 
-```lua
+```text
 entry   "main.zime"
 out     "build/ng_demo"
 include "include"
@@ -1017,13 +1317,13 @@ ng      "auto"
 
 `examples/ng/main.zime`:
 
-```lua
-cimport "stdio.h"
-cimport "demo_buf.h"
+```zime
+import c "stdio.h"
+import c "demo_buf.h"
 
--- NG inserts demo_buf_free automatically on every exit path.
-fn report(a: i32, b: i32) -> i32 {
-    local buf: DemoBuf* = demo_buf_new(a, b)
+// NG inserts demo_buf_free automatically on every exit path.
+func report(a i32, b i32) i32 {
+    var buf *DemoBuf = demo_buf_new(a, b)
     if buf == nil {
         printf("allocation failed\n")
         return 1
@@ -1036,7 +1336,7 @@ fn report(a: i32, b: i32) -> i32 {
     return 0
 }
 
-fn main() -> i32 {
+func main() i32 {
     report(5, 10)
     report(-1, 7)
     return 0
@@ -1061,7 +1361,7 @@ report: invalid input, leaving early
 [lib] demo_buf_free(a=-1, b=7)
 ```
 
-NG выводит правила по имени и сигнатуре:
+NG печатает выведенные правила:
 
 ```text
 demo_buf_new = alloc -> demo_buf_free, nullable
@@ -1069,7 +1369,7 @@ demo_buf_free = consumes(0)
 demo_buf_push = sinks(0)
 ```
 
-В сгенерированном `build/out.c` появляются вспомогательная функция и атрибут `cleanup`:
+Сгенерированный `build/out.c` содержит помощник и атрибут `cleanup`:
 
 ```c
 static inline void _ng_demo_buf_free(void *slot_ptr) {
@@ -1099,24 +1399,26 @@ cat build/ng/plan.txt
 ```
 
 В `main.zime` нет вызовов `demo_buf_free`, но буфер освобождается и при обычном
-возврате `report(5, 10)`, и при раннем возврате в `report(-1, 7)`.
+возврате из `report(5, 10)`, и при раннем возврате в `report(-1, 7)`.
 
 ## Примеры
 
-Все примеры опубликованы на этой странице; в репозитории лежат только
-исходники компилятора, тулчейна и стандартной библиотеки.
+Все примеры размещены на этой странице; в репозитории лежат только компилятор,
+тулчейн и исходники стандартной библиотеки.
 
 ### examples/linux
 
 Полный исходник `examples/linux/main.zime`:
 
-```lua
+```zime
+package main
+
 import "std/args"
 import "std/io"
 import "std/linux"
 import "std/str"
 
-fn print_kv(key: str, value: str) {
+func print_kv(key str, value str) {
     io_print(key)
     io_print(": ")
     if value == nil {
@@ -1126,13 +1428,13 @@ fn print_kv(key: str, value: str) {
     }
 }
 
-fn main(argc: i32, argv: str*) -> i32 {
-    local a: Args = args_new(argc, argv)
-    local show_env: bool = args_flag(&a, "-e")
-    local command: str = args_option(&a, "--run", nil)
-    local env_name: str = args_positional(&a, 0)
+func main(argc i32, argv *str) i32 {
+    var a Args = args_new(argc, argv)
+    var show_env bool = args_flag(&a, "-e")
+    var command str = args_option(&a, "--run", nil)
+    var env_name str = args_positional(&a, 0)
 
-    local u: LinuxUname = linux_uname()
+    var u LinuxUname = linux_uname()
     print_kv("sysname", u.sysname)
     print_kv("hostname", u.hostname)
     print_kv("release", u.release)
@@ -1144,7 +1446,7 @@ fn main(argc: i32, argv: str*) -> i32 {
     io_print("cpus: ")
     io_println_i32(linux_cpu_count())
 
-    local cwd: str = linux_cwd()
+    var cwd str = linux_cwd()
     print_kv("cwd", cwd)
     linux_free(cwd)
 
@@ -1156,7 +1458,7 @@ fn main(argc: i32, argv: str*) -> i32 {
     }
 
     if command != nil {
-        local result: LinuxRun = linux_capture(command)
+        var result LinuxRun = linux_capture(command)
         io_print("exit: ")
         io_println_i32(result.exit_code)
         if result.stdout != nil && str_len(result.stdout) > 0 {
@@ -1167,7 +1469,7 @@ fn main(argc: i32, argv: str*) -> i32 {
             io_println("stderr:")
             io_print(result.stderr)
         }
-        local code: i32 = result.exit_code
+        var code i32 = result.exit_code
         linux_run_free(&result)
         args_free(&a)
         return code
@@ -1186,85 +1488,87 @@ zime run main.zime --run "uname -a"
 
 ### examples/zfetch
 
-`examples/zfetch/main.zime` использует `cimport` библиотеки `flib`, указательную
-арифметику и явное освобождение памяти:
+`examples/zfetch/main.zime` использует `import c` с библиотекой `flib`,
+арифметику указателей и явное освобождение памяти:
 
-```lua
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "flib.h"
+```zime
+package main
 
-fn print_os()
-    if file_Exists("/etc/os-release") then
-        local data: str = read_File("/etc/os-release")
-        if data ~= nil then
-            local p: str = strstr(data, "PRETTY_NAME=")
-            if p ~= nil then
-                local start: str = p + 12
-                local endp: str = strchr(start, '\n')
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "flib.h"
+
+func print_os() {
+    if file_Exists("/etc/os-release") {
+        var data str = read_File("/etc/os-release")
+        if data != nil {
+            var p str = strstr(data, "PRETTY_NAME=")
+            if p != nil {
+                var start str = p + 12
+                var endp str = strchr(start, '\n')
                 printf("OS     : ")
-                if endp ~= nil then
-                    printf("%.*s\n", (int)(endp - start), start)
-                else
+                if endp != nil {
+                    printf("%.*s\n", (i32)(endp - start), start)
+                } else {
                     printf("%s\n", start)
-                end
-            else
+                }
+            } else {
                 printf("OS     : Linux\n")
-            end
-            free((void*)data)
-        end
-    else
+            }
+            free((*void)data)
+        }
+    } else {
         printf("OS     : Unknown\n")
-    end
-end
+    }
+}
 
-fn print_uptime()
-    if file_Exists("/proc/uptime") then
-        local data: str = read_File("/proc/uptime")
-        if data ~= nil then
-            local secs: i32 = atoi(data)
-            local hours: i32 = secs / 3600
-            local mins: i32 = (secs - hours * 3600) / 60
+func print_uptime() {
+    if file_Exists("/proc/uptime") {
+        var data str = read_File("/proc/uptime")
+        if data != nil {
+            var secs i32 = atoi(data)
+            var hours i32 = secs / 3600
+            var mins i32 = (secs - hours * 3600) / 60
             printf("Uptime : %dh %dm\n", hours, mins)
-            free((void*)data)
-        end
-    end
-end
+            free((*void)data)
+        }
+    }
+}
 
-fn main() -> i32
-    local user: str = getenv("USER")
-    local shell: str = getenv("SHELL")
-    local term: str = getenv("TERM")
+func main() i32 {
+    var user str = getenv("USER")
+    var shell str = getenv("SHELL")
+    var term str = getenv("TERM")
 
     printf("\n")
     printf("   ______     ")
-    if user ~= nil then
+    if user != nil {
         printf("%s\n", user)
-    else
+    } else {
         printf("user\n")
-    end
+    }
     printf("  |___  /     -----------\n")
     printf("     / /      ")
     print_os()
     printf("    / /__     ")
     print_uptime()
     printf("   /_____|    ")
-    if shell ~= nil then
+    if shell != nil {
         printf("Shell  : %s\n", shell)
-    else
+    } else {
         printf("Shell  : unknown\n")
-    end
+    }
     printf("              ")
-    if term ~= nil then
+    if term != nil {
         printf("Term   : %s\n", term)
-    else
+    } else {
         printf("Term   : unknown\n")
-    end
+    }
     printf("\n")
 
     return 0
-end
+}
 ```
 
 ```bash
@@ -1275,101 +1579,129 @@ zime run main.zime
 
 | Пример | Раздел |
 | :--- | :--- |
-| `examples/import/main.zime`, `examples/import/math.zime` | «Модули и импорт» |
-| `examples/linux/main.zime` | «Примеры: examples/linux» |
-| `examples/zfetch/main.zime` | «Примеры: examples/zfetch» |
-| `examples/ng/main.zime`, `build.zime`, `include/demo_buf.h`, `demo_buf.c` | «NeiroG: examples/ng» |
-| `build.zime` | «Сборка: build.zime» |
+| `examples/import/main.zime`, `examples/import/math.zime` | "Модули и импорт" |
+| `examples/linux/main.zime` | "Примеры: examples/linux" |
+| `examples/zfetch/main.zime` | "Примеры: examples/zfetch" |
+| `examples/ng/main.zime`, `build.zime`, `include/demo_buf.h`, `demo_buf.c` | "NeiroG: examples/ng" |
+| `build.zime` | "Сборка: build.zime" |
 
 ## Устройство компилятора
 
 ```text
-src/                  ядро компилятора на Zime
-  lexer.zime          лексер
-  parser.zime         парсер, AST, импорт модулей
-  codegen.zime        генерация C23, атрибуты cleanup
-  paths.zime          поиск ZIME_HOME и путей
-  zng_plan.zime       план NG для кодогенератора
-  ng_ast_bridge.zime  сериализация AST в S-выражения
-  main.zime           CLI: __check, __ast, __transpile и делегирование в NG
+src/                  compiler core in Zime
+  lexer.zime          lexer
+  parser.zime         parser, AST, module imports
+  codegen.zime        C23 code generation, cleanup attributes
+  paths.zime          ZIME_HOME and path resolution
+  zng_plan.zime       NG plan representation for codegen
+  ng_ast_bridge.zime  AST serialisation to S-expressions
+  main.zime           CLI: __check, __ast, __transpile, NG delegation
 
-src/ng/               self-hosted фронтенд сборки и NG
-  main.zime           CLI build/run/check/ng
-  driver.zime         сборка проекта, вызовы компилятора
-  config.zime         разбор build.zime и команда компиляции
-  scan.zime           сканирование заголовков и эвристики контрактов
-  contracts.zime      формат ng.contracts
-  analyze.zime        анализ AST и план очистки
-  verify.zime         ASan/LSan-пробы (ng verify)
-  ast.zime            разбор S-выражений AST
-  neural_ng.zime      применение нейропредсказаний
-  neural_train.zime   обучение весов
-  util.zime           строковые и файловые утилиты
-  build.zime          конфигурация сборки bin/zime-ng
+src/ng/               self-hosted build and NG front end
+  main.zime           build/run/check/ng CLI
+  driver.zime         project build, compiler invocation
+  config.zime         build.zime parser and compiler command
+  scan.zime           header scanning and contract heuristics
+  contracts.zime      ng.contracts format
+  analyze.zime        AST analysis and cleanup plan
+  verify.zime         ASan/LSan probes (ng verify)
+  ast.zime            S-expression AST parser
+  neural_ng.zime      applying neural predictions
+  neural_train.zime   weight training
+  project.zime        zime init, zime install and zime version
+  util.zime           string and file helpers
+  build.zime          build configuration for bin/zime-ng
 
-bootstrap/            C seed компилятора (только stage 0)
-std/                  стандартная библиотека на Zime
-bin/                  собранные zime и zime-ng
+bootstrap/            C seed compiler (stage 0 only)
+std/                  standard library in Zime
+  json.zime           JSON parser and serializer
+  browser.zime        URL and browser helpers
+  path.zime           path helpers
+  env.zime            environment helpers
+  collections.zime    IntVec, StrVec and StrMap
+editors/vscode/       VS Code extension and standalone lsp-server.js
+.github/workflows/    documentation deploy and release packaging
+bin/                  built zime and zime-ng binaries
 ```
 
-Путь программы:
+Конвейер программы:
 
 1. `src/lexer.zime` разбивает исходник на токены.
 2. `src/parser.zime` строит AST и раскрывает `import`.
-3. При включённом NG `bin/zime-ng` вызывает `zime __ast`, сканирует контракты,
-   анализирует AST и пишет `build/ng/plan.txt`.
-4. `src/codegen.zime` генерирует `build/out.c`, применяя план NG.
-5. Выбранный C-компилятор собирает `build/out.c` и `csrc` в `out`.
+3. При включённом NG `bin/zime-ng` выполняет `zime __ast`, сканирует
+   контракты, анализирует AST и пишет `build/ng/plan.txt`.
+4. `src/codegen.zime` генерирует `build/out.c`, применяет план NG и пишет
+   директивы `#line`, чтобы ошибки C-компилятора указывали на `.zime`-исходник.
+5. Выбранный C-компилятор собирает `build/out.c`, явные `csrc`, найденные
+   исходники зависимостей и дополнительные библиотеки в `out`.
 
-Сборка с нуля (`make`):
+Сборка через bootstrap (`make`):
 
-1. Из `bootstrap/*.c` собирается `build/zime-boot`.
+1. `build/zime-boot` собирается из `bootstrap/*.c`.
 2. `build/zime-boot __transpile src/main.zime build/zime_main_gen.c`.
-3. Из `build/zime_main_gen.c` собирается `bin/zime`.
-4. `bin/zime` транспилирует `src/ng/main.zime` в `src/ng/build/out.c`, из него
-   собирается `bin/zime-ng`.
+3. `bin/zime` собирается из `build/zime_main_gen.c`.
+4. `bin/zime` транспилирует `src/ng/main.zime` в `src/ng/build/out.c`, из
+   которого собирается `bin/zime-ng`.
 
 Проверка self-hosting:
 
 ```bash
 make
 ./bin/zime __transpile src/main.zime build/self.c
-diff build/zime_main_gen.c build/self.c
+diff -u build/zime_main_gen.c build/self.c
 ```
 
+Компилятор из C seed не выводит маркеры `#line`, а self-hosted компилятор
+выводит; поэтому два сгенерированных C-файла различаются только директивами
+`#line` и собираются в эквивалентные программы.
+
 `bin/zime` обрабатывает `__check`, `__ast`, `__transpile` и делегирует
-`build`, `run`, `check`, `ng` в `bin/zime-ng`.
+`build`, `run`, `check` и `ng` в `bin/zime-ng`.
 
 ## Решение проблем
 
 * **`No file specified and build.zime not found`**: передайте файл явно:
   `zime run main.zime` или `zime build main.zime`.
-* **`Unknown target: ...`**: в `target` допустимы только `linux` и `windows`.
-* **Аргументы программы не доходят до `main`**: при запуске через
-  `build.zime` отделите их от команды: `zime run -- --name zime`.
-* **`Unknown NeiroG mode`**: допустимы `off`, `auto`, `strict`.
-* **`fopen`/`malloc` без очистки**: включите `ng "auto"` или задайте контракт
-  в `ng.contracts`; для функций с ручным управлением памятью используйте
-  `@ng("off")`.
-* **Строка не освобождается**: проверьте парную функцию в таблице раздела
-  «Динамическая память».
-* **`free` на `str` предупреждает**: приводите к `void*`:
-  `free((void*)s)`.
-* **Комментарий `--текст` разобран как оператор**: после `--` нужен пробел
-  или используйте `//`.
-* **Переменная `step` не объявляется**: `step` зарезервировано для циклов
-  `for`; используйте другое имя, например `stride`.
-* **Минимум для Windows**: установите `mingw-w64`, задайте
-  `target "windows"` и запускайте `.exe` через `wine`. `std/linux`, `std/fs`
-  и `vendor/flib` не собираются под Windows.
-* **`bin/zime-ng` отсутствует**: выполните `make` или установите компилятор
-  скриптом `install.sh`.
-* **`std/windows` не собирается под Linux**: модуль требует MinGW-заголовков
-  и `target "windows"` или `build-windows.sh`.
+* **`Unknown target: ...`**: `target` принимает только `linux`, `windows` и
+  `android`.
+* **Аргументы программы не доходят до `main`**: отделяйте их через `--` при
+  запуске из `build.zime`: `zime run -- --name zime`.
+* **`Unknown NeiroG mode`**: допустимые режимы: `off`, `auto`, `strict`.
+* **Результаты `fopen`/`malloc` не очищаются**: включите `ng "auto"` или
+  добавьте контракт в `ng.contracts`; для функций с ручным управлением памятью
+  используйте `@ng("off")`.
+* **Строка не освобождается**: проверьте парную функцию в таблице
+  "Динамическая память".
+* **`free` предупреждает на `str`**: приведите к `*void`: `free((*void)s)`.
+* **Синтаксис указателей и массивов**: Zime пишет `*T` и `[N]T` в исходнике;
+  порядок C (`T*`, `T name[N]`) используется только в сгенерированном C и
+  C-заголовках.
+* **Старые ключевые слова не разбираются**: этот выпуск использует `func`,
+  `var`, `:=`, `else if`, фигурные скобки и `import c`; `fn`, `local`,
+  `cimport`, `then`/`end` и `->` больше не являются синтаксисом Zime.
+* **`bin/zime-ng` отсутствует**: выполните `make` или установите через
+  `install.sh`.
+* **`std/windows` не собирается на Linux**: модулю нужны заголовки MinGW и
+  `target "windows"` или `build-windows.sh`.
+* **Основы сборки под Windows**: установите `mingw-w64`, задайте
+  `target "windows"` и запускайте `.exe` через `wine`. `std/linux`, `std/fs` и
+  `vendor/flib` не собираются под Windows.
+* **Сборка под Android не удаётся**: установите NDK, задайте `ANDROID_CC` как
+  обёртку Clang для целевой платформы (например,
+  `aarch64-linux-android26-clang`) и оставьте `target "android"` в
+  `build.zime`. `zime run` только собирает под Android; для запуска
+  используйте `adb push`.
+* **Сообщается об отсутствующей зависимости**: выполните
+  `zime install <путь-или-url> --name <имя>` или добавляйте `dep "<имя>"`
+  только когда каталог уже существует в `vendor/`.
+* **Ошибка C указывает на сгенерированный код**: сгенерированный файл содержит
+  маркеры `#line`, поэтому большинство диагностик показывает исходную строку
+  `.zime`; при сомнениях смотрите `build/out.c` в строке, указанной
+  компилятором.
 
 ## См. также
 
-* [README (русский)](../README.ru.md) | [README (English)](../README.md)
+* [README (English)](../README.md) | [README (Russian)](../README.ru.md)
 * [Стандартная библиотека](../std)
 * [Расширение VS Code](../editors/vscode)
 * [Лицензия MIT](../LICENSE)

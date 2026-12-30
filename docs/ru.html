@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Документация Zime</title>
-<meta name="description" content="Документация Zime: небольшой компилируемый язык с синтаксисом в духе Lua, транспилируемый в C23.">
+<meta name="description" content="Документация Zime: небольшой компилируемый язык с Go-подобным синтаксисом, транспилируемый в C23.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <script>
 try {
@@ -74,104 +74,106 @@ try {
 <h1 id="top">Zime</h1>
 <div class="site-sub">Материал из Zime Wiki</div>
 <p><strong>Языки:</strong> <a href="index.html">English</a> | Русский</p>
-<p>Zime: компилируемый язык программирования с синтаксисом в духе Lua и семантикой C23. Исходный код транспилируется в C и собирается системным компилятором (<code>gcc</code>, MinGW). Сборщика мусора, виртуальной машины и глобальных переменных нет; памятью управляет программа. Встроенный анализатор владения NeiroG (NG) умеет добавлять очистку ресурсов C на этапе компиляции.</p>
-<nav class="toc" aria-label="Содержание"><div class="toc-head"><span class="toc-title">Содержание</span><button class="toc-toggle" type="button" aria-expanded="true" data-hide="[скрыть]" data-show="[показать]">[скрыть]</button></div><ol><li><a href="#installation">Установка</a><ol class="toc-sub"><li><a href="#installation-sub-1">Готовый скрипт</a></li><li><a href="#installation-sub-2">Сборка из исходников</a></li></ol></li><li><a href="#command-line">Командная строка</a></li><li><a href="#language">Язык</a><ol class="toc-sub"><li><a href="#language-sub-1">Комментарии и литералы</a></li><li><a href="#language-sub-2">Типы</a></li><li><a href="#language-sub-3">Объявления и области видимости</a></li><li><a href="#language-sub-4">Операторы</a></li><li><a href="#language-sub-5">Управление потоком</a></li><li><a href="#language-sub-6">Функции</a></li><li><a href="#language-sub-7">Модули и импорт</a></li><li><a href="#language-sub-8">Указатели и массивы</a></li><li><a href="#language-sub-9">Динамическая память</a></li><li><a href="#language-sub-10">Структуры</a></li><li><a href="#language-neirog">Аннотации NeiroG</a></li></ol></li><li><a href="#standard-library">Стандартная библиотека</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li></ol></li><li><a href="#building">Сборка</a><ol class="toc-sub"><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows">Кросс-сборка для Windows</a></li></ol></li><li><a href="#c-interoperability">Взаимодействие с C</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-sub-1">Режимы</a></li><li><a href="#neirog-sub-2">Контракты</a></li><li><a href="#neirog-sub-3">Команды и кэш</a></li><li><a href="#neirog-fallback">Нейросетевой fallback</a></li><li><a href="#neirog-sub-5">Ограничения</a></li><li><a href="#neirog-examples-ng">Пример: examples/ng</a></li></ol></li><li><a href="#examples">Примеры</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-sub-3">Остальные примеры</a></li></ol></li><li><a href="#compiler-internals">Устройство компилятора</a></li><li><a href="#troubleshooting">Решение проблем</a></li><li><a href="#see-also">См. также</a></li></ol></nav>
+<p>Zime: компилируемый язык программирования с Go-подобным синтаксисом и семантикой C23. Исходный код транспилируется в C и собирается системным компилятором (<code>gcc</code>, MinGW, Android NDK clang). Сборщика мусора, виртуальной машины и глобальных переменных нет. NeiroG (NG) это встроенный анализатор владения: он добавляет очистку ресурсов C на этапе компиляции, понимает встроенную стандартную библиотеку и в строгом режиме умеет отклонять повторное освобождение.</p>
+<nav class="toc" aria-label="Содержание"><div class="toc-head"><span class="toc-title">Содержание</span><button class="toc-toggle" type="button" aria-expanded="true" data-hide="[скрыть]" data-show="[показать]">[скрыть]</button></div><ol><li><a href="#installation">Установка</a><ol class="toc-sub"><li><a href="#installation-sub-1">Готовый скрипт</a></li><li><a href="#installation-sub-2">Сборка из исходников</a></li></ol></li><li><a href="#command-line">Командная строка</a></li><li><a href="#language">Язык</a><ol class="toc-sub"><li><a href="#language-sub-1">Комментарии и литералы</a></li><li><a href="#language-sub-2">Типы</a></li><li><a href="#language-sub-3">Объявления и области видимости</a></li><li><a href="#language-sub-4">Операторы</a></li><li><a href="#language-sub-5">Управление потоком</a></li><li><a href="#language-sub-6">Функциональные литералы</a></li><li><a href="#language-sub-7">Функции</a></li><li><a href="#language-sub-8">Модули и импорт</a></li><li><a href="#language-sub-9">Указатели и массивы</a></li><li><a href="#language-sub-10">Динамическая память</a></li><li><a href="#language-sub-11">Структуры и методы</a></li><li><a href="#language-neirog">Аннотации NeiroG</a></li></ol></li><li><a href="#standard-library">Стандартная библиотека</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li><li><a href="#standard-library-std-json">std/json</a></li><li><a href="#standard-library-std-browser">std/browser</a></li><li><a href="#standard-library-std-path">std/path</a></li><li><a href="#standard-library-std-env">std/env</a></li><li><a href="#standard-library-std-collections">std/collections</a></li></ol></li><li><a href="#building">Сборка</a><ol class="toc-sub"><li><a href="#building-sub-1">Проекты и зависимости</a></li><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows">Кросс-сборка для Windows</a></li><li><a href="#building-android">Кросс-сборка для Android</a></li></ol></li><li><a href="#c-interoperability">Взаимодействие с C</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-sub-1">Режимы</a></li><li><a href="#neirog-sub-2">Контракты</a></li><li><a href="#neirog-sub-3">Команды и кэш</a></li><li><a href="#neirog-fallback">Нейросетевой fallback</a></li><li><a href="#neirog-sub-5">Ограничения</a></li><li><a href="#neirog-examples-ng">Пример: examples/ng</a></li></ol></li><li><a href="#examples">Примеры</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-sub-3">Остальные примеры</a></li></ol></li><li><a href="#compiler-internals">Устройство компилятора</a></li><li><a href="#troubleshooting">Решение проблем</a></li><li><a href="#see-also">См. также</a></li></ol></nav>
 <h2 id="installation">Установка</h2>
 <h3 id="installation-sub-1">Готовый скрипт</h3>
 <pre class="code"><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh</code></pre>
-<p>Скрипт распаковывает репозиторий в <code>~/.local/share/zime</code>, собирает компилятор (если есть <code>make</code> и <code>gcc</code>) и создаёт симлинк <code>~/.local/bin/zime</code>.</p>
+<p>Установщик учитывает релизы, полностью написан на английском и выводит цветной статус. Он:</p>
+<ol><li>определяет ОС и архитектуру процессора;</li><li>находит последний релиз GitHub и скачивает подходящий файл (<code>zime-&lt;версия&gt;-linux-&lt;арх&gt;.tar.gz</code>), если он существует;</li><li>при отсутствии файла релиза переходит к сборке из архива исходников тега, используя <code>make</code> и <code>gcc</code>/<code>clang</code>, или к ветке <code>main</code>, если релиза нет;</li><li>устанавливает в <code>~/.local/share/zime</code> или <code>$PREFIX/opt/zime</code> в Termux и Android, а ссылки <code>zime</code> и <code>zime-ng</code> создаёт в <code>~/.local/bin</code> (или <code>$PREFIX/bin</code>).</li></ol>
+<p>Если stdout является терминалом, установщик может показать <code>assets/zime.png</code> через протокол графики kitty, inline-изображения iTerm2/WezTerm или утилиты <code>chafa</code>, <code>viu</code> и <code>img2sixly</code>, когда они доступны. Задайте <code>NO_COLOR=1</code> или <code>ZIME_NO_IMAGE=1</code>, чтобы отключить цвет или изображение.</p>
 <pre class="code"><code class="language-bash">export PATH="$HOME/.local/bin:$PATH"
 zime run main.zime</code></pre>
+<p>Переменные окружения установщика: <code>ZIME_VERSION</code> (тег релиза, по умолчанию <code>latest</code>), <code>ZIME_INSTALL_DIR</code>, <code>ZIME_BIN_DIR</code>, <code>ZIME_SOURCE_ONLY=1</code> (пропустить бинарные файлы релиза) и <code>ZIME_REPO</code> (использовать форк). Файлы релиза собираются <code>.github/workflows/release.yml</code> при отправке тега <code>v*</code>. В Windows запускайте установщик из MSYS2, Git Bash или WSL и разрешите сборку из исходников; нативная сборка самого компилятора под Windows пока не предоставляется.</p>
 <h3 id="installation-sub-2">Сборка из исходников</h3>
-<p>Требования: <code>gcc</code> с поддержкой <code>-std=c23</code>, <code>make</code>, <code>sh</code>. Библиотека <code>vendor/flib/lib/libflib.a</code> уже лежит в репозитории.</p>
+<p>Требования: <code>gcc</code> с поддержкой <code>-std=c23</code>, <code>make</code>, <code>sh</code>. Библиотека <code>vendor/flib/lib/libflib.a</code> уже находится в репозитории.</p>
 <pre class="code"><code class="language-bash">make
 ./bin/zime check src/main.zime</code></pre>
-<p><code>make</code> собирает <code>bin/zime</code> и <code>bin/zime-ng</code>. Очистка:</p>
+<p><code>make</code> собирает <code>bin/zime</code> и <code>bin/zime-ng</code>. Чтобы удалить сгенерированные файлы:</p>
 <pre class="code"><code class="language-bash">make clean</code></pre>
-<p><code>make clean</code> удаляет только генерируемые каталоги <code>build/</code> и <code>src/ng/build/</code>.</p>
+<p><code>make clean</code> удаляет только сгенерированные каталоги <code>build/</code> и <code>src/ng/build/</code>.</p>
 <h2 id="command-line">Командная строка</h2>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Команда</th><th>Назначение</th></tr></thead><tbody><tr><td><code>zime run [опции] [файл.zime] [аргументы...]</code></td><td>собрать и запустить</td></tr><tr><td><code>zime build [опции] [файл.zime]</code></td><td>только собрать</td></tr><tr><td><code>zime check [файл.zime]</code></td><td>проверить синтаксис и семантику без сборки</td></tr><tr><td><code>zime ng scan|show|verify</code></td><td>работа с контрактами NeiroG</td></tr><tr><td><code>zime __check &lt;файл|-&gt;</code></td><td>внутренняя проверка; <code>-</code> читает stdin</td></tr><tr><td><code>zime __ast &lt;исходник&gt; &lt;out.sexpr&gt;</code></td><td>сериализовать AST</td></tr><tr><td><code>zime __transpile &lt;исходник&gt; &lt;out.c&gt; [--plan файл] [--strict]</code></td><td>только транспиляция</td></tr></tbody></table></div>
-<p>Если файл не указан, <code>build</code>, <code>run</code> и <code>check</code> читают <code>build.zime</code> из текущего каталога. Опция <code>--ng=off|auto|strict</code> перекрывает значение <code>ng</code> из <code>build.zime</code> на один запуск.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Команда</th><th>Назначение</th></tr></thead><tbody><tr><td><code>zime run [опции] [файл.zime] [аргументы...]</code></td><td>собрать и запустить</td></tr><tr><td><code>zime build [опции] [файл.zime]</code></td><td>только собрать</td></tr><tr><td><code>zime check [файл.zime]</code></td><td>проверить синтаксис и семантику без сборки</td></tr><tr><td><code>zime init [--force] [каталог]</code></td><td>создать <code>main.zime</code> и <code>build.zime</code></td></tr><tr><td><code>zime install [--force] [--name имя] &lt;путь-или-url&gt;</code></td><td>добавить зависимость в <code>vendor/</code></td></tr><tr><td><code>zime version</code></td><td>вывести версию компилятора</td></tr><tr><td><code>zime ng scan|show|verify</code></td><td>управлять контрактами NeiroG</td></tr><tr><td><code>zime __check &lt;файл|-&gt;</code></td><td>внутренняя проверка; <code>-</code> читает stdin</td></tr><tr><td><code>zime __ast &lt;источник&gt; &lt;out.sexpr&gt;</code></td><td>сериализовать AST</td></tr><tr><td><code>zime __transpile &lt;источник&gt; &lt;out.c&gt; [--plan файл] [--strict]</code></td><td>только транспиляция</td></tr></tbody></table></div>
+<p>Без аргумента файла <code>build</code>, <code>run</code> и <code>check</code> читают <code>build.zime</code> в текущем каталоге. <code>--ng=off|auto|strict</code> переопределяет значение <code>ng</code> из <code>build.zime</code> на один запуск.</p>
 <pre class="code"><code class="language-bash">zime run main.zime
 zime build
 zime run
 zime check -</code></pre>
-<p>Аргументы запускаемой программы указываются после имени файла. При запуске через <code>build.zime</code> их отделяет <code>--</code>:</p>
+<p>Аргументы программы идут после имени исходного файла. При запуске из <code>build.zime</code> отделяйте их через <code>--</code>:</p>
 <pre class="code"><code class="language-bash">zime run greet.zime --name zime file.txt
 zime run -- --name zime file.txt</code></pre>
 <p>Минимальная программа:</p>
-<pre class="code"><code class="language-lua">import "std/io"
+<pre class="code"><code class="language-zime">package main
 
-fn main() -&gt; i32 {
+import "std/io"
+
+func main() i32 {
     io_println("hello, world")
     return 0
 }</code></pre>
-<p><code>main</code> возвращает <code>i32</code> (код возврата процесса). <code>return 0</code> означает успех. <code>main</code> может принимать <code>argc: i32, argv: str*</code>.</p>
+<p><code>main</code> возвращает <code>i32</code> (код возврата процесса); <code>return 0</code> означает успех. <code>main</code> может принимать <code>argc i32, argv *str</code>.</p>
 <h2 id="language">Язык</h2>
 <h3 id="language-sub-1">Комментарии и литералы</h3>
-<p>Комментарии бывают двух видов: <code>--</code> до конца строки и <code>//</code> до конца строки. После <code>--</code> ставьте пробел (<code>-- комментарий</code>): <code>--имя</code> в выражении лексер может разобрать как префиксный декремент.</p>
-<pre class="code"><code class="language-lua">local dec: i32 = 42
-local hex: i32 = 0xFF
-local bin: i32 = 0b1010
-local oct: i32 = 0755
-local flt: f64 = 1.5e-3
-local chr: char = '\n'
-local text: str = "hello\tworld\n"</code></pre>
-<ul><li>Целые: декада с суффиксами <code>u</code>, <code>U</code>, <code>l</code>, <code>L</code>, шестнадцатеричные <code>0x</code>, двоичные <code>0b</code>, восьмеричные с ведущим <code>0</code>.</li><li>Вещественные: <code>3.14</code>, <code>.5</code>, <code>1e-5</code>, суффикс <code>f</code>.</li><li>Строки и символы: экранирование как в C (<code>\n</code>, <code>\t</code>, <code>\\</code>, <code>\"</code>, <code>\0</code>, <code>\xNN</code>).</li><li>Ключевые слова: <code>local fn if then else elseif while do for to until step return break continue end cimport import struct type declare and or not nil true false</code>.</li></ul>
+<p>Комментарии: <code>//</code> до конца строки и <code>/* ... */</code> для блочных комментариев.</p>
+<pre class="code"><code class="language-zime">var dec i32 = 42
+var hex i32 = 0xFF
+var bin i32 = 0b1010
+var oct i32 = 0755
+var flt f64 = 1.5e-3
+var chr char = '\n'
+var text str = "hello\tworld\n"</code></pre>
+<ul><li>Целые: десятичные с суффиксами <code>u</code>, <code>U</code>, <code>l</code>, <code>L</code>; шестнадцатеричные с <code>0x</code>; двоичные с <code>0b</code>; восьмеричные с ведущим <code>0</code>.</li><li>Вещественные: <code>3.14</code>, <code>.5</code>, <code>1e-5</code>, суффикс <code>f</code>.</li><li>Строки и символы: экранирование как в C (<code>\n</code>, <code>\t</code>, <code>\\</code>, <code>\"</code>, <code>\0</code>, <code>\xNN</code>).</li><li>Ключевые слова: <code>package import func var if else for range return break continue type struct nil true false</code>. Слово <code>c</code> в <code>import c "заголовок.h"</code> контекстное.</li><li>Литералы <code>nil</code>, <code>true</code> и <code>false</code> имеют обычный смысл; <code>nil</code> превращается в <code>nullptr</code>.</li></ul>
 <h3 id="language-sub-2">Типы</h3>
 <div class="table-wrap"><table class="wikitable"><thead><tr><th>Zime</th><th>C23</th><th>Примечание</th></tr></thead><tbody><tr><td><code>i32</code>, <code>i64</code></td><td><code>int32_t</code>, <code>int64_t</code></td><td>знаковые целые</td></tr><tr><td><code>u32</code>, <code>u64</code>, <code>u8</code></td><td><code>uint32_t</code>, <code>uint64_t</code>, <code>uint8_t</code></td><td>беззнаковые целые, байт</td></tr><tr><td><code>f32</code>, <code>f64</code></td><td><code>float</code>, <code>double</code></td><td>вещественные</td></tr><tr><td><code>char</code></td><td><code>char</code></td><td>символ/байт</td></tr><tr><td><code>bool</code></td><td><code>bool</code></td><td><code>true</code>, <code>false</code></td></tr><tr><td><code>str</code></td><td><code>const char*</code></td><td>неизменяемая строка с завершающим <code>\0</code></td></tr><tr><td><code>usize</code></td><td><code>size_t</code></td><td>размер в байтах</td></tr><tr><td><code>void</code></td><td><code>void</code></td><td>отсутствие значения</td></tr></tbody></table></div>
-<p>Указатель записывается звёздочкой после типа: <code>i32*</code>, <code>char*</code>, <code>void*</code>, <code>str*</code>, <code>Node**</code>. Нулевой указатель: <code>nil</code> (в C генерируется <code>nullptr</code>). Массив объявляется после имени: <code>local a: i32[10]</code>. Размер массива должен быть константным выражением; границы не проверяются.</p>
+<p>Типы записываются в Go-порядке:</p>
+<ul><li>Указатель обозначается звёздочкой перед типом: <code>*i32</code>, <code>*char</code>, <code>*void</code>, <code>*str</code>, <code>*Node</code>, <code>**char</code>. Генератор C выводит звёздочки после типа (<code>i32*</code>, <code>char*</code>).</li><li>Массив объявляется длиной перед типом элемента: <code>[10]i32</code>, <code>[64]char</code>, <code>[2]*Node</code>, <code>[2][3]i32</code>. Генератор C выводит порядок C (<code>i32 name[10]</code>, <code>Node* name[2]</code>, <code>i32 name[2][3]</code>).</li><li>Размер массива должен быть константным выражением; границы не проверяются.</li><li>Нулевой указатель: <code>nil</code> (в C генерируется <code>nullptr</code>).</li></ul>
 <h3 id="language-sub-3">Объявления и области видимости</h3>
-<pre class="code"><code class="language-lua">local x: i32 = 10        // тип и инициализатор
-local y = 20             // тип выводится
-local buf: char[64]      // массив без инициализации
-local p: Node* = nil     // указатель
-local v: Vec2            // структура</code></pre>
-<p>Без типа <code>local</code> требует инициализатор. Массивы не инициализируются списком; заполняйте элементы по индексам. Глобальных переменных нет: состояние передаётся через структуры и указатели. Переменная живёт до конца блока <code>{ ... }</code> или <code>do ... end</code>.</p>
+<pre class="code"><code class="language-zime">var x i32 = 10        // type and initializer
+var y = 20            // type inferred
+var buf [64]char      // uninitialised array
+var p *Node = nil     // pointer
+var v Vec2            // struct
+z := x + y            // short declaration, type inferred</code></pre>
+<p><code>var</code> объявляет переменную. Без типа требуется инициализатор. <code>:=</code> это краткая форма, которая объявляет переменную и выводит её тип из инициализатора. Массивы нельзя инициализировать списком значений; присваивайте элементы по индексу. Глобальных переменных нет: состояние передаётся через структуры и указатели. Переменная живёт до конца своего блока <code>{ ... }</code>.</p>
 <h3 id="language-sub-4">Операторы</h3>
-<ul><li>Арифметика: <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, унарные <code>+</code> и <code>-</code>.</li><li>Сравнения: <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code>, <code>!=</code>, <code>~=</code> (синоним <code>!=</code>).</li><li>Логика: <code>&amp;&amp;</code>/<code>and</code>, <code>||</code>/<code>or</code>, <code>!</code>/<code>not</code>; вычисление с коротким замыканием.</li><li>Битовые: <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>.</li><li>Присваивание: <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>, <code>&lt;&lt;=</code>, <code>&gt;&gt;=</code>, а также префиксные и постфиксные <code>++</code>/<code>--</code>.</li><li>Тернарный оператор: <code>cond ? a : b</code>.</li><li>Приведение типа: <code>(i32)x</code>, <code>(void*)p</code>, <code>(str)buf</code>.</li></ul>
+<ul><li>Арифметика: <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, унарные <code>+</code> и <code>-</code>.</li><li>Сравнения: <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code>, <code>!=</code>.</li><li>Логика: <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>; вычисление с коротким замыканием.</li><li>Битовые: <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>.</li><li>Присваивание: <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>, <code>&lt;&lt;=</code>, <code>&gt;&gt;=</code>, а также префиксные и постфиксные <code>++</code>/<code>--</code>.</li><li>Приведение: <code>(i32)x</code>, <code>(*void)p</code>, <code>(str)buf</code>.</li><li>Адрес и разыменование: <code>&amp;x</code>, <code>*p</code>.</li></ul>
 <p>Приоритет операторов (от высшего к низшему):</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Приоритет</th><th>Операторы</th><th>Ассоциативность</th></tr></thead><tbody><tr><td>1</td><td><code>()</code>, <code>[]</code>, <code>.</code>, <code>-&gt;</code>, постфиксные <code>++</code>, <code>--</code></td><td>слева направо</td></tr><tr><td>2</td><td><code>!</code>/<code>not</code>, <code>~</code>, унарные <code>+</code>, <code>-</code>, <code>&amp;</code>, <code>*</code>, префиксные <code>++</code>/<code>--</code>, <code>(тип)</code></td><td>справа налево</td></tr><tr><td>3</td><td><code>*</code>, <code>/</code>, <code>%</code></td><td>слева направо</td></tr><tr><td>4</td><td><code>+</code>, <code>-</code></td><td>слева направо</td></tr><tr><td>5</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td><td>слева направо</td></tr><tr><td>6</td><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>слева направо</td></tr><tr><td>7</td><td><code>==</code>, <code>!=</code>, <code>~=</code></td><td>слева направо</td></tr><tr><td>8</td><td><code>&amp;</code></td><td>слева направо</td></tr><tr><td>9</td><td><code>^</code></td><td>слева направо</td></tr><tr><td>10</td><td><code>|</code></td><td>слева направо</td></tr><tr><td>11</td><td><code>&amp;&amp;</code>, <code>and</code></td><td>слева направо</td></tr><tr><td>12</td><td><code>||</code>, <code>or</code></td><td>слева направо</td></tr><tr><td>13</td><td><code>?:</code></td><td>справа налево</td></tr><tr><td>14</td><td><code>=</code> и составные присваивания</td><td>справа налево</td></tr></tbody></table></div>
-<p>Целочисленное деление отбрасывает дробную часть. Для <code>f64</code> остаток берётся через <code>math_fmod</code> из <code>std/math</code>.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Приоритет</th><th>Операторы</th><th>Ассоциативность</th></tr></thead><tbody><tr><td>1</td><td><code>()</code>, <code>[]</code>, <code>.</code>, постфиксные <code>++</code>, <code>--</code></td><td>слева направо</td></tr><tr><td>2</td><td><code>!</code>, <code>~</code>, унарные <code>+</code>, <code>-</code>, <code>&amp;</code>, <code>*</code>, префиксные <code>++</code>/<code>--</code>, <code>(тип)</code></td><td>справа налево</td></tr><tr><td>3</td><td><code>*</code>, <code>/</code>, <code>%</code></td><td>слева направо</td></tr><tr><td>4</td><td><code>+</code>, <code>-</code></td><td>слева направо</td></tr><tr><td>5</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td><td>слева направо</td></tr><tr><td>6</td><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>слева направо</td></tr><tr><td>7</td><td><code>==</code>, <code>!=</code></td><td>слева направо</td></tr><tr><td>8</td><td><code>&amp;</code></td><td>слева направо</td></tr><tr><td>9</td><td><code>^</code></td><td>слева направо</td></tr><tr><td>10</td><td><code>|</code></td><td>слева направо</td></tr><tr><td>11</td><td><code>&amp;&amp;</code></td><td>слева направо</td></tr><tr><td>12</td><td><code>||</code></td><td>слева направо</td></tr><tr><td>13</td><td><code>=</code> и составные присваивания</td><td>справа налево</td></tr></tbody></table></div>
+<p>Условного оператора нет; используйте <code>if</code>/<code>else</code>. Целочисленное деление отбрасывает дробную часть. Для <code>f64</code> остаток берётся через <code>math_fmod</code> из <code>std/math</code>.</p>
 <h3 id="language-sub-5">Управление потоком</h3>
-<p>Блоки можно оформлять двумя способами: фигурными скобками или словами <code>then</code>/<code>do</code>/<code>end</code>. Смешивать стили в одном блоке нельзя. Точка с запятой необязательна.</p>
-<pre class="code"><code class="language-lua">if x &lt; 0 {
+<p>Блоки оформляются только фигурными скобками. Инструкции разделяются переводами строк или точкой с запятой.</p>
+<pre class="code"><code class="language-zime">if x &lt; 0 {
     io_println("negative")
-} elseif x == 0 {
+} else if x == 0 {
     io_println("zero")
 } else {
     io_println("positive")
 }
 
-while i &lt; 10 {
-    i++
+for i := 0; i &lt; 10; i++ {
+    // 0..9
 }
 
-for i = 0 until 10 {
-    // 0..9
+for x &gt; 0 {
+    x--
 }</code></pre>
-<p>В стиле <code>end</code>:</p>
-<pre class="code"><code class="language-lua">if x &lt; 0 then
-    io_println("negative")
-elseif x == 0 then
-    io_println("zero")
-else
-    io_println("positive")
-end
+<p>Есть три формы цикла:</p>
+<ul><li><code>for i := range n { ... }</code> перебирает <code>0, 1, ..., n-1</code>. Переменная цикла имеет тип <code>i32</code>; <code>n</code> задаёт верхнюю границу, проверяемую перед каждой итерацией.</li><li><code>for init; condition; post { ... }</code> это общий цикл в стиле C. <code>init</code> может быть объявлением <code>var</code>, объявлением <code>:=</code>, выражением или пустым; <code>condition</code> и <code>post</code> могут быть пустыми.</li><li><code>for condition { ... }</code> это цикл в стиле while. <code>for { ... }</code> зацикливается навсегда.</li></ul>
+<p><code>break</code> выходит из цикла, <code>continue</code> переходит к следующей итерации. <code>switch</code> и <code>goto</code> отсутствуют; используйте <code>if</code>/<code>else if</code> или ранний <code>return</code>.</p>
+<h3 id="language-sub-6">Функциональные литералы</h3>
+<p>Анонимные функции записываются через <code>func</code> с телом в виде блока:</p>
+<pre class="code"><code class="language-zime">import "std/io"
 
-while i &lt; 10 do
-    i++
-end
-
-for i = 0 until 10 do
-    // 0..9
-end</code></pre>
-<p><code>until</code> исключает верхнюю границу, <code>to</code> включает её. Шаг задаётся <code>step</code> (по умолчанию 1) и может быть отрицательным; переменная цикла может иметь тип:</p>
-<pre class="code"><code class="language-lua">for i = 0 to 10 step 2 { ... }
-for i: i32 = 10 to 0 step -1 { ... }</code></pre>
-<p><code>break</code> прерывает цикл, <code>continue</code> переходит к следующей итерации. <code>switch</code> и <code>goto</code> отсутствуют; используйте <code>if</code>/<code>elseif</code> или ранний <code>return</code>.</p>
-<h3 id="language-sub-6">Функции</h3>
-<pre class="code"><code class="language-lua">fn clamp_i32(x: i32, lo: i32, hi: i32) -&gt; i32 {
+func main() i32 {
+    var square = func(x i32) i32 {
+        return x * x
+    }
+    io_println_i32(square(7))
+    return 0
+}</code></pre>
+<p>Тип результата можно опустить для функции <code>void</code>. Функциональные литералы превращаются в статические C-функции и не захватывают локальные переменные. Объявляйте их через <code>var</code> или <code>:=</code>, чтобы C-тип был выведен; отдельного объявляемого типа указателя на функцию в Zime нет.</p>
+<h3 id="language-sub-7">Функции</h3>
+<pre class="code"><code class="language-zime">func clamp_i32(x i32, lo i32, hi i32) i32 {
     if x &lt; lo {
         return lo
     }
@@ -180,158 +182,156 @@ for i: i32 = 10 to 0 step -1 { ... }</code></pre>
     }
     return x
 }</code></pre>
-<p>Без <code>-&gt; тип</code> функция возвращает <code>void</code>. Параметр без типа считается <code>i32</code>, но явные типы предпочтительны.</p>
-<p>Функцию, определённую ниже в том же файле, нужно предварительно объявить:</p>
-<pre class="code"><code class="language-lua">import "std/io"
-
-declare fn add(a: i32, b: i32) -&gt; i32
-
-fn main() -&gt; i32 {
-    io_println_i32(add(19, 23))
-    return 0
-}
-
-fn add(a: i32, b: i32) -&gt; i32 {
-    return a + b
-}</code></pre>
+<p>Без типа результата функция возвращает <code>void</code>. Каждый параметр имеет тип. Функции можно определять в любом порядке: компилятор сам выводит прототипы, поэтому предварительные объявления не нужны.</p>
 <p>Аргументы передаются по значению. Чтобы изменить переменную вызывающего кода, передайте её адрес:</p>
-<pre class="code"><code class="language-lua">import "std/io"
+<pre class="code"><code class="language-zime">import "std/io"
 
-fn swap(a: i32*, b: i32*) {
-    local tmp: i32 = *a
+func swap(a *i32, b *i32) {
+    var tmp i32 = *a
     *a = *b
     *b = tmp
 }
 
-fn main() -&gt; i32 {
-    local x: i32 = 1
-    local y: i32 = 2
+func main() i32 {
+    var x i32 = 1
+    var y i32 = 2
     swap(&amp;x, &amp;y)
     io_println_i32(x)
     io_println_i32(y)
     return 0
 }</code></pre>
-<h3 id="language-sub-7">Модули и импорт</h3>
-<p><code>import "путь"</code> подключает другой <code>.zime</code>-файл; расширение можно не указывать. Все объявления верхнего уровня импортированного файла становятся доступны в текущем. Повторный и циклический импорт безопасны: файл подключается один раз.</p>
-<p>Поиск идёт в таком порядке:</p>
-<ol><li>каталог импортирующего файла;</li><li>текущий рабочий каталог;</li><li>каталог установки Zime (<code>ZIME_HOME</code> или каталог рядом с <code>bin/zime</code>).</li></ol>
-<p>Пример <code>examples/import/math.zime</code>:</p>
-<pre class="code"><code class="language-lua">fn add(a: i32, b: i32) -&gt; i32
+<h3 id="language-sub-8">Модули и импорт</h3>
+<p><code>import "путь"</code> подключает другой <code>.zime</code>-файл; расширение можно не указывать. Все объявления верхнего уровня импортированного файла становятся доступны в текущем (импорты используют единое плоское пространство имён). Каждый файл подключается один раз, поэтому повторный и циклический импорт безопасны.</p>
+<p>Порядок поиска:</p>
+<ol><li>каталог импортирующего файла;</li><li>текущий рабочий каталог;</li><li><code>vendor/</code> и каталог <code>vendor/</code> проекта;</li><li>каталог установки Zime (<code>ZIME_HOME</code> или каталог рядом с <code>bin/zime</code>) и его <code>vendor/</code>.</li></ol>
+<p>Также принимается группа импортов:</p>
+<pre class="code"><code class="language-zime">import (
+    "std/io"
+    "std/str"
+)</code></pre>
+<p><code>examples/import/math.zime</code>:</p>
+<pre class="code"><code class="language-zime">func add(a i32, b i32) i32 {
     return a + b
-end</code></pre>
-<p>Пример <code>examples/import/main.zime</code>:</p>
-<pre class="code"><code class="language-lua">import "math"
-cimport "stdio.h"
+}</code></pre>
+<p><code>examples/import/main.zime</code>:</p>
+<pre class="code"><code class="language-zime">import "math"
+import c "stdio.h"
 
-fn main() -&gt; i32
+func main() i32 {
     printf("%d\n", add(2, 3))
     return 0
-end</code></pre>
-<p><code>cimport "заголовок.h"</code> подключает C-заголовок (<code>#include &lt;...&gt;</code>) и открывает его объявления. См. раздел «Взаимодействие с C».</p>
-<h3 id="language-sub-8">Указатели и массивы</h3>
+}</code></pre>
+<p><code>import c "заголовок.h"</code> подключает C-заголовок (<code>#include &lt;...&gt;</code>) и открывает его объявления. См. раздел "Взаимодействие с C".</p>
+<h3 id="language-sub-9">Указатели и массивы</h3>
 <p><code>&amp;</code> берёт адрес, <code>*</code> разыменовывает указатель. В выражении имя массива превращается в указатель на первый элемент; <code>a[i]</code> эквивалентно <code>*(a + i)</code>.</p>
-<pre class="code"><code class="language-lua">local x: i32 = 5
-local p: i32* = &amp;x
+<pre class="code"><code class="language-zime">var x i32 = 5
+var p *i32 = &amp;x
 *p = *p + 1
 
-local nums: i32[4]
+var nums [4]i32
 nums[0] = 10
-fn sum(a: i32*, n: i32) -&gt; i32 {
-    local s: i32 = 0
-    for i = 0 until n {
+
+func sum(a *i32, n i32) i32 {
+    var s i32 = 0
+    for i := 0; i &lt; n; i++ {
         s += *(a + i)
     }
     return s
 }
-// вызов: sum(&amp;nums[0], 4)</code></pre>
-<p>Указатель сдвигается на элементы своего типа, разность указателей измеряется в элементах. При передаче массива в функцию передавайте <code>&amp;a[0]</code>. Массивы объявлений вроде <code>i32[2][3]</code> являются массивом массивов; для матриц проще хранить <code>i32*</code> и считать индекс как <code>i * cols + j</code>.</p>
-<h3 id="language-sub-9">Динамическая память</h3>
-<p>Доступны функции C из <code>stdlib.h</code> (<code>malloc</code>, <code>calloc</code>, <code>realloc</code>, <code>free</code>, <code>memset</code>). <code>sizeof</code> вызывается как функция: <code>sizeof(Node)</code>, <code>sizeof(i32)</code>.</p>
-<pre class="code"><code class="language-lua">cimport "stdlib.h"
 
-fn alloc_ints(n: usize) -&gt; i32* {
-    local a: i32* = (i32*)malloc(n * sizeof(i32))
+// call: sum(&amp;nums[0], 4)</code></pre>
+<p>Указатель сдвигается на элементы своего типа, разность указателей измеряется в элементах. При передаче массива в функцию передавайте <code>&amp;a[0]</code>. Объявление вроде <code>[2][3]i32</code> задаёт двумерный массив; для матриц часто проще хранить <code>*i32</code> и считать индекс как <code>i * cols + j</code>.</p>
+<h3 id="language-sub-10">Динамическая память</h3>
+<p>Доступны функции C из <code>stdlib.h</code> (<code>malloc</code>, <code>calloc</code>, <code>realloc</code>, <code>free</code>, <code>memset</code>). <code>sizeof</code> вызывается как функция: <code>sizeof(Node)</code>, <code>sizeof(i32)</code>.</p>
+<pre class="code"><code class="language-zime">import c "stdlib.h"
+
+func alloc_ints(n usize) *i32 {
+    var a *i32 = (*i32)malloc(n * sizeof(i32))
     if a == nil {
         return nil
     }
-    for i = 0 until (i32)n {
+    for i := 0; i &lt; (i32)n; i++ {
         a[i] = 0
     }
     return a
 }</code></pre>
 <p>Правила:</p>
-<ul><li>проверяйте <code>nil</code> после <code>malloc</code>/<code>calloc</code>/<code>realloc</code>;</li><li>каждому успешному <code>malloc</code> соответствует один <code>free</code>;</li><li>если <code>realloc</code> вернул <code>nil</code>, старый указатель нужно освободить;</li><li>не возвращайте указатель на локальный массив;</li><li>не освобождайте один указатель дважды.</li></ul>
-<p>Тип <code>str</code> соответствует <code>const char*</code>, поэтому для <code>free</code> нужен явный каст: <code>free((void*)s)</code>.</p>
+<ul><li>проверяйте <code>nil</code> после <code>malloc</code>/<code>calloc</code>/<code>realloc</code>;</li><li>каждому успешному <code>malloc</code> соответствует ровно один <code>free</code>;</li><li>если <code>realloc</code> вернул <code>nil</code>, старый указатель всё ещё нужно освободить;</li><li>не возвращайте указатель на локальный массив;</li><li>не освобождайте один указатель дважды.</li></ul>
+<p><code>str</code> соответствует <code>const char*</code>, поэтому для <code>free</code> нужен явный каст: <code>free((*void)s)</code>.</p>
 <p>Функции стандартной библиотеки возвращают строки в куче. Освобождайте их парной функцией:</p>
 <div class="table-wrap"><table class="wikitable"><thead><tr><th>Источник</th><th>Освобождение</th></tr></thead><tbody><tr><td><code>io_read_line</code>, <code>io_read_all</code>, <code>io_prompt</code></td><td><code>io_free</code></td></tr><tr><td><code>fs_read</code>, <code>fs_list</code></td><td><code>fs_free</code></td></tr><tr><td><code>str_clone</code>, <code>str_slice</code>, <code>str_trim</code>, <code>str_from_*</code></td><td><code>str_free</code></td></tr><tr><td><code>time_format*</code>, <code>time_iso</code>, <code>time_date</code></td><td><code>time_free</code></td></tr><tr><td><code>linux_cwd</code>, <code>linux_fd_read</code>, <code>linux_fd_read_all</code></td><td><code>linux_free</code></td></tr><tr><td>поля <code>LinuxUname</code> из <code>linux_uname</code></td><td><code>linux_uname_free</code></td></tr><tr><td>результат <code>linux_capture</code></td><td><code>linux_run_free</code></td></tr><tr><td><code>win_cwd</code>, <code>win_error</code>, <code>win_fd_read</code>, <code>win_fd_read_all</code></td><td><code>win_free</code></td></tr><tr><td>поля <code>WinUname</code> из <code>win_uname</code></td><td><code>win_uname_free</code></td></tr><tr><td>результат <code>win_capture</code></td><td><code>win_run_free</code></td></tr><tr><td><code>strbuf_new</code></td><td><code>strbuf_free</code> или <code>strbuf_finish</code> + <code>str_free</code></td></tr></tbody></table></div>
 <p>Все <code>*_free</code> безопасно принимают <code>nil</code>. Указатели, возвращённые <code>getenv</code> (<code>linux_getenv</code>, <code>win_getenv</code>), <code>linux_error</code> и <code>fs_error</code>, принадлежат библиотеке и не освобождаются.</p>
-<h3 id="language-sub-10">Структуры</h3>
-<pre class="code"><code class="language-lua">struct Vec2 {
-    x: f32
-    y: f32
+<h3 id="language-sub-11">Структуры и методы</h3>
+<pre class="code"><code class="language-zime">type Vec2 struct {
+    x f32
+    y f32
 }
 
-fn scale(v: Vec2*, k: f32) {
-    v-&gt;x *= k
-    v-&gt;y *= k
+func (v *Vec2) scale(k f32) {
+    v.x *= k
+    v.y *= k
+}
+
+func (v Vec2) sum() f32 {
+    return v.x + v.y
 }</code></pre>
-<p>Доступ к полю значения: <code>.</code>; к полю указателя: <code>-&gt;</code>. Структуры передаются и возвращаются по значению; большие структуры передавайте по указателю. Агрегатных инициализаторов нет: поля присваиваются по одному или в конструкторе.</p>
+<p>Поля можно группировать в одной строке: <code>x, y f32</code>. Доступ к полям идёт через <code>.</code> и для значений, и для указателей; компилятор при необходимости вставляет <code>-&gt;</code> в сгенерированный C и сам добавляет/убирает <code>&amp;</code>/<code>*</code> для получателей методов. Структуры передаются и возвращаются по значению; большие структуры передавайте по указателю. Агрегатных инициализаторов нет: присваивайте поля по одному или пишите конструктор.</p>
 <p>Псевдонимы типов и предварительные объявления:</p>
-<pre class="code"><code class="language-lua">type Byte = u8
-declare struct Node
+<pre class="code"><code class="language-zime">type Byte = u8
+type Node struct
 
-struct Node {
-    value: i32
-    next: Node*
+type Node struct {
+    value i32
+    next *Node
 }</code></pre>
-<p><code>declare struct</code> нужен для самоссылающихся структур. <code>union</code> и битовых полей в языке нет; используйте C-заголовки и приведение типов.</p>
-<p>Структура из C-заголовка, имя которой содержит <code>struct</code> (например, <code>struct stat</code>), используется с этим префиксом:</p>
-<pre class="code"><code class="language-lua">cimport "sys/stat.h"
+<p>Неполное объявление <code>type Node struct</code> используется для самоссылающихся структур перед полным определением. Синтаксиса <code>union</code> и битовых полей нет; используйте C-заголовки и приведения, когда это нужно.</p>
+<p>Структура C, имя которой содержит <code>struct</code> (например, <code>struct stat</code>), используется с этим префиксом:</p>
+<pre class="code"><code class="language-zime">import c "sys/stat.h"
 
-fn file_size(path: str) -&gt; i64 {
-    local st: struct stat
-    if stat(path, &amp;st) ~= 0 {
+func file_size(path str) i64 {
+    var st struct stat
+    if stat(path, &amp;st) != 0 {
         return -1
     }
     return (i64)st.st_size
 }</code></pre>
 <h3 id="language-neirog">Аннотации NeiroG</h3>
-<p>Перед <code>fn</code> или <code>declare fn</code> можно поставить <code>@ng("off")</code> или <code>@ng("auto")</code>:</p>
-<pre class="code"><code class="language-lua">@ng("off")
-fn legacy_wrapper(p: void*) -&gt; i32 {
-    // ручное управление памятью
+<p>Перед <code>func</code> можно поставить <code>@ng("off")</code> или <code>@ng("auto")</code>:</p>
+<pre class="code"><code class="language-zime">@ng("off")
+func legacy_wrapper(p *void) i32 {
+    // manual memory management
     return 0
 }</code></pre>
-<p>Аннотация допустима только на функциях. Подробности в разделе «NeiroG».</p>
+<p>Аннотация допустима только на функциях. См. раздел "NeiroG".</p>
 <h2 id="standard-library">Стандартная библиотека</h2>
-<p>Модули подключаются через <code>import "std/&lt;имя&gt;"</code>. Реализация лежит в <code>std/</code> и написана на Zime.</p>
+<p>Модули подключаются через <code>import "std/&lt;имя&gt;"</code>. Реализация лежит в <code>std/</code> и написана на Zime. Ниже сигнатуры записаны типами Zime (<code>*T</code> для указателей).</p>
 <h3 id="standard-library-std-io">std/io</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>io_write(s) -&gt; i32</code></td><td>записать строку в stdout, вернуть число байт</td></tr><tr><td><code>io_print(s)</code>, <code>io_println(s)</code></td><td>вывод строки без/с переводом строки</td></tr><tr><td><code>io_eprint(s)</code>, <code>io_eprintln(s)</code></td><td>то же в stderr</td></tr><tr><td><code>io_print_i32</code>, <code>io_println_i32</code>, <code>io_eprintln_i32</code></td><td>целые <code>i32</code></td></tr><tr><td><code>io_print_i64</code>, <code>io_println_i64</code></td><td>целые <code>i64</code></td></tr><tr><td><code>io_print_f64</code>, <code>io_println_f64</code></td><td>вещественные (<code>%g</code>)</td></tr><tr><td><code>io_flush()</code></td><td>сбросить stdout</td></tr><tr><td><code>io_read_line() -&gt; str</code></td><td>строка до <code>\n</code>, <code>nil</code> в конце ввода</td></tr><tr><td><code>io_read_all() -&gt; str</code></td><td>весь stdin</td></tr><tr><td><code>io_prompt(text) -&gt; str</code></td><td>напечатать подсказку и прочитать строку</td></tr><tr><td><code>io_free(s)</code></td><td>освободить строку</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>io_write(s str) i32</code></td><td>записать строку в stdout, вернуть число байт</td></tr><tr><td><code>io_print(s str)</code>, <code>io_println(s str)</code></td><td>вывод строки без/с переводом строки</td></tr><tr><td><code>io_eprint(s str)</code>, <code>io_eprintln(s str)</code></td><td>то же в stderr</td></tr><tr><td><code>io_print_i32(x i32)</code>, <code>io_println_i32(x i32)</code>, <code>io_eprintln_i32(x i32)</code></td><td>целые <code>i32</code></td></tr><tr><td><code>io_print_i64(x i64)</code>, <code>io_println_i64(x i64)</code></td><td>целые <code>i64</code></td></tr><tr><td><code>io_print_f64(x f64)</code>, <code>io_println_f64(x f64)</code></td><td>вещественные (<code>%g</code>)</td></tr><tr><td><code>io_flush()</code></td><td>сбросить stdout</td></tr><tr><td><code>io_read_line() str</code></td><td>строка до <code>\n</code> или <code>nil</code> в конце ввода</td></tr><tr><td><code>io_read_all() str</code></td><td>весь stdin</td></tr><tr><td><code>io_prompt(text str) str</code></td><td>напечатать подсказку и прочитать строку</td></tr><tr><td><code>io_free(s str)</code></td><td>освободить строку</td></tr></tbody></table></div>
 <h3 id="standard-library-std-fs">std/fs</h3>
 <p>Модуль опирается на <code>vendor/flib</code> и работает на Linux.</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>fs_exists(path) -&gt; bool</code></td><td>путь существует</td></tr><tr><td><code>fs_is_file(path)</code>, <code>fs_is_dir(path)</code></td><td>тип объекта</td></tr><tr><td><code>fs_size(path) -&gt; i64</code></td><td>размер файла или <code>-1</code></td></tr><tr><td><code>fs_read(path) -&gt; str</code></td><td>прочитать файл (<code>fs_free</code>)</td></tr><tr><td><code>fs_write(path, text)</code>, <code>fs_append(path, text)</code></td><td>записать/дописать</td></tr><tr><td><code>fs_copy(src, dst)</code>, <code>fs_move(src, dst)</code></td><td>копировать/переместить</td></tr><tr><td><code>fs_remove(path)</code>, <code>fs_remove_dir(path)</code></td><td>удалить файл/каталог</td></tr><tr><td><code>fs_mkdir(path)</code>, <code>fs_mkdir_p(path)</code></td><td>создать каталог/родительские</td></tr><tr><td><code>fs_list(path) -&gt; str</code></td><td>список каталога (<code>fs_free</code>)</td></tr><tr><td><code>fs_error() -&gt; str</code></td><td>последняя ошибка flib</td></tr><tr><td><code>fs_free(text)</code></td><td>освободить строку</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>fs_exists(path str) bool</code></td><td>путь существует</td></tr><tr><td><code>fs_is_file(path str) bool</code>, <code>fs_is_dir(path str) bool</code></td><td>тип объекта</td></tr><tr><td><code>fs_size(path str) i64</code></td><td>размер файла или <code>-1</code></td></tr><tr><td><code>fs_read(path str) str</code></td><td>прочитать файл (<code>fs_free</code>)</td></tr><tr><td><code>fs_write(path str, text str) bool</code>, <code>fs_append(path str, text str) bool</code></td><td>записать/дописать</td></tr><tr><td><code>fs_copy(src str, dst str) bool</code>, <code>fs_move(src str, dst str) bool</code></td><td>копировать/переместить</td></tr><tr><td><code>fs_remove(path str) bool</code>, <code>fs_remove_dir(path str) bool</code></td><td>удалить файл/каталог</td></tr><tr><td><code>fs_mkdir(path str) bool</code>, <code>fs_mkdir_p(path str) bool</code></td><td>создать каталог/родительские</td></tr><tr><td><code>fs_list(path str) str</code></td><td>список каталога (<code>fs_free</code>)</td></tr><tr><td><code>fs_error() str</code></td><td>последняя ошибка flib</td></tr><tr><td><code>fs_free(text str)</code></td><td>освободить строку</td></tr></tbody></table></div>
 <h3 id="standard-library-std-str">std/str</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>str_len(s) -&gt; i32</code></td><td>длина</td></tr><tr><td><code>str_eq(a, b) -&gt; bool</code></td><td>сравнение (учитывает <code>nil</code>)</td></tr><tr><td><code>str_starts_with(s, p)</code>, <code>str_ends_with(s, p)</code></td><td>префикс/суффикс</td></tr><tr><td><code>str_contains(s, sub)</code>, <code>str_index_of(s, sub) -&gt; i32</code></td><td>поиск подстроки</td></tr><tr><td><code>str_clone(s) -&gt; str</code></td><td>копия</td></tr><tr><td><code>str_slice(s, start, stop) -&gt; str</code></td><td>подстрока <code>[start, stop)</code></td></tr><tr><td><code>str_trim(s) -&gt; str</code></td><td>обрезать пробельные символы</td></tr><tr><td><code>str_to_i32/i64/f64</code></td><td>разобрать число</td></tr><tr><td><code>str_from_i32/i64/f64</code></td><td>число в строку</td></tr><tr><td><code>str_free(s)</code></td><td>освободить строку</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>str_len(s str) i32</code></td><td>длина</td></tr><tr><td><code>str_eq(a str, b str) bool</code></td><td>сравнение (учитывает <code>nil</code>)</td></tr><tr><td><code>str_starts_with(s str, p str) bool</code>, <code>str_ends_with(s str, p str) bool</code></td><td>префикс/суффикс</td></tr><tr><td><code>str_contains(s str, sub str) bool</code>, <code>str_index_of(s str, sub str) i32</code></td><td>поиск подстроки</td></tr><tr><td><code>str_clone(s str) str</code></td><td>копия</td></tr><tr><td><code>str_slice(s str, start i32, stop i32) str</code></td><td>подстрока <code>[start, stop)</code></td></tr><tr><td><code>str_trim(s str) str</code></td><td>обрезать пробельные символы</td></tr><tr><td><code>str_to_i32(s str) i32</code>, <code>str_to_i64(s str) i64</code>, <code>str_to_f64(s str) f64</code></td><td>разобрать число</td></tr><tr><td><code>str_from_i32(x i32) str</code>, <code>str_from_i64(x i64) str</code>, <code>str_from_f64(x f64) str</code></td><td>число в строку</td></tr><tr><td><code>str_free(s str)</code></td><td>освободить строку</td></tr></tbody></table></div>
 <p><code>StrBuf</code>:</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>strbuf_new() -&gt; StrBuf</code></td><td>создать буфер</td></tr><tr><td><code>strbuf_reserve(b, extra)</code></td><td>зарезервировать место</td></tr><tr><td><code>strbuf_append(b, s)</code>, <code>strbuf_append_len(b, s, n)</code></td><td>дописать строку/фрагмент</td></tr><tr><td><code>strbuf_append_char(b, c)</code></td><td>дописать символ</td></tr><tr><td><code>strbuf_clear(b)</code></td><td>очистить</td></tr><tr><td><code>strbuf_str(b) -&gt; str</code></td><td>временный указатель, не освобождать</td></tr><tr><td><code>strbuf_finish(b) -&gt; str</code></td><td>забрать строку (<code>str_free</code>)</td></tr><tr><td><code>strbuf_free(b)</code></td><td>освободить буфер</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>strbuf_new() StrBuf</code></td><td>создать буфер</td></tr><tr><td><code>strbuf_reserve(b *StrBuf, extra i32)</code></td><td>зарезервировать место</td></tr><tr><td><code>strbuf_append(b *StrBuf, s str)</code>, <code>strbuf_append_len(b *StrBuf, s str, n i32)</code></td><td>дописать строку/фрагмент</td></tr><tr><td><code>strbuf_append_char(b *StrBuf, c char)</code></td><td>дописать символ</td></tr><tr><td><code>strbuf_clear(b *StrBuf)</code></td><td>очистить</td></tr><tr><td><code>strbuf_str(b *StrBuf) str</code></td><td>временный указатель, не освобождать</td></tr><tr><td><code>strbuf_finish(b *StrBuf) str</code></td><td>забрать строку (<code>str_free</code>)</td></tr><tr><td><code>strbuf_free(b *StrBuf)</code></td><td>освободить буфер</td></tr></tbody></table></div>
 <h3 id="standard-library-std-math">std/math</h3>
 <p>Константы: <code>math_pi()</code>, <code>math_e()</code>.</p>
 <p>Целые: <code>math_abs_i32</code>, <code>math_min_i32</code>, <code>math_max_i32</code>, <code>math_clamp_i32</code>.</p>
 <p>Вещественные: <code>math_abs_f64</code>, <code>math_min_f64</code>, <code>math_max_f64</code>, <code>math_clamp_f64</code>, <code>math_sqrt</code>, <code>math_pow</code>, <code>math_sin</code>, <code>math_cos</code>, <code>math_tan</code>, <code>math_asin</code>, <code>math_acos</code>, <code>math_atan</code>, <code>math_atan2</code>, <code>math_exp</code>, <code>math_log</code>, <code>math_log10</code>, <code>math_floor</code>, <code>math_ceil</code>, <code>math_round</code>, <code>math_fmod</code>.</p>
 <p>При использовании модуля сборщик автоматически добавляет <code>-lm</code>.</p>
 <h3 id="standard-library-std-time">std/time</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>time_now_s()</code>, <code>time_now_ms()</code></td><td>время Unix в секундах/миллисекундах</td></tr><tr><td><code>time_monotonic_ms()</code></td><td>монотонные миллисекунды</td></tr><tr><td><code>time_sleep_ms(ms)</code>, <code>time_sleep_s(seconds)</code></td><td>пауза</td></tr><tr><td><code>time_format(fmt) -&gt; str</code></td><td>текущее время по шаблону <code>strftime</code></td></tr><tr><td><code>time_format_at(ts, fmt)</code>, <code>time_format_utc_at(ts, fmt)</code></td><td>форматирование метки времени</td></tr><tr><td><code>time_iso()</code>, <code>time_date()</code></td><td><code>YYYY-MM-DD HH:MM:SS</code> и <code>YYYY-MM-DD</code></td></tr><tr><td><code>time_free(s)</code></td><td>освободить строку</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>time_now_s() i64</code>, <code>time_now_ms() i64</code></td><td>время Unix в секундах/миллисекундах</td></tr><tr><td><code>time_monotonic_ms() i64</code></td><td>монотонные миллисекунды</td></tr><tr><td><code>time_sleep_ms(ms i32)</code>, <code>time_sleep_s(seconds i32)</code></td><td>пауза</td></tr><tr><td><code>time_format(fmt str) str</code></td><td>текущее время по шаблону <code>strftime</code></td></tr><tr><td><code>time_format_at(ts i64, fmt str) str</code>, <code>time_format_utc_at(ts i64, fmt str) str</code></td><td>форматирование метки времени</td></tr><tr><td><code>time_iso() str</code>, <code>time_date() str</code></td><td><code>YYYY-MM-DD HH:MM:SS</code> и <code>YYYY-MM-DD</code></td></tr><tr><td><code>time_free(s str)</code></td><td>освободить строку</td></tr></tbody></table></div>
 <h3 id="standard-library-std-args">std/args</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>args_new(argc, argv) -&gt; Args</code></td><td>создать разборщик</td></tr><tr><td><code>args_free(a)</code></td><td>освободить служебные данные</td></tr><tr><td><code>args_program(a) -&gt; str</code></td><td>имя программы</td></tr><tr><td><code>args_count(a) -&gt; i32</code></td><td>число аргументов без имени программы</td></tr><tr><td><code>args_raw(a, index) -&gt; str</code></td><td>аргумент по индексу</td></tr><tr><td><code>args_flag(a, name) -&gt; bool</code></td><td>наличие флага (<code>-v</code>)</td></tr><tr><td><code>args_option(a, name, fallback) -&gt; str</code></td><td>значение <code>--name val</code> или <code>--name=val</code></td></tr><tr><td><code>args_option_i32/i64/f64(a, name, fallback)</code></td><td>числовые опции</td></tr><tr><td><code>args_positional_count(a)</code>, <code>args_positional(a, index)</code></td><td>позиционные аргументы</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>args_new(argc i32, argv *str) Args</code></td><td>создать разборщик</td></tr><tr><td><code>args_free(a *Args)</code></td><td>освободить служебные данные</td></tr><tr><td><code>args_program(a *Args) str</code></td><td>имя программы</td></tr><tr><td><code>args_count(a *Args) i32</code></td><td>число аргументов без имени программы</td></tr><tr><td><code>args_raw(a *Args, index i32) str</code></td><td>аргумент по индексу</td></tr><tr><td><code>args_flag(a *Args, name str) bool</code></td><td>наличие флага (<code>-v</code>)</td></tr><tr><td><code>args_option(a *Args, name str, fallback str) str</code></td><td>значение <code>--name val</code> или <code>--name=val</code></td></tr><tr><td><code>args_option_i32</code>, <code>args_option_i64</code>, <code>args_option_f64</code></td><td>числовые опции</td></tr><tr><td><code>args_positional_count(a *Args) i32</code>, <code>args_positional(a *Args, index i32) str</code></td><td>позиционные аргументы</td></tr></tbody></table></div>
 <p>Использованные опции и флаги исключаются из позиционных аргументов: <code>args_positional</code> возвращает оставшиеся слова, не начинающиеся с <code>-</code>.</p>
 <h3 id="standard-library-std-linux">std/linux</h3>
 <p>Тонкие обёртки над POSIX:</p>
 <ul><li>система: <code>linux_pid</code>, <code>linux_ppid</code>, <code>linux_uid</code>, <code>linux_euid</code>, <code>linux_gid</code>, <code>linux_egid</code>, <code>linux_cpu_count</code>, <code>linux_page_size</code>, <code>linux_isatty</code>, <code>linux_exit</code>, <code>linux_errno</code>, <code>linux_error</code>;</li><li>окружение и каталоги: <code>linux_getenv</code>, <code>linux_setenv</code>, <code>linux_unsetenv</code>, <code>linux_cwd</code>, <code>linux_chdir</code>, <code>linux_uname</code>, <code>linux_uname_free</code>;</li><li>сигналы: <code>linux_sigterm</code>, <code>linux_sigkill</code>, <code>linux_sigint</code>, <code>linux_sigpipe</code>, <code>linux_sighup</code>, <code>linux_sigusr1</code>, <code>linux_sigusr2</code>, <code>linux_sigchld</code>, <code>linux_sigstop</code>, <code>linux_sigcont</code>, <code>linux_signal_ignore</code>, <code>linux_signal_default</code>, <code>linux_kill</code>, <code>linux_raise</code>;</li><li>дескрипторы и каналы: <code>linux_pipe</code>, <code>linux_pipe_close</code>, <code>linux_open_read</code>, <code>linux_open_write</code>, <code>linux_open_append</code>, <code>linux_close</code>, <code>linux_dup</code>, <code>linux_dup2</code>, <code>linux_fd_read</code>, <code>linux_fd_read_all</code>, <code>linux_fd_write</code>, <code>linux_fd_write_len</code>, <code>linux_fd_readable</code>;</li><li>процессы: <code>linux_fork</code>, <code>linux_exec</code>, <code>linux_execp</code>, <code>linux_exec_wait</code>, <code>linux_execvp_wait</code>, <code>linux_shell</code>, <code>linux_shell_async</code>, <code>linux_wait_pid</code>, <code>linux_capture</code>.</li></ul>
-<p><code>linux_capture(command)</code> запускает shell-команду и одновременно читает её stdout и stderr, возвращая <code>LinuxRun</code>:</p>
-<pre class="code"><code class="language-lua">struct LinuxRun {
-    exit_code: i32
-    stdout: str
-    stderr: str
+<p><code>linux_capture(command str)</code> запускает shell-команду и одновременно читает её stdout и stderr, возвращая <code>LinuxRun</code>:</p>
+<pre class="code"><code class="language-zime">type LinuxRun struct {
+    exit_code i32
+    stdout str
+    stderr str
 }</code></pre>
 <p>Освобождайте через <code>linux_run_free(&amp;r)</code>. Строки, полученные из <code>linux_cwd</code>, <code>linux_fd_read</code> и <code>linux_fd_read_all</code>, освобождаются через <code>linux_free</code>. Указатели из <code>linux_getenv</code> и <code>linux_error</code> принадлежат библиотеке и не освобождаются; поля <code>LinuxUname</code> освобождает <code>linux_uname_free</code>.</p>
 <h3 id="standard-library-std-windows">std/windows</h3>
@@ -340,15 +340,83 @@ fn legacy_wrapper(p: void*) -&gt; i32 {
 <p><code>win_getenv</code> возвращает указатель, принадлежащий библиотеке. Строки из <code>win_cwd</code>, <code>win_error</code>, <code>win_fd_read</code> и <code>win_fd_read_all</code> освобождаются через <code>win_free</code>; поля <code>WinUname</code> освобождает <code>win_uname_free</code>, результат <code>win_capture</code> освобождает <code>win_run_free</code>.</p>
 <h3 id="standard-library-std-neural">std/neural</h3>
 <p>Внутренний нейроклассификатор для <code>bin/zime-ng</code>; напрямую в программах не используется. Веса лежат в <code>std/neural_ng.weights</code>.</p>
+<h3 id="standard-library-std-json">std/json</h3>
+<p>Строгий JSON-парсер и сериализатор с небольшим DOM. У узла <code>Json</code> есть поле <code>kind</code>, а <code>json_type(j)</code> возвращает <code>"null"</code>, <code>"bool"</code>, <code>"number"</code>, <code>"string"</code>, <code>"array"</code>, <code>"object"</code> или <code>"null"</code> для <code>nil</code>.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>json_parse(text str) *Json</code></td><td>разобрать полный JSON-документ, <code>nil</code> при ошибке</td></tr><tr><td><code>json_parse_ex(text str, err *char, err_size i32) *Json</code></td><td>разобрать и записать <code>line N column M: ...</code> в <code>err</code></td></tr><tr><td><code>json_stringify(j *Json) str</code></td><td>сериализовать дерево (освобождать через <code>free</code>)</td></tr><tr><td><code>json_free(j *Json)</code></td><td>освободить дерево и всех потомков</td></tr><tr><td><code>json_type(j *Json) str</code></td><td>имя типа</td></tr><tr><td><code>json_get(object *Json, key str) *Json</code></td><td>заимствованный указатель на член объекта</td></tr><tr><td><code>json_get_index(array *Json, index i32) *Json</code></td><td>заимствованный указатель на элемент массива</td></tr><tr><td><code>json_new_null() *Json</code>, <code>json_new_bool(v bool) *Json</code>, <code>json_new_number(v f64) *Json</code></td><td>скалярные конструкторы</td></tr><tr><td><code>json_new_string(s str) *Json</code>, <code>json_new_array() *Json</code>, <code>json_new_object() *Json</code></td><td>конструкторы</td></tr><tr><td><code>json_array_push(array *Json, value *Json) bool</code></td><td>добавить элемент, владение переходит к массиву</td></tr><tr><td><code>json_object_set(object *Json, key str, value *Json) bool</code></td><td>вставить или заменить, владение переходит к объекту</td></tr><tr><td><code>json_object_index(object *Json, key str) i32</code></td><td>индекс члена или <code>-1</code></td></tr></tbody></table></div>
+<p>Парсер поддерживает экранирование RFC 8259, <code>\uXXXX</code> и суррогатные пары, отклоняет лишние данные после значения, неэкранированные управляющие символы и некорректные числа, а также ограничивает вложенность 128 уровнями, чтобы вредоносный ввод не переполнил стек C. При повторяющихся ключах объекта остаётся последнее значение. Парсер выделяет каждый узел и строку отдельно; <code>json_free</code> освобождает всё дерево. <code>json_array_push</code> и <code>json_object_set</code> всегда забирают владение <code>value</code>: при ошибке они сами освобождают значение, поэтому повторно освобождать его нельзя. NG помечает аргумент значения этих функций как sink и отменяет автоматическую очистку после вызова. NG знает, что <code>json_parse</code>, <code>json_parse_ex</code> и семейство <code>json_new_*</code> выделяют память, освобождаемую через <code>json_free</code>.</p>
+<pre class="code"><code class="language-zime">import "std/io"
+import "std/json"
+
+func main() i32 {
+    var err [128]char
+    var root *Json = json_parse_ex("{\"name\":\"zime\",\"items\":[1,2]}", &amp;err[0], 128)
+    if root == nil {
+        io_eprintln((str)&amp;err[0])
+        return 1
+    }
+    io_println(json_get(root, "name").string)
+    var text str = json_stringify(root)
+    io_println(text)
+    free((*void)text)
+    json_free(root)
+    return 0
+}</code></pre>
+<h3 id="standard-library-std-browser">std/browser</h3>
+<p>Помощники для открытия URL и обработки строк, связанных с браузером. Все функции, возвращающие строку, возвращают копию в куче; освобождайте её через <code>browser_free</code> или <code>free</code>.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>browser_open(url str) bool</code></td><td>открыть URL в браузере по умолчанию (<code>xdg-open</code>, <code>termux-open</code>, <code>open</code> или <code>cmd /C start</code>)</td></tr><tr><td><code>browser_open_file(path str) bool</code></td><td>открыть локальный файл через <code>browser_open</code></td></tr><tr><td><code>browser_url_encode(text str) str</code></td><td>процентное кодирование компонента запроса</td></tr><tr><td><code>browser_url_decode(text str) str</code></td><td>декодировать <code>%XX</code> и <code>+</code></td></tr><tr><td><code>browser_html_escape(text str) str</code></td><td>экранировать <code>&amp;</code>, <code>&lt;</code>, <code>&gt;</code>, <code>"</code>, <code>'</code></td></tr><tr><td><code>browser_query_value(url str, key str) str</code></td><td>декодированное значение параметра запроса или <code>nil</code></td></tr><tr><td><code>browser_free(text str)</code></td><td>освободить возвращённую строку</td></tr></tbody></table></div>
+<p>В POSIX-системах <code>browser_open</code> заключает URL в одинарные кавычки, а в Windows отклоняет кавычки, переводы строк и <code>%</code> перед вызовом <code>system</code>. Где возможно, браузер запускается асинхронно; функция сообщает, что команда запуска принята, и не ждёт загрузки страницы.</p>
+<h3 id="standard-library-std-path">std/path</h3>
+<p>Переносимые строковые помощники для путей. Возвращённые строки лежат в куче; освобождайте их через <code>path_free</code> (внутри вызывается <code>free</code>).</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>path_join(a str, b str) str</code></td><td>соединить компоненты через <code>/</code>, абсолютный <code>b</code> сохраняется</td></tr><tr><td><code>path_basename(p str) str</code></td><td>последний компонент</td></tr><tr><td><code>path_dirname(p str) str</code></td><td>родительский каталог</td></tr><tr><td><code>path_extension(p str) str</code></td><td>расширение вместе с точкой</td></tr><tr><td><code>path_stem(p str) str</code></td><td>имя файла без расширения</td></tr><tr><td><code>path_normalize(p str) str</code></td><td>свернуть <code>.</code>, <code>..</code> и повторяющиеся разделители</td></tr><tr><td><code>path_is_absolute(p str) bool</code></td><td>начинается с <code>/</code> или <code>C:/</code>/<code>C:\</code></td></tr><tr><td><code>path_free(s str)</code></td><td>освободить полученную строку</td></tr></tbody></table></div>
+<p>Лексические помощники считают разделителями и <code>/</code>, и <code>\</code>. NG воспринимает выделяющие функции как освобождаемые через <code>free</code>.</p>
+<h3 id="standard-library-std-env">std/env</h3>
+<p>Работа с окружением и текущим каталогом. <code>env_get</code> возвращает указатель, принадлежащий окружению C; освобождать его нельзя. <code>env_cwd</code> возвращает строку в куче, освобождаемую через <code>env_free</code>. <code>env_home</code> возвращает <code>HOME</code> или <code>USERPROFILE</code> без копирования.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Функция</th><th>Назначение</th></tr></thead><tbody><tr><td><code>env_get(name str) str</code></td><td>прочитать переменную, <code>nil</code> если её нет</td></tr><tr><td><code>env_has(name str) bool</code></td><td>проверить наличие переменной</td></tr><tr><td><code>env_set(name str, value str) bool</code></td><td>установить или перезаписать (в Windows через <code>_putenv_s</code>)</td></tr><tr><td><code>env_unset(name str) bool</code></td><td>удалить переменную</td></tr><tr><td><code>env_cwd() str</code>, <code>env_chdir(path str) bool</code></td><td>текущий каталог</td></tr><tr><td><code>env_home() str</code></td><td>домашний каталог</td></tr><tr><td><code>env_free(s str)</code></td><td>освободить результат <code>env_cwd</code></td></tr></tbody></table></div>
+<h3 id="standard-library-std-collections">std/collections</h3>
+<p>Небольшие динамические контейнеры с явным временем жизни:</p>
+<ul><li><code>IntVec</code>: <code>intvec_init</code>, <code>intvec_free</code>, <code>intvec_push</code>, <code>intvec_get</code>, <code>intvec_set</code>, <code>intvec_contains</code>;</li><li><code>StrVec</code>: <code>strvec_init</code>, <code>strvec_free</code>, <code>strvec_push</code>, <code>strvec_get</code>, <code>strvec_contains</code>, <code>strvec_join</code> (возвращает строку в куче);</li><li><code>StrMap</code>: <code>strmap_init</code>, <code>strmap_free</code>, <code>strmap_put</code>, <code>strmap_get</code>, <code>strmap_has</code> (хеш-таблица со строками; ключи и значения копируются).</li></ul>
+<pre class="code"><code class="language-zime">import "std/collections"
+
+func main() i32 {
+    var words StrVec
+    strvec_init(&amp;words)
+    strvec_push(&amp;words, "zime")
+    strvec_push(&amp;words, "ng")
+    var joined str = strvec_join(&amp;words, ", ")
+    // use joined, then release with free((*void)joined)
+    free((*void)joined)
+    strvec_free(&amp;words)
+    return 0
+}</code></pre>
+<p><code>intvec_get</code> возвращает <code>0</code>, а <code>strvec_get</code> возвращает <code>nil</code> при выходе индекса за границы. <code>strvec_push</code> копирует строку, <code>strvec_free</code> освобождает все копии, <code>strmap_free</code> освобождает все ключи и значения.</p>
 <h2 id="building">Сборка</h2>
+<h3 id="building-sub-1">Проекты и зависимости</h3>
+<p><code>zime init</code> создаёт готовый к сборке проект:</p>
+<pre class="code"><code class="language-bash">zime init myapp
+cd myapp
+zime build
+zime run</code></pre>
+<p>Он записывает <code>main.zime</code> с точкой входа, печатающей <code>Hello from Zime</code>, и <code>build.zime</code> с <code>entry "main.zime"</code>, <code>out "build/app"</code>, <code>version "0.1.0"</code>, <code>target "linux"</code>, <code>std "c23"</code> и <code>ng "auto"</code>. Существующие файлы защищены, если не передан <code>--force</code>.</p>
+<p><code>zime install</code> добавляет локальный каталог или Git-репозиторий как зависимость проекта:</p>
+<pre class="code"><code class="language-bash">zime install ../mylib
+zime install https://github.com/example/mylib.git --name mylib</code></pre>
+<p>Файлы копируются или клонируются в <code>vendor/&lt;имя&gt;</code>, а в <code>build.zime</code> дописывается <code>dep "&lt;имя&gt;"</code>. Для удалённых Git-установок используется <code>--depth 1</code>; флаг <code>--force</code> заменяет существующий <code>vendor/&lt;имя&gt;</code>. Имя должно быть обычным именем каталога (буквы, цифры, <code>_</code>, <code>-</code>, <code>.</code>; <code>..</code> запрещено).</p>
+<p>Во время <code>zime build</code> для каждой объявленной зависимости проверяется наличие каталога. Если у неё есть <code>include/</code>, этот каталог добавляется как <code>-Ivendor/&lt;имя&gt;/include</code>; <code>.c</code>-файлы внутри зависимости (до двух уровней вложенности, исключая <code>build</code>, <code>tests</code>, <code>examples</code> и скрытые каталоги) компилируются автоматически. Модули Zime из зависимости можно подключать как <code>import "&lt;имя&gt;/&lt;файл&gt;"</code>: поиск ведётся в каталоге импортирующего файла, текущем каталоге и <code>vendor/</code>.</p>
+<pre class="code"><code class="language-text"># build.zime
+entry       "main.zime"
+out         "build/app"
+dep         "mylib"
+prebuild    "sh tools/generate.sh"
+postbuild   "sh tools/sign.sh"</code></pre>
+<p><code>prebuild</code> (псевдоним <code>script</code>) выполняется до генерации кода; <code>postbuild</code> выполняется после успешного вызова C-компилятора. Оба получают shell-команду ровно в том виде, как она записана.</p>
 <h3 id="building-build-zime">build.zime</h3>
-<p><code>zime build</code> читает <code>build.zime</code> из текущего каталога. Формат: строки <code>ключ "значение"</code>, комментарии начинаются с <code>--</code>.</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Директива</th><th>Назначение</th><th>По умолчанию</th></tr></thead><tbody><tr><td><code>entry</code></td><td>главный <code>.zime</code>-файл</td><td><code>main.zime</code></td></tr><tr><td><code>out</code></td><td>путь к бинарнику</td><td><code>build/zime_out</code></td></tr><tr><td><code>target</code></td><td><code>linux</code> или <code>windows</code></td><td><code>linux</code></td></tr><tr><td><code>compiler</code>, <code>cc</code></td><td>C-компилятор</td><td><code>gcc</code>; для <code>windows</code>: <code>x86_64-w64-mingw32-gcc</code></td></tr><tr><td><code>std</code></td><td>стандарт C</td><td><code>c23</code></td></tr><tr><td><code>include</code></td><td>путь <code>-I</code></td><td>-</td></tr><tr><td><code>csrc</code></td><td>дополнительный <code>.c</code>-файл</td><td>-</td></tr><tr><td><code>lib</code></td><td>статическая библиотека</td><td>-</td></tr><tr><td><code>define</code></td><td>макрос <code>-D</code></td><td>-</td></tr><tr><td><code>flag</code>, <code>cflag</code></td><td>флаг компилятора</td><td>-</td></tr><tr><td><code>ldflag</code></td><td>флаг линковки</td><td>-</td></tr><tr><td><code>pkg</code></td><td>пакет <code>pkg-config</code></td><td>-</td></tr><tr><td><code>pkgconfig</code></td><td>команда <code>pkg-config</code></td><td><code>pkg-config</code></td></tr><tr><td><code>ng</code></td><td>режим NeiroG: <code>off</code>, <code>auto</code>, <code>strict</code></td><td><code>off</code></td></tr></tbody></table></div>
-<p><code>include</code>, <code>csrc</code>, <code>lib</code>, <code>define</code>, <code>flag</code>, <code>cflag</code>, <code>ldflag</code> и <code>pkg</code> можно указывать несколько раз. Неизвестные ключи игнорируются; неверный <code>target</code> останавливает сборку:</p>
-<pre class="code"><code class="language-text">Unknown target: plan9 (expected linux or windows)</code></pre>
-<p>Порядок аргументов компилятора: компилятор, <code>-std=...</code>, <code>-static</code> для Windows, <code>build/out.c</code>, <code>csrc</code>, <code>-I</code>, <code>-D</code>, <code>flag</code>, <code>lib</code>, вывод <code>pkg-config --cflags --libs</code>, <code>ldflag</code>, <code>-o out</code>. При наличии <code>flib.h</code> в сгенерированном коде автоматически добавляются путь и <code>libflib.a</code> из <code>vendor/flib</code>, если они не заданы; при наличии <code>math.h</code> добавляется <code>-lm</code>.</p>
+<p><code>zime build</code> читает <code>build.zime</code> из текущего каталога. Формат: строки <code>ключ "значение"</code>; комментарии начинаются с <code>#</code> (или <code>//</code>).</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Директива</th><th>Назначение</th><th>Значение по умолчанию</th></tr></thead><tbody><tr><td><code>entry</code></td><td>главный <code>.zime</code>-файл</td><td><code>main.zime</code></td></tr><tr><td><code>out</code></td><td>выходной бинарник</td><td><code>build/zime_out</code></td></tr><tr><td><code>version</code></td><td>строка версии проекта</td><td><code>0.1.0</code></td></tr><tr><td><code>description</code></td><td>описание проекта</td><td>-</td></tr><tr><td><code>target</code></td><td><code>linux</code>, <code>windows</code> или <code>android</code></td><td><code>linux</code></td></tr><tr><td><code>compiler</code>, <code>cc</code></td><td>C-компилятор</td><td><code>gcc</code>; <code>x86_64-w64-mingw32-gcc</code> для <code>windows</code>; <code>ANDROID_CC</code> или <code>aarch64-linux-android-clang</code> для <code>android</code></td></tr><tr><td><code>std</code></td><td>стандарт C</td><td><code>c23</code></td></tr><tr><td><code>dep</code>, <code>dependency</code></td><td>зависимость, установленная в <code>vendor/</code></td><td>-</td></tr><tr><td><code>prebuild</code>, <code>script</code></td><td>shell-команда перед сборкой</td><td>-</td></tr><tr><td><code>postbuild</code></td><td>shell-команда после успешной сборки</td><td>-</td></tr><tr><td><code>include</code></td><td>путь <code>-I</code></td><td>-</td></tr><tr><td><code>csrc</code></td><td>дополнительный <code>.c</code>-файл</td><td>-</td></tr><tr><td><code>lib</code></td><td>статическая библиотека</td><td>-</td></tr><tr><td><code>define</code></td><td>макрос <code>-D</code></td><td>-</td></tr><tr><td><code>flag</code>, <code>cflag</code></td><td>флаг компилятора</td><td>-</td></tr><tr><td><code>ldflag</code></td><td>флаг компоновщика</td><td>-</td></tr><tr><td><code>pkg</code></td><td>пакет <code>pkg-config</code></td><td>-</td></tr><tr><td><code>pkgconfig</code></td><td>команда <code>pkg-config</code></td><td><code>pkg-config</code></td></tr><tr><td><code>ng</code></td><td>режим NeiroG: <code>off</code>, <code>auto</code>, <code>strict</code></td><td><code>off</code></td></tr></tbody></table></div>
+<p><code>include</code>, <code>csrc</code>, <code>dep</code>, <code>lib</code>, <code>define</code>, <code>flag</code>, <code>cflag</code>, <code>ldflag</code> и <code>pkg</code> можно повторять. Неизвестные ключи игнорируются; недопустимый <code>target</code> останавливает сборку:</p>
+<pre class="code"><code class="language-text">Unknown target: plan9 (expected linux, windows or android)</code></pre>
+<p>Порядок аргументов компилятора: компилятор, <code>-std=...</code>, <code>-static</code> для Windows, <code>-fPIE</code> для Android, <code>build/out.c</code>, <code>csrc</code> (включая найденные исходники зависимостей), <code>-I</code>, <code>-D</code>, <code>flag</code>, <code>lib</code>, вывод <code>pkg-config --cflags --libs</code>, <code>ldflag</code>, <code>-pie</code> для Android, <code>-o out</code>. Если сгенерированный код включает <code>flib.h</code> и пути не заданы, автоматически добавляются include-путь <code>vendor/flib</code> и <code>libflib.a</code>; <code>math.h</code> приводит к добавлению <code>-lm</code>.</p>
 <p>Пример <code>build.zime</code>:</p>
-<pre class="code"><code class="language-lua">-- Example project configuration.
+<pre class="code"><code class="language-text"># Example project configuration.
 entry    "main.zime"
 out      "build/app"
 target   "linux"
@@ -358,69 +426,79 @@ include  "vendor/flib/include"
 lib      "vendor/flib/lib/libflib.a"
 flag     "-O2"
 ng       "off"
--- For a Windows cross-build use:
--- target   "windows"
--- compiler "x86_64-w64-mingw32-gcc"</code></pre>
+# For a Windows cross-build use:
+# target   "windows"
+# compiler "x86_64-w64-mingw32-gcc"
+# For Android use target "android" and optionally ANDROID_CC.</code></pre>
 <h3 id="building-windows">Кросс-сборка для Windows</h3>
 <p>Установите MinGW-w64:</p>
 <pre class="code"><code class="language-bash">sudo apt install mingw-w64</code></pre>
 <p>Укажите <code>target "windows"</code> в <code>build.zime</code>:</p>
-<pre class="code"><code class="language-lua">entry  "main.zime"
+<pre class="code"><code class="language-text">entry  "main.zime"
 out    "build/app"
 target "windows"</code></pre>
 <pre class="code"><code class="language-bash">./bin/zime build
 wine build/app.exe</code></pre>
 <p>Для <code>target "windows"</code> сборщик:</p>
-<ul><li>выбирает <code>x86_64-w64-mingw32-gcc</code>, если <code>compiler</code>/<code>cc</code> не задан;</li><li>добавляет <code>-static</code>, если его нет в <code>flag</code> или <code>ldflag</code>;</li><li>дописывает <code>.exe</code> к <code>out</code>.</li></ul>
-<p>Другой компилятор задаётся явно, например <code>compiler "i686-w64-mingw32-gcc"</code> для 32-битной Windows. <code>zime run</code> для Windows-цели только собирает бинарник и выводит <code>Windows target built: ... (run it with wine)</code>.</p>
-<p>Без <code>build.zime</code> используется отдельный скрипт:</p>
+<ul><li>выбирает <code>x86_64-w64-mingw32-gcc</code>, если <code>compiler</code>/<code>cc</code> не задан;</li><li>добавляет <code>-static</code>, если его ещё нет в <code>flag</code> или <code>ldflag</code>;</li><li>дописывает <code>.exe</code> к <code>out</code>.</li></ul>
+<p>Переопределить компилятор можно явно, например <code>compiler "i686-w64-mingw32-gcc"</code> для 32-битного Windows. Для этого пути нужен MinGW-w64 на машине сборки; обычная сборка под Linux его не проверяет. <code>zime run</code> для цели Windows только собирает бинарник, печатает <code>Windows target built: ... (run it with wine)</code> и возвращает статус 1, потому что исполнение не выполняется.</p>
+<p>Без <code>build.zime</code> используйте отдельный скрипт:</p>
 <pre class="code"><code class="language-bash">./build-windows.sh main.zime app.exe
 ./build-windows.sh main.zime app.exe -lws2_32</code></pre>
-<p><code>build-windows.sh</code> вызывает <code>x86_64-w64-mingw32-gcc</code> (переопределяется переменной <code>ZIME_MINGW_CC</code>) с <code>-std=c23 -O2 -static</code>, транспилируя исходник во временный каталог. Если имя <code>.exe</code> не указано, оно выводится из имени исходника.</p>
+<p><code>build-windows.sh</code> вызывает <code>x86_64-w64-mingw32-gcc</code> (переопределяется <code>ZIME_MINGW_CC</code>) с <code>-std=c23 -O2 -static</code>, транспилируя исходник во временный каталог. Если имя <code>.exe</code> не указано, оно берётся из имени исходника.</p>
 <p>Пример программы для Windows:</p>
-<pre class="code"><code class="language-lua">import "std/io"
+<pre class="code"><code class="language-zime">import "std/io"
 import "std/windows"
 
-fn main() -&gt; i32 {
-    local u: WinUname = win_uname()
+func main() i32 {
+    var u WinUname = win_uname()
     io_print("machine: ")
     io_println(u.machine)
     io_print("cpus: ")
     io_println_i32(win_cpu_count())
     win_uname_free(&amp;u)
 
-    local r: WinRun = win_capture("echo hello")
+    var r WinRun = win_capture("echo hello")
     io_print(r.out_text)
-    local code: i32 = r.exit_code
+    var code i32 = r.exit_code
     win_run_free(&amp;r)
     return code
 }</code></pre>
+<h3 id="building-android">Кросс-сборка для Android</h3>
+<p>Поддержка Android использует драйвер Clang из NDK. Укажите <code>target "android"</code> в <code>build.zime</code> и либо задайте <code>ANDROID_CC</code> как путь к компилятору NDK, либо добавьте <code>aarch64-linux-android-clang</code> в <code>PATH</code>:</p>
+<pre class="code"><code class="language-bash">export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.0.12077973"
+export ANDROID_CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+zime build
+adb push build/app /data/local/tmp/zime-app
+adb shell chmod +x /data/local/tmp/zime-app
+adb shell /data/local/tmp/zime-app</code></pre>
+<p>Цель Android добавляет <code>-fPIE</code> и <code>-pie</code>, если эти флаги ещё не заданы. Для этого пути нужен Android NDK на машине сборки; обычная сборка под Linux его не проверяет. <code>zime run</code> собирает бинарник, печатает подсказку про <code>adb</code> вместо попытки запустить ARM-бинарник на машине сборки, и возвращает статус 1, потому что исполнение не выполнялось. С этой схемой работают чистые программы Zime и C-зависимости, собираемые Bionic; <code>std/linux</code>, <code>std/fs</code> и <code>vendor/flib</code> пока ориентированы на настольный Linux и не входят в поддержку Android.</p>
 <h2 id="c-interoperability">Взаимодействие с C</h2>
-<p><code>cimport "stdio.h"</code> вставляет <code>#include &lt;stdio.h&gt;</code> в сгенерированный C и открывает объявления заголовка. Для функций стандартной библиотеки Zime обычно достаточно <code>import "std/..."</code>; <code>cimport</code> нужен для C API и сторонних библиотек.</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Zime</th><th>C23</th><th>Использование</th></tr></thead><tbody><tr><td><code>str</code></td><td><code>const char*</code></td><td>строки и литералы</td></tr><tr><td><code>char*</code></td><td><code>char*</code></td><td>изменяемые буферы (<code>malloc</code>, <code>fgets</code>)</td></tr><tr><td><code>void*</code></td><td><code>void*</code></td><td><code>malloc</code>, <code>free</code>, <code>memcpy</code>, <code>memset</code></td></tr><tr><td><code>usize</code></td><td><code>size_t</code></td><td>размеры в байтах</td></tr><tr><td><code>struct stat</code></td><td><code>struct stat</code></td><td>C-структуры без <code>typedef</code></td></tr><tr><td><code>FILE*</code></td><td><code>FILE*</code></td><td><code>fopen</code>, <code>fgets</code>, <code>fclose</code></td></tr></tbody></table></div>
+<p><code>import c "stdio.h"</code> вставляет <code>#include &lt;stdio.h&gt;</code> в сгенерированный C и открывает объявления заголовка. Для функций стандартной библиотеки Zime обычно достаточно <code>import "std/..."</code>; <code>import c</code> нужен для C API и сторонних библиотек.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Zime</th><th>C23</th><th>Использование</th></tr></thead><tbody><tr><td><code>str</code></td><td><code>const char*</code></td><td>строки и литералы</td></tr><tr><td><code>*char</code></td><td><code>char*</code></td><td>изменяемые буферы (<code>malloc</code>, <code>fgets</code>)</td></tr><tr><td><code>*void</code></td><td><code>void*</code></td><td><code>malloc</code>, <code>free</code>, <code>memcpy</code>, <code>memset</code></td></tr><tr><td><code>usize</code></td><td><code>size_t</code></td><td>размеры в байтах</td></tr><tr><td><code>struct stat</code></td><td><code>struct stat</code></td><td>C-структуры без <code>typedef</code></td></tr><tr><td><code>*FILE</code></td><td><code>FILE*</code></td><td><code>fopen</code>, <code>fgets</code>, <code>fclose</code></td></tr></tbody></table></div>
 <p>Частые случаи:</p>
-<ul><li><code>free((void*)s)</code>: для <code>str</code> (<code>const char*</code>) каст к <code>void*</code> убирает предупреждение компилятора.</li><li><code>malloc((usize)n)</code>: приводите размер к <code>usize</code>, результат к нужному типу указателя.</li><li>В variadic-функциях (<code>execl(..., (char*)nil)</code>) приводите <code>nil</code> к нужному типу указателя.</li><li>Для массива передавайте адрес первого элемента: <code>pipe(&amp;fds[0])</code>.</li><li>Для <code>printf</code> с 64-битными целыми используйте <code>(long long)</code> и <code>%lld</code>.</li><li><code>errno</code> после <code>cimport "errno.h"</code> читается как переменная; <code>strerror(errno)</code> возвращает текст ошибки.</li></ul>
+<ul><li><code>free((*void)s)</code>: приведение <code>str</code> (<code>const char*</code>) к <code>*void</code> избавляет от предупреждения компилятора.</li><li><code>malloc((usize)n)</code>: приводите размер к <code>usize</code>, а результат к нужному типу указателя, например <code>var p *char = (*char)malloc(...)</code>.</li><li>В вариативных функциях (<code>execl(..., (*char)nil)</code>) приводите <code>nil</code> к нужному типу указателя.</li><li>Для массивов передавайте адрес первого элемента: <code>pipe(&amp;fds[0])</code>.</li><li>Для <code>printf</code> с 64-битными целыми приводите к <code>(i64)</code> или <code>(long long)</code> и используйте <code>%lld</code>.</li><li>После <code>import c "errno.h"</code> переменная <code>errno</code> читается как переменная; <code>strerror(errno)</code> возвращает текст ошибки.</li></ul>
 <p>Чтение первой строки файла через C API:</p>
-<pre class="code"><code class="language-lua">cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "errno.h"
+<pre class="code"><code class="language-zime">import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "errno.h"
 
-fn read_first_line(path: str) -&gt; str {
-    local f: FILE* = fopen(path, "r")
+func read_first_line(path str) str {
+    var f *FILE = fopen(path, "r")
     if f == nil {
         fprintf(stderr, "open %s: %s\n", path, strerror(errno))
         return nil
     }
 
-    local buf: char* = (char*)malloc((usize)512)
+    var buf *char = (*char)malloc((usize)512)
     if buf == nil {
         fclose(f)
         return nil
     }
 
     if fgets(buf, 512, f) == nil {
-        free(buf)
+        free((*void)buf)
         fclose(f)
         return nil
     }
@@ -429,27 +507,28 @@ fn read_first_line(path: str) -&gt; str {
     return (str)buf
 }
 
-fn main() -&gt; i32 {
-    local line: str = read_first_line("data.txt")
-    if line ~= nil {
+func main() i32 {
+    var line str = read_first_line("data.txt")
+    if line != nil {
         printf("%s", line)
-        free((void*)line)
+        free((*void)line)
     }
     return 0
 }</code></pre>
 <h2 id="neirog">NeiroG</h2>
-<p>NeiroG (NG) это анализатор владения для C API. Он не меняет рантайм и не добавляет сборщик мусора. На этапе компиляции NG:</p>
-<ol><li>сканирует C-заголовки из <code>include</code> и <code>pkg</code> и строит контракты функций;</li><li>сохраняет контракты в <code>ng.contracts</code>;</li><li>анализирует AST и строит план очистки <code>build/ng/plan.txt</code>;</li><li>кодогенератор добавляет локальным переменным атрибут <code>__attribute__((cleanup(...)))</code>.</li></ol>
+<p>NeiroG (NG) это движок владения и очистки Zime. Он не меняет среду выполнения и не добавляет сборщик мусора: он делает очистку C-ресурсов безопасной и почти автоматической на этапе компиляции. NG включается через <code>ng "auto"</code> или <code>ng "strict"</code> в <code>build.zime</code>, либо через <code>--ng=auto|strict</code> в командной строке. На этапе компиляции NG:</p>
+<ol><li>сканирует C-заголовки из <code>include</code>, <code>pkg</code> и каталогов зависимостей и строит контракты функций;</li><li>объединяет встроенные контракты для C/POSIX API, GLib/GTK/Cairo/JavaScriptCore и встроенных помощников <code>std/json</code>, <code>std/path</code>, <code>std/env</code>, <code>std/browser</code>, <code>std/str</code>, <code>std/io</code> и <code>std/collections</code>;</li><li>сохраняет контракты в <code>ng.contracts</code>;</li><li>анализирует AST, отслеживает передачу владения и строит план очистки в <code>build/ng/plan.txt</code>;</li><li>генератор кода добавляет <code>__attribute__((cleanup(...)))</code> локальным переменным и отключает двойную очистку после передачи владения;</li><li>в режиме <code>strict</code> NG отклоняет повторное освобождение одной владеющей локальной переменной.</li></ol>
+<p>Коротко: локальная переменная с ресурсом от известного производителя очищается на всех выходах из блока, включая ранние <code>return</code>. Передача переменной в <code>free</code>, <code>fclose</code>, <code>json_free</code> или другой потребитель отменяет автоматическую очистку и считается явным освобождением.</p>
 <h3 id="neirog-sub-1">Режимы</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Режим</th><th>Поведение</th></tr></thead><tbody><tr><td><code>off</code></td><td>NG выключен (по умолчанию)</td></tr><tr><td><code>auto</code></td><td>скан заголовков, анализ и вставка очистки</td></tr><tr><td><code>strict</code></td><td>то же, но конфликт контрактов останавливает сборку</td></tr></tbody></table></div>
-<p>Режим задаётся <code>ng "..."</code> в <code>build.zime</code> или <code>--ng=...</code> в командной строке. Функцию можно исключить из анализа:</p>
-<pre class="code"><code class="language-lua">@ng("off")
-fn legacy_wrapper(p: void*) -&gt; i32 {
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Режим</th><th>Поведение</th></tr></thead><tbody><tr><td><code>off</code></td><td>NG отключён (по умолчанию)</td></tr><tr><td><code>auto</code></td><td>сканировать заголовки, анализировать, вставлять очистку; явное освобождение отключает очистку</td></tr><tr><td><code>strict</code></td><td>как <code>auto</code>, плюс проверки конфликтов и повторного освобождения останавливают сборку</td></tr></tbody></table></div>
+<p>Режим задаётся через <code>ng "..."</code> в <code>build.zime</code> или <code>--ng=...</code> в командной строке. Чтобы исключить функцию из анализа:</p>
+<pre class="code"><code class="language-zime">@ng("off")
+func legacy_wrapper(p *void) i32 {
     return 0
 }</code></pre>
-<p>Поддерживаются строки <code>"off"</code> и <code>"auto"</code>; аннотация ставится только перед функцией или прототипом.</p>
+<p>Поддерживаются строки <code>"off"</code> и <code>"auto"</code>; аннотация ставится только перед функцией. Для функций без типа результата возвращаемую аннотацию не пишут.</p>
 <h3 id="neirog-sub-2">Контракты</h3>
-<p>Файл <code>ng.contracts</code> имеет текстовый формат. Комментарии начинаются с <code>#</code>; метаданные кэша записываются строками <code># meta ...</code>.</p>
+<p><code>ng.contracts</code> это текстовый файл. Комментарии начинаются с <code>#</code>; метаданные кэша записываются как <code># meta ...</code>. Символ <code>-&gt;</code> в этом формате часть синтаксиса контрактов, а не исходного кода Zime.</p>
 <pre class="code"><code class="language-text">malloc = alloc -&gt; free, nullable
 fopen = alloc -&gt; fclose, nullable
 fclose = consumes(0)
@@ -457,13 +536,14 @@ free = consumes(0)
 gtk_container_add = sinks(1)
 strlen = borrows(0)
 strstr = returns_borrowed, borrows(0)</code></pre>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Форма</th><th>Значение</th></tr></thead><tbody><tr><td><code>alloc -&gt; free_fn, nullable</code></td><td>возвращает новый ресурс; освобождается <code>free_fn</code>; результат может быть <code>nil</code></td></tr><tr><td><code>consumes(n)</code></td><td>забирает владение аргументом <code>n</code></td></tr><tr><td><code>sinks(n)</code></td><td>поглощает аргумент <code>n</code> (например, контейнер)</td></tr><tr><td><code>borrows(n)</code></td><td>только читает аргумент <code>n</code></td></tr><tr><td><code>returns_borrowed</code></td><td>результат заимствован и не освобождается</td></tr></tbody></table></div>
-<p>Несколько правил для одной функции перечисляются через запятую. <code>nullable</code> можно указывать вместе с <code>returns_borrowed</code>/<code>borrows</code>/<code>sinks</code>, если функция возвращает <code>nil</code>. Правила можно дописывать вручную; NG загружает их при следующем запуске.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Форма</th><th>Значение</th></tr></thead><tbody><tr><td><code>alloc -&gt; free_fn, nullable</code></td><td>возвращает новый ресурс, освобождаемый через <code>free_fn</code>; результат может быть <code>nil</code></td></tr><tr><td><code>consumes(n)</code></td><td>забирает владение аргументом <code>n</code></td></tr><tr><td><code>sinks(n)</code></td><td>поглощает аргумент <code>n</code> (например, контейнер)</td></tr><tr><td><code>borrows(n)</code></td><td>только читает аргумент <code>n</code></td></tr><tr><td><code>returns_borrowed</code></td><td>результат заимствован и не должен освобождаться</td></tr></tbody></table></div>
+<p>Несколько правил одной функции разделяются запятыми. <code>nullable</code> можно сочетать с <code>returns_borrowed</code>/<code>borrows</code>/<code>sinks</code> для функций, которые могут вернуть <code>nil</code>. Правила можно дописывать вручную; NG загрузит их при следующем запуске.</p>
+<p>Встроенные выделения включают семейство <code>malloc</code>/<code>calloc</code>/<code>realloc</code>, <code>strdup</code>/<code>strndup</code>, <code>fopen</code>/<code>popen</code>/<code>opendir</code>/<code>dlopen</code>, конструкторы GLib и Cairo, а также функции встроенной библиотеки. Например, <code>path_join</code>, <code>str_clone</code>, <code>time_iso</code>, <code>browser_url_encode</code> и <code>json_stringify</code> освобождаются через <code>free</code>; <code>json_parse</code>, <code>json_parse_ex</code> и <code>json_new_*</code> освобождаются через <code>json_free</code>. Локальная переменная вроде <code>var p str = path_join("a", "b")</code> получает автоматическую очистку в режиме <code>auto</code>, а <code>path_free(p)</code> или <code>free((*void)p)</code> её отменяет. Повторный вызов потребителя для одной переменной выдаёт <code>NeiroG strict: '&lt;имя&gt;' is released more than once</code>.</p>
 <h3 id="neirog-sub-3">Команды и кэш</h3>
 <pre class="code"><code class="language-bash">zime ng scan   [--build build.zime] [--out ng.contracts] [--if-needed]
 zime ng show   [--file ng.contracts]
-zime ng verify [--file ng.contracts] [--quiet] [функция ...]</code></pre>
-<ul><li><code>scan</code> сканирует заголовки и записывает <code>ng.contracts</code>. Если файл свежий (совпадают <code>build_mtime</code>, <code>headers_mtime</code>, <code>headers_hash</code>, <code>header_count</code>), сканирование пропускается; <code>--if-needed</code> включает эту проверку явно.</li><li><code>show</code> печатает контракты в читаемом виде.</li><li><code>verify</code> собирает ASan/LSan-пробы для выбранных функций и помечает контракт <code>verified</code> или <code>conflict</code>. В режиме <code>strict</code> конфликт останавливает сборку.</li></ul>
+zime ng verify [--file ng.contracts] [--quiet] [function ...]</code></pre>
+<ul><li><code>scan</code> сканирует заголовки и пишет <code>ng.contracts</code>. Если файл свежий (<code>build_mtime</code>, <code>headers_mtime</code>, <code>headers_hash</code>, <code>header_count</code> совпадают), сканирование пропускается; <code>--if-needed</code> включает эту проверку явно.</li><li><code>show</code> печатает контракты в читаемом виде.</li><li><code>verify</code> строит ASan/LSan-пробы для выбранных функций и помечает каждый контракт как <code>verified</code> или <code>conflict</code>. В режиме <code>strict</code> конфликт останавливает сборку.</li></ul>
 <p>Метаданные в начале <code>ng.contracts</code>:</p>
 <pre class="code"><code class="language-text"># zime ng contracts
 # meta build_mtime 1798273275453428657
@@ -472,11 +552,11 @@ zime ng verify [--file ng.contracts] [--quiet] [функция ...]</code></pre>
 # meta header_count 990</code></pre>
 <p><code>verify</code> сохраняет статус в строке контракта (<code># verified</code> или <code># conflict</code>).</p>
 <h3 id="neirog-fallback">Нейросетевой fallback</h3>
-<p>Если эвристики по имени и сигнатуре не дали ответа, NG использует небольшой нейроклассификатор. Он предсказывает категорию (<code>alloc</code> с вероятной free-функцией, <code>sink</code>, <code>borrow</code>, <code>consume</code> или «неизвестно»).</p>
-<ul><li>веса: <code>std/neural_ng.weights</code>, реализация: <code>std/neural.zime</code>;</li><li>обучение: <code>src/ng/neural_train.zime</code>;</li><li>предсказание применяется только при уверенности выше <code>0.80</code>;</li><li>детерминированные правила и <code>@ng("off")</code> всегда имеют приоритет.</li></ul>
+<p>Когда эвристики по имени и сигнатуре неуверенны, NG спрашивает небольшой нейроклассификатор. Он предсказывает категорию (<code>alloc</code> с вероятной функцией освобождения, <code>sink</code>, <code>borrow</code>, <code>consume</code> или неизвестно).</p>
+<ul><li>веса: <code>std/neural_ng.weights</code>; реализация: <code>std/neural.zime</code>;</li><li>обучение: <code>src/ng/neural_train.zime</code>;</li><li>предсказания применяются только при уверенности выше <code>0.80</code>;</li><li>детерминированные правила и <code>@ng("off")</code> всегда имеют приоритет.</li></ul>
 <p>Нейросеть работает только на этапе анализа и не попадает в сгенерированный C.</p>
 <h3 id="neirog-sub-5">Ограничения</h3>
-<ul><li>NG консервативен: ручной <code>free</code>, явная передача владения, <code>consumes</code> и <code>sinks</code> обрабатываются осторожно, чтобы не вставить двойное освобождение.</li><li>Автоматическая очистка рассчитана на локальные переменные-указатели. Массивы, циклические структуры и владение внутри структур глубоко не анализируются.</li><li>Если функция управляет памятью сама, отключите анализ через <code>@ng("off")</code> или <code>ng "off"</code> для всего проекта.</li></ul>
+<ul><li>NG консервативен: ручной <code>free</code>, явная передача владения, <code>consumes</code> и <code>sinks</code> обрабатываются осторожно, чтобы не вставить двойное освобождение.</li><li>Автоматическая очистка рассчитана на локальные переменные-указатели. Массивы, циклические структуры и владение внутри структур глубоко не анализируются.</li><li>Использование ресурса после освобождения, если значение не передаётся другому потребителю, текущая строгая проверка не обнаруживает; для таких ошибок по-прежнему полезны ASan/LSan.</li><li>Функциональные литералы анализируются как сгенерированные C-функции; владение ресурсами через границу литерала не отслеживается.</li><li>Если функция управляет памятью сама, отключите анализ через <code>@ng("off")</code> или <code>ng "off"</code> для всего проекта.</li></ul>
 <h3 id="neirog-examples-ng">Пример: examples/ng</h3>
 <p><code>examples/ng/include/demo_buf.h</code>:</p>
 <pre class="code"><code class="language-c">#ifndef DEMO_BUF_H
@@ -525,18 +605,18 @@ int demo_buf_sum(const DemoBuf *buf) {
     return buf-&gt;a + buf-&gt;b;
 }</code></pre>
 <p><code>examples/ng/build.zime</code>:</p>
-<pre class="code"><code class="language-lua">entry   "main.zime"
+<pre class="code"><code class="language-text">entry   "main.zime"
 out     "build/ng_demo"
 include "include"
 csrc    "demo_buf.c"
 ng      "auto"</code></pre>
 <p><code>examples/ng/main.zime</code>:</p>
-<pre class="code"><code class="language-lua">cimport "stdio.h"
-cimport "demo_buf.h"
+<pre class="code"><code class="language-zime">import c "stdio.h"
+import c "demo_buf.h"
 
--- NG inserts demo_buf_free automatically on every exit path.
-fn report(a: i32, b: i32) -&gt; i32 {
-    local buf: DemoBuf* = demo_buf_new(a, b)
+// NG inserts demo_buf_free automatically on every exit path.
+func report(a i32, b i32) i32 {
+    var buf *DemoBuf = demo_buf_new(a, b)
     if buf == nil {
         printf("allocation failed\n")
         return 1
@@ -549,7 +629,7 @@ fn report(a: i32, b: i32) -&gt; i32 {
     return 0
 }
 
-fn main() -&gt; i32 {
+func main() i32 {
     report(5, 10)
     report(-1, 7)
     return 0
@@ -564,11 +644,11 @@ report: sum = 15
 [lib] demo_buf_new(-1, 7)
 report: invalid input, leaving early
 [lib] demo_buf_free(a=-1, b=7)</code></pre>
-<p>NG выводит правила по имени и сигнатуре:</p>
+<p>NG печатает выведенные правила:</p>
 <pre class="code"><code class="language-text">demo_buf_new = alloc -&gt; demo_buf_free, nullable
 demo_buf_free = consumes(0)
 demo_buf_push = sinks(0)</code></pre>
-<p>В сгенерированном <code>build/out.c</code> появляются вспомогательная функция и атрибут <code>cleanup</code>:</p>
+<p>Сгенерированный <code>build/out.c</code> содержит помощник и атрибут <code>cleanup</code>:</p>
 <pre class="code"><code class="language-c">static inline void _ng_demo_buf_free(void *slot_ptr) {
     void *value = nullptr;
     __builtin_memcpy(&amp;value, slot_ptr, sizeof(value));
@@ -582,17 +662,19 @@ demo_buf_push = sinks(0)</code></pre>
 <p>Проверка:</p>
 <pre class="code"><code class="language-bash">grep -n "cleanup(_ng_demo_buf_free)" build/out.c
 cat build/ng/plan.txt</code></pre>
-<p>В <code>main.zime</code> нет вызовов <code>demo_buf_free</code>, но буфер освобождается и при обычном возврате <code>report(5, 10)</code>, и при раннем возврате в <code>report(-1, 7)</code>.</p>
+<p>В <code>main.zime</code> нет вызовов <code>demo_buf_free</code>, но буфер освобождается и при обычном возврате из <code>report(5, 10)</code>, и при раннем возврате в <code>report(-1, 7)</code>.</p>
 <h2 id="examples">Примеры</h2>
-<p>Все примеры опубликованы на этой странице; в репозитории лежат только исходники компилятора, тулчейна и стандартной библиотеки.</p>
+<p>Все примеры размещены на этой странице; в репозитории лежат только компилятор, тулчейн и исходники стандартной библиотеки.</p>
 <h3 id="examples-examples-linux">examples/linux</h3>
 <p>Полный исходник <code>examples/linux/main.zime</code>:</p>
-<pre class="code"><code class="language-lua">import "std/args"
+<pre class="code"><code class="language-zime">package main
+
+import "std/args"
 import "std/io"
 import "std/linux"
 import "std/str"
 
-fn print_kv(key: str, value: str) {
+func print_kv(key str, value str) {
     io_print(key)
     io_print(": ")
     if value == nil {
@@ -602,13 +684,13 @@ fn print_kv(key: str, value: str) {
     }
 }
 
-fn main(argc: i32, argv: str*) -&gt; i32 {
-    local a: Args = args_new(argc, argv)
-    local show_env: bool = args_flag(&amp;a, "-e")
-    local command: str = args_option(&amp;a, "--run", nil)
-    local env_name: str = args_positional(&amp;a, 0)
+func main(argc i32, argv *str) i32 {
+    var a Args = args_new(argc, argv)
+    var show_env bool = args_flag(&amp;a, "-e")
+    var command str = args_option(&amp;a, "--run", nil)
+    var env_name str = args_positional(&amp;a, 0)
 
-    local u: LinuxUname = linux_uname()
+    var u LinuxUname = linux_uname()
     print_kv("sysname", u.sysname)
     print_kv("hostname", u.hostname)
     print_kv("release", u.release)
@@ -620,7 +702,7 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
     io_print("cpus: ")
     io_println_i32(linux_cpu_count())
 
-    local cwd: str = linux_cwd()
+    var cwd str = linux_cwd()
     print_kv("cwd", cwd)
     linux_free(cwd)
 
@@ -632,7 +714,7 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
     }
 
     if command != nil {
-        local result: LinuxRun = linux_capture(command)
+        var result LinuxRun = linux_capture(command)
         io_print("exit: ")
         io_println_i32(result.exit_code)
         if result.stdout != nil &amp;&amp; str_len(result.stdout) &gt; 0 {
@@ -643,7 +725,7 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
             io_println("stderr:")
             io_print(result.stderr)
         }
-        local code: i32 = result.exit_code
+        var code i32 = result.exit_code
         linux_run_free(&amp;result)
         args_free(&amp;a)
         return code
@@ -656,125 +738,136 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
 zime run main.zime -e PATH
 zime run main.zime --run "uname -a"</code></pre>
 <h3 id="examples-examples-zfetch">examples/zfetch</h3>
-<p><code>examples/zfetch/main.zime</code> использует <code>cimport</code> библиотеки <code>flib</code>, указательную арифметику и явное освобождение памяти:</p>
-<pre class="code"><code class="language-lua">cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "flib.h"
+<p><code>examples/zfetch/main.zime</code> использует <code>import c</code> с библиотекой <code>flib</code>, арифметику указателей и явное освобождение памяти:</p>
+<pre class="code"><code class="language-zime">package main
 
-fn print_os()
-    if file_Exists("/etc/os-release") then
-        local data: str = read_File("/etc/os-release")
-        if data ~= nil then
-            local p: str = strstr(data, "PRETTY_NAME=")
-            if p ~= nil then
-                local start: str = p + 12
-                local endp: str = strchr(start, '\n')
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "flib.h"
+
+func print_os() {
+    if file_Exists("/etc/os-release") {
+        var data str = read_File("/etc/os-release")
+        if data != nil {
+            var p str = strstr(data, "PRETTY_NAME=")
+            if p != nil {
+                var start str = p + 12
+                var endp str = strchr(start, '\n')
                 printf("OS     : ")
-                if endp ~= nil then
-                    printf("%.*s\n", (int)(endp - start), start)
-                else
+                if endp != nil {
+                    printf("%.*s\n", (i32)(endp - start), start)
+                } else {
                     printf("%s\n", start)
-                end
-            else
+                }
+            } else {
                 printf("OS     : Linux\n")
-            end
-            free((void*)data)
-        end
-    else
+            }
+            free((*void)data)
+        }
+    } else {
         printf("OS     : Unknown\n")
-    end
-end
+    }
+}
 
-fn print_uptime()
-    if file_Exists("/proc/uptime") then
-        local data: str = read_File("/proc/uptime")
-        if data ~= nil then
-            local secs: i32 = atoi(data)
-            local hours: i32 = secs / 3600
-            local mins: i32 = (secs - hours * 3600) / 60
+func print_uptime() {
+    if file_Exists("/proc/uptime") {
+        var data str = read_File("/proc/uptime")
+        if data != nil {
+            var secs i32 = atoi(data)
+            var hours i32 = secs / 3600
+            var mins i32 = (secs - hours * 3600) / 60
             printf("Uptime : %dh %dm\n", hours, mins)
-            free((void*)data)
-        end
-    end
-end
+            free((*void)data)
+        }
+    }
+}
 
-fn main() -&gt; i32
-    local user: str = getenv("USER")
-    local shell: str = getenv("SHELL")
-    local term: str = getenv("TERM")
+func main() i32 {
+    var user str = getenv("USER")
+    var shell str = getenv("SHELL")
+    var term str = getenv("TERM")
 
     printf("\n")
     printf("   ______     ")
-    if user ~= nil then
+    if user != nil {
         printf("%s\n", user)
-    else
+    } else {
         printf("user\n")
-    end
+    }
     printf("  |___  /     -----------\n")
     printf("     / /      ")
     print_os()
     printf("    / /__     ")
     print_uptime()
     printf("   /_____|    ")
-    if shell ~= nil then
+    if shell != nil {
         printf("Shell  : %s\n", shell)
-    else
+    } else {
         printf("Shell  : unknown\n")
-    end
+    }
     printf("              ")
-    if term ~= nil then
+    if term != nil {
         printf("Term   : %s\n", term)
-    else
+    } else {
         printf("Term   : unknown\n")
-    end
+    }
     printf("\n")
 
     return 0
-end</code></pre>
+}</code></pre>
 <pre class="code"><code class="language-bash">zime run main.zime</code></pre>
 <h3 id="examples-sub-3">Остальные примеры</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Пример</th><th>Раздел</th></tr></thead><tbody><tr><td><code>examples/import/main.zime</code>, <code>examples/import/math.zime</code></td><td>«Модули и импорт»</td></tr><tr><td><code>examples/linux/main.zime</code></td><td>«Примеры: examples/linux»</td></tr><tr><td><code>examples/zfetch/main.zime</code></td><td>«Примеры: examples/zfetch»</td></tr><tr><td><code>examples/ng/main.zime</code>, <code>build.zime</code>, <code>include/demo_buf.h</code>, <code>demo_buf.c</code></td><td>«NeiroG: examples/ng»</td></tr><tr><td><code>build.zime</code></td><td>«Сборка: build.zime»</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Пример</th><th>Раздел</th></tr></thead><tbody><tr><td><code>examples/import/main.zime</code>, <code>examples/import/math.zime</code></td><td>"Модули и импорт"</td></tr><tr><td><code>examples/linux/main.zime</code></td><td>"Примеры: examples/linux"</td></tr><tr><td><code>examples/zfetch/main.zime</code></td><td>"Примеры: examples/zfetch"</td></tr><tr><td><code>examples/ng/main.zime</code>, <code>build.zime</code>, <code>include/demo_buf.h</code>, <code>demo_buf.c</code></td><td>"NeiroG: examples/ng"</td></tr><tr><td><code>build.zime</code></td><td>"Сборка: build.zime"</td></tr></tbody></table></div>
 <h2 id="compiler-internals">Устройство компилятора</h2>
-<pre class="code"><code class="language-text">src/                  ядро компилятора на Zime
-  lexer.zime          лексер
-  parser.zime         парсер, AST, импорт модулей
-  codegen.zime        генерация C23, атрибуты cleanup
-  paths.zime          поиск ZIME_HOME и путей
-  zng_plan.zime       план NG для кодогенератора
-  ng_ast_bridge.zime  сериализация AST в S-выражения
-  main.zime           CLI: __check, __ast, __transpile и делегирование в NG
+<pre class="code"><code class="language-text">src/                  compiler core in Zime
+  lexer.zime          lexer
+  parser.zime         parser, AST, module imports
+  codegen.zime        C23 code generation, cleanup attributes
+  paths.zime          ZIME_HOME and path resolution
+  zng_plan.zime       NG plan representation for codegen
+  ng_ast_bridge.zime  AST serialisation to S-expressions
+  main.zime           CLI: __check, __ast, __transpile, NG delegation
 
-src/ng/               self-hosted фронтенд сборки и NG
-  main.zime           CLI build/run/check/ng
-  driver.zime         сборка проекта, вызовы компилятора
-  config.zime         разбор build.zime и команда компиляции
-  scan.zime           сканирование заголовков и эвристики контрактов
-  contracts.zime      формат ng.contracts
-  analyze.zime        анализ AST и план очистки
-  verify.zime         ASan/LSan-пробы (ng verify)
-  ast.zime            разбор S-выражений AST
-  neural_ng.zime      применение нейропредсказаний
-  neural_train.zime   обучение весов
-  util.zime           строковые и файловые утилиты
-  build.zime          конфигурация сборки bin/zime-ng
+src/ng/               self-hosted build and NG front end
+  main.zime           build/run/check/ng CLI
+  driver.zime         project build, compiler invocation
+  config.zime         build.zime parser and compiler command
+  scan.zime           header scanning and contract heuristics
+  contracts.zime      ng.contracts format
+  analyze.zime        AST analysis and cleanup plan
+  verify.zime         ASan/LSan probes (ng verify)
+  ast.zime            S-expression AST parser
+  neural_ng.zime      applying neural predictions
+  neural_train.zime   weight training
+  project.zime        zime init, zime install and zime version
+  util.zime           string and file helpers
+  build.zime          build configuration for bin/zime-ng
 
-bootstrap/            C seed компилятора (только stage 0)
-std/                  стандартная библиотека на Zime
-bin/                  собранные zime и zime-ng</code></pre>
-<p>Путь программы:</p>
-<ol><li><code>src/lexer.zime</code> разбивает исходник на токены.</li><li><code>src/parser.zime</code> строит AST и раскрывает <code>import</code>.</li><li>При включённом NG <code>bin/zime-ng</code> вызывает <code>zime __ast</code>, сканирует контракты, анализирует AST и пишет <code>build/ng/plan.txt</code>.</li><li><code>src/codegen.zime</code> генерирует <code>build/out.c</code>, применяя план NG.</li><li>Выбранный C-компилятор собирает <code>build/out.c</code> и <code>csrc</code> в <code>out</code>.</li></ol>
-<p>Сборка с нуля (<code>make</code>):</p>
-<ol><li>Из <code>bootstrap/*.c</code> собирается <code>build/zime-boot</code>.</li><li><code>build/zime-boot __transpile src/main.zime build/zime_main_gen.c</code>.</li><li>Из <code>build/zime_main_gen.c</code> собирается <code>bin/zime</code>.</li><li><code>bin/zime</code> транспилирует <code>src/ng/main.zime</code> в <code>src/ng/build/out.c</code>, из него собирается <code>bin/zime-ng</code>.</li></ol>
+bootstrap/            C seed compiler (stage 0 only)
+std/                  standard library in Zime
+  json.zime           JSON parser and serializer
+  browser.zime        URL and browser helpers
+  path.zime           path helpers
+  env.zime            environment helpers
+  collections.zime    IntVec, StrVec and StrMap
+editors/vscode/       VS Code extension and standalone lsp-server.js
+.github/workflows/    documentation deploy and release packaging
+bin/                  built zime and zime-ng binaries</code></pre>
+<p>Конвейер программы:</p>
+<ol><li><code>src/lexer.zime</code> разбивает исходник на токены.</li><li><code>src/parser.zime</code> строит AST и раскрывает <code>import</code>.</li><li>При включённом NG <code>bin/zime-ng</code> выполняет <code>zime __ast</code>, сканирует контракты, анализирует AST и пишет <code>build/ng/plan.txt</code>.</li><li><code>src/codegen.zime</code> генерирует <code>build/out.c</code>, применяет план NG и пишет директивы <code>#line</code>, чтобы ошибки C-компилятора указывали на <code>.zime</code>-исходник.</li><li>Выбранный C-компилятор собирает <code>build/out.c</code>, явные <code>csrc</code>, найденные исходники зависимостей и дополнительные библиотеки в <code>out</code>.</li></ol>
+<p>Сборка через bootstrap (<code>make</code>):</p>
+<ol><li><code>build/zime-boot</code> собирается из <code>bootstrap/*.c</code>.</li><li><code>build/zime-boot __transpile src/main.zime build/zime_main_gen.c</code>.</li><li><code>bin/zime</code> собирается из <code>build/zime_main_gen.c</code>.</li><li><code>bin/zime</code> транспилирует <code>src/ng/main.zime</code> в <code>src/ng/build/out.c</code>, из которого собирается <code>bin/zime-ng</code>.</li></ol>
 <p>Проверка self-hosting:</p>
 <pre class="code"><code class="language-bash">make
 ./bin/zime __transpile src/main.zime build/self.c
-diff build/zime_main_gen.c build/self.c</code></pre>
-<p><code>bin/zime</code> обрабатывает <code>__check</code>, <code>__ast</code>, <code>__transpile</code> и делегирует <code>build</code>, <code>run</code>, <code>check</code>, <code>ng</code> в <code>bin/zime-ng</code>.</p>
+diff -u build/zime_main_gen.c build/self.c</code></pre>
+<p>Компилятор из C seed не выводит маркеры <code>#line</code>, а self-hosted компилятор выводит; поэтому два сгенерированных C-файла различаются только директивами <code>#line</code> и собираются в эквивалентные программы.</p>
+<p><code>bin/zime</code> обрабатывает <code>__check</code>, <code>__ast</code>, <code>__transpile</code> и делегирует <code>build</code>, <code>run</code>, <code>check</code> и <code>ng</code> в <code>bin/zime-ng</code>.</p>
 <h2 id="troubleshooting">Решение проблем</h2>
-<ul><li><strong><code>No file specified and build.zime not found</code></strong>: передайте файл явно: <code>zime run main.zime</code> или <code>zime build main.zime</code>.</li><li><strong><code>Unknown target: ...</code></strong>: в <code>target</code> допустимы только <code>linux</code> и <code>windows</code>.</li><li><strong>Аргументы программы не доходят до <code>main</code></strong>: при запуске через <code>build.zime</code> отделите их от команды: <code>zime run -- --name zime</code>.</li><li><strong><code>Unknown NeiroG mode</code></strong>: допустимы <code>off</code>, <code>auto</code>, <code>strict</code>.</li><li><strong><code>fopen</code>/<code>malloc</code> без очистки</strong>: включите <code>ng "auto"</code> или задайте контракт в <code>ng.contracts</code>; для функций с ручным управлением памятью используйте <code>@ng("off")</code>.</li><li><strong>Строка не освобождается</strong>: проверьте парную функцию в таблице раздела «Динамическая память».</li><li><strong><code>free</code> на <code>str</code> предупреждает</strong>: приводите к <code>void*</code>: <code>free((void*)s)</code>.</li><li><strong>Комментарий <code>--текст</code> разобран как оператор</strong>: после <code>--</code> нужен пробел или используйте <code>//</code>.</li><li><strong>Переменная <code>step</code> не объявляется</strong>: <code>step</code> зарезервировано для циклов <code>for</code>; используйте другое имя, например <code>stride</code>.</li><li><strong>Минимум для Windows</strong>: установите <code>mingw-w64</code>, задайте <code>target "windows"</code> и запускайте <code>.exe</code> через <code>wine</code>. <code>std/linux</code>, <code>std/fs</code> и <code>vendor/flib</code> не собираются под Windows.</li><li><strong><code>bin/zime-ng</code> отсутствует</strong>: выполните <code>make</code> или установите компилятор скриптом <code>install.sh</code>.</li><li><strong><code>std/windows</code> не собирается под Linux</strong>: модуль требует MinGW-заголовков и <code>target "windows"</code> или <code>build-windows.sh</code>.</li></ul>
+<ul><li><strong><code>No file specified and build.zime not found</code></strong>: передайте файл явно: <code>zime run main.zime</code> или <code>zime build main.zime</code>.</li><li><strong><code>Unknown target: ...</code></strong>: <code>target</code> принимает только <code>linux</code>, <code>windows</code> и <code>android</code>.</li><li><strong>Аргументы программы не доходят до <code>main</code></strong>: отделяйте их через <code>--</code> при запуске из <code>build.zime</code>: <code>zime run -- --name zime</code>.</li><li><strong><code>Unknown NeiroG mode</code></strong>: допустимые режимы: <code>off</code>, <code>auto</code>, <code>strict</code>.</li><li><strong>Результаты <code>fopen</code>/<code>malloc</code> не очищаются</strong>: включите <code>ng "auto"</code> или добавьте контракт в <code>ng.contracts</code>; для функций с ручным управлением памятью используйте <code>@ng("off")</code>.</li><li><strong>Строка не освобождается</strong>: проверьте парную функцию в таблице "Динамическая память".</li><li><strong><code>free</code> предупреждает на <code>str</code></strong>: приведите к <code>*void</code>: <code>free((*void)s)</code>.</li><li><strong>Синтаксис указателей и массивов</strong>: Zime пишет <code>*T</code> и <code>[N]T</code> в исходнике; порядок C (<code>T*</code>, <code>T name[N]</code>) используется только в сгенерированном C и C-заголовках.</li><li><strong>Старые ключевые слова не разбираются</strong>: этот выпуск использует <code>func</code>, <code>var</code>, <code>:=</code>, <code>else if</code>, фигурные скобки и <code>import c</code>; <code>fn</code>, <code>local</code>, <code>cimport</code>, <code>then</code>/<code>end</code> и <code>-&gt;</code> больше не являются синтаксисом Zime.</li><li><strong><code>bin/zime-ng</code> отсутствует</strong>: выполните <code>make</code> или установите через <code>install.sh</code>.</li><li><strong><code>std/windows</code> не собирается на Linux</strong>: модулю нужны заголовки MinGW и <code>target "windows"</code> или <code>build-windows.sh</code>.</li><li><strong>Основы сборки под Windows</strong>: установите <code>mingw-w64</code>, задайте <code>target "windows"</code> и запускайте <code>.exe</code> через <code>wine</code>. <code>std/linux</code>, <code>std/fs</code> и <code>vendor/flib</code> не собираются под Windows.</li><li><strong>Сборка под Android не удаётся</strong>: установите NDK, задайте <code>ANDROID_CC</code> как обёртку Clang для целевой платформы (например, <code>aarch64-linux-android26-clang</code>) и оставьте <code>target "android"</code> в <code>build.zime</code>. <code>zime run</code> только собирает под Android; для запуска используйте <code>adb push</code>.</li><li><strong>Сообщается об отсутствующей зависимости</strong>: выполните <code>zime install &lt;путь-или-url&gt; --name &lt;имя&gt;</code> или добавляйте <code>dep "&lt;имя&gt;"</code> только когда каталог уже существует в <code>vendor/</code>.</li><li><strong>Ошибка C указывает на сгенерированный код</strong>: сгенерированный файл содержит маркеры <code>#line</code>, поэтому большинство диагностик показывает исходную строку <code>.zime</code>; при сомнениях смотрите <code>build/out.c</code> в строке, указанной компилятором.</li></ul>
 <h2 id="see-also">См. также</h2>
-<ul><li><a href="https://github.com/bulba2280/zime/blob/main/README.ru.md">README (русский)</a> | <a href="https://github.com/bulba2280/zime/blob/main/README.md">README (English)</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/std">Стандартная библиотека</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/editors/vscode">Расширение VS Code</a></li><li><a href="https://github.com/bulba2280/zime/blob/main/LICENSE">Лицензия MIT</a></li></ul>
+<ul><li><a href="https://github.com/bulba2280/zime/blob/main/README.md">README (English)</a> | <a href="https://github.com/bulba2280/zime/blob/main/README.ru.md">README (Russian)</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/std">Стандартная библиотека</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/editors/vscode">Расширение VS Code</a></li><li><a href="https://github.com/bulba2280/zime/blob/main/LICENSE">Лицензия MIT</a></li></ul>
     </article>
     <footer class="footer">Документация Zime. Лицензия MIT.</footer>
   </main>

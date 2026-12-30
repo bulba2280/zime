@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zime documentation</title>
-<meta name="description" content="Zime documentation: a small compiled programming language with Lua-like syntax, transpiled to C23.">
+<meta name="description" content="Zime documentation: a small compiled programming language with Go-like syntax, transpiled to C23.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <script>
 try {
@@ -74,14 +74,17 @@ try {
 <h1 id="top">Zime</h1>
 <div class="site-sub">From Zime Wiki</div>
 <p><strong>Languages:</strong> English | <a href="ru.html">Русский</a></p>
-<p>Zime is a compiled programming language with Lua-flavoured syntax and C23 semantics. Source code is transpiled to C and built with the system compiler (<code>gcc</code>, MinGW). There is no garbage collector, virtual machine, or global variables; the programmer manages memory. The built-in NeiroG (NG) ownership analyser can insert cleanup for C resources at compile time.</p>
-<nav class="toc" aria-label="Contents"><div class="toc-head"><span class="toc-title">Contents</span><button class="toc-toggle" type="button" aria-expanded="true" data-hide="[hide]" data-show="[show]">[hide]</button></div><ol><li><a href="#installation">Installation</a><ol class="toc-sub"><li><a href="#installation-install-script">Install script</a></li><li><a href="#installation-building-from-source">Building from source</a></li></ol></li><li><a href="#command-line">Command line</a></li><li><a href="#language">Language</a><ol class="toc-sub"><li><a href="#language-comments-and-literals">Comments and literals</a></li><li><a href="#language-types">Types</a></li><li><a href="#language-declarations-and-scope">Declarations and scope</a></li><li><a href="#language-operators">Operators</a></li><li><a href="#language-control-flow">Control flow</a></li><li><a href="#language-functions">Functions</a></li><li><a href="#language-modules-and-imports">Modules and imports</a></li><li><a href="#language-pointers-and-arrays">Pointers and arrays</a></li><li><a href="#language-dynamic-memory">Dynamic memory</a></li><li><a href="#language-structs">Structs</a></li><li><a href="#language-neirog-annotations">NeiroG annotations</a></li></ol></li><li><a href="#standard-library">Standard library</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li></ol></li><li><a href="#building">Building</a><ol class="toc-sub"><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows-cross-compilation">Windows cross-compilation</a></li></ol></li><li><a href="#c-interoperability">C interoperability</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-modes">Modes</a></li><li><a href="#neirog-contracts">Contracts</a></li><li><a href="#neirog-commands-and-cache">Commands and cache</a></li><li><a href="#neirog-neural-fallback">Neural fallback</a></li><li><a href="#neirog-limitations">Limitations</a></li><li><a href="#neirog-example-examples-ng">Example: examples/ng</a></li></ol></li><li><a href="#examples">Examples</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-other-examples">Other examples</a></li></ol></li><li><a href="#compiler-internals">Compiler internals</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#see-also">See also</a></li></ol></nav>
+<p>Zime is a compiled programming language with a Go-like syntax and C23 semantics. Source code is transpiled to C and built with the system compiler (<code>gcc</code>, MinGW, Android NDK clang). There is no garbage collector, virtual machine, or global variables. NeiroG (NG) is the built-in ownership analyser: it adds compile-time cleanup for C resources, understands the bundled standard library, and can reject double releases in strict mode.</p>
+<nav class="toc" aria-label="Contents"><div class="toc-head"><span class="toc-title">Contents</span><button class="toc-toggle" type="button" aria-expanded="true" data-hide="[hide]" data-show="[show]">[hide]</button></div><ol><li><a href="#installation">Installation</a><ol class="toc-sub"><li><a href="#installation-install-script">Install script</a></li><li><a href="#installation-building-from-source">Building from source</a></li></ol></li><li><a href="#command-line">Command line</a></li><li><a href="#language">Language</a><ol class="toc-sub"><li><a href="#language-comments-and-literals">Comments and literals</a></li><li><a href="#language-types">Types</a></li><li><a href="#language-declarations-and-scope">Declarations and scope</a></li><li><a href="#language-operators">Operators</a></li><li><a href="#language-control-flow">Control flow</a></li><li><a href="#language-function-literals">Function literals</a></li><li><a href="#language-functions">Functions</a></li><li><a href="#language-modules-and-imports">Modules and imports</a></li><li><a href="#language-pointers-and-arrays">Pointers and arrays</a></li><li><a href="#language-dynamic-memory">Dynamic memory</a></li><li><a href="#language-structs-and-methods">Structs and methods</a></li><li><a href="#language-neirog-annotations">NeiroG annotations</a></li></ol></li><li><a href="#standard-library">Standard library</a><ol class="toc-sub"><li><a href="#standard-library-std-io">std/io</a></li><li><a href="#standard-library-std-fs">std/fs</a></li><li><a href="#standard-library-std-str">std/str</a></li><li><a href="#standard-library-std-math">std/math</a></li><li><a href="#standard-library-std-time">std/time</a></li><li><a href="#standard-library-std-args">std/args</a></li><li><a href="#standard-library-std-linux">std/linux</a></li><li><a href="#standard-library-std-windows">std/windows</a></li><li><a href="#standard-library-std-neural">std/neural</a></li><li><a href="#standard-library-std-json">std/json</a></li><li><a href="#standard-library-std-browser">std/browser</a></li><li><a href="#standard-library-std-path">std/path</a></li><li><a href="#standard-library-std-env">std/env</a></li><li><a href="#standard-library-std-collections">std/collections</a></li></ol></li><li><a href="#building">Building</a><ol class="toc-sub"><li><a href="#building-projects-and-dependencies">Projects and dependencies</a></li><li><a href="#building-build-zime">build.zime</a></li><li><a href="#building-windows-cross-compilation">Windows cross-compilation</a></li><li><a href="#building-android-cross-compilation">Android cross-compilation</a></li></ol></li><li><a href="#c-interoperability">C interoperability</a></li><li><a href="#neirog">NeiroG</a><ol class="toc-sub"><li><a href="#neirog-modes">Modes</a></li><li><a href="#neirog-contracts">Contracts</a></li><li><a href="#neirog-commands-and-cache">Commands and cache</a></li><li><a href="#neirog-neural-fallback">Neural fallback</a></li><li><a href="#neirog-limitations">Limitations</a></li><li><a href="#neirog-example-examples-ng">Example: examples/ng</a></li></ol></li><li><a href="#examples">Examples</a><ol class="toc-sub"><li><a href="#examples-examples-linux">examples/linux</a></li><li><a href="#examples-examples-zfetch">examples/zfetch</a></li><li><a href="#examples-other-examples">Other examples</a></li></ol></li><li><a href="#compiler-internals">Compiler internals</a></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#see-also">See also</a></li></ol></nav>
 <h2 id="installation">Installation</h2>
 <h3 id="installation-install-script">Install script</h3>
 <pre class="code"><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh</code></pre>
-<p>The script unpacks the repository into <code>~/.local/share/zime</code>, builds the compiler (if <code>make</code> and <code>gcc</code> are available), and creates the symlink <code>~/.local/bin/zime</code>.</p>
+<p>The installer is release-aware and fully written in English with coloured status output. It:</p>
+<ol><li>detects the OS and CPU architecture;</li><li>resolves the latest GitHub release and downloads the matching asset (<code>zime-&lt;version&gt;-linux-&lt;arch&gt;.tar.gz</code>) when one exists;</li><li>falls back to the tagged source archive, builds it with <code>make</code> and <code>gcc</code>/<code>clang</code>, or uses the <code>main</code> branch when no release is available;</li><li>installs to <code>~/.local/share/zime</code>, or <code>$PREFIX/opt/zime</code> on Termux and Android, and links <code>zime</code> and <code>zime-ng</code> into <code>~/.local/bin</code> (or <code>$PREFIX/bin</code>).</li></ol>
+<p>When stdout is a terminal, the installer can display <code>assets/zime.png</code> using the kitty graphics protocol, iTerm2/WezTerm inline images, or <code>chafa</code>, <code>viu</code> and <code>img2sixly</code> when available. Set <code>NO_COLOR=1</code> or <code>ZIME_NO_IMAGE=1</code> to disable colour or the image.</p>
 <pre class="code"><code class="language-bash">export PATH="$HOME/.local/bin:$PATH"
 zime run main.zime</code></pre>
+<p>Installer environment variables: <code>ZIME_VERSION</code> (release tag, default <code>latest</code>), <code>ZIME_INSTALL_DIR</code>, <code>ZIME_BIN_DIR</code>, <code>ZIME_SOURCE_ONLY=1</code> to skip binary release assets, and <code>ZIME_REPO</code> to use a fork. Release assets are built by <code>.github/workflows/release.yml</code> when a <code>v*</code> tag is pushed. On Windows, run the installer from MSYS2, Git Bash or WSL and let it build from source; native Windows compilation of the compiler is not provided yet.</p>
 <h3 id="installation-building-from-source">Building from source</h3>
 <p>Requirements: <code>gcc</code> with <code>-std=c23</code> support, <code>make</code>, <code>sh</code>. The <code>vendor/flib/lib/libflib.a</code> library is already in the repository.</p>
 <pre class="code"><code class="language-bash">make
@@ -90,7 +93,7 @@ zime run main.zime</code></pre>
 <pre class="code"><code class="language-bash">make clean</code></pre>
 <p><code>make clean</code> removes only the generated directories <code>build/</code> and <code>src/ng/build/</code>.</p>
 <h2 id="command-line">Command line</h2>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Command</th><th>Purpose</th></tr></thead><tbody><tr><td><code>zime run [options] [file.zime] [args...]</code></td><td>build and run</td></tr><tr><td><code>zime build [options] [file.zime]</code></td><td>build only</td></tr><tr><td><code>zime check [file.zime]</code></td><td>check syntax and semantics without building</td></tr><tr><td><code>zime ng scan|show|verify</code></td><td>manage NeiroG contracts</td></tr><tr><td><code>zime __check &lt;file|-&gt;</code></td><td>internal check; <code>-</code> reads stdin</td></tr><tr><td><code>zime __ast &lt;source&gt; &lt;out.sexpr&gt;</code></td><td>serialise the AST</td></tr><tr><td><code>zime __transpile &lt;source&gt; &lt;out.c&gt; [--plan file] [--strict]</code></td><td>transpile only</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Command</th><th>Purpose</th></tr></thead><tbody><tr><td><code>zime run [options] [file.zime] [args...]</code></td><td>build and run</td></tr><tr><td><code>zime build [options] [file.zime]</code></td><td>build only</td></tr><tr><td><code>zime check [file.zime]</code></td><td>check syntax and semantics without building</td></tr><tr><td><code>zime init [--force] [dir]</code></td><td>create <code>main.zime</code> and <code>build.zime</code></td></tr><tr><td><code>zime install [--force] [--name name] &lt;path-or-url&gt;</code></td><td>add a dependency under <code>vendor/</code></td></tr><tr><td><code>zime version</code></td><td>print the compiler version</td></tr><tr><td><code>zime ng scan|show|verify</code></td><td>manage NeiroG contracts</td></tr><tr><td><code>zime __check &lt;file|-&gt;</code></td><td>internal check; <code>-</code> reads stdin</td></tr><tr><td><code>zime __ast &lt;source&gt; &lt;out.sexpr&gt;</code></td><td>serialise the AST</td></tr><tr><td><code>zime __transpile &lt;source&gt; &lt;out.c&gt; [--plan file] [--strict]</code></td><td>transpile only</td></tr></tbody></table></div>
 <p>With no file argument, <code>build</code>, <code>run</code>, and <code>check</code> read <code>build.zime</code> in the current directory. <code>--ng=off|auto|strict</code> overrides the <code>ng</code> value from <code>build.zime</code> for one invocation.</p>
 <pre class="code"><code class="language-bash">zime run main.zime
 zime build
@@ -100,78 +103,77 @@ zime check -</code></pre>
 <pre class="code"><code class="language-bash">zime run greet.zime --name zime file.txt
 zime run -- --name zime file.txt</code></pre>
 <p>Minimal program:</p>
-<pre class="code"><code class="language-lua">import "std/io"
+<pre class="code"><code class="language-zime">package main
 
-fn main() -&gt; i32 {
+import "std/io"
+
+func main() i32 {
     io_println("hello, world")
     return 0
 }</code></pre>
-<p><code>main</code> returns an <code>i32</code> exit status; <code>return 0</code> means success. <code>main</code> may accept <code>argc: i32, argv: str*</code>.</p>
+<p><code>main</code> returns an <code>i32</code> exit status; <code>return 0</code> means success. <code>main</code> may accept <code>argc i32, argv *str</code>.</p>
 <h2 id="language">Language</h2>
 <h3 id="language-comments-and-literals">Comments and literals</h3>
-<p>Comments have two forms: <code>--</code> to end of line and <code>//</code> to end of line. Always leave a space after <code>--</code> (<code>-- comment</code>): in an expression, <code>--name</code> may be parsed as a prefix decrement.</p>
-<pre class="code"><code class="language-lua">local dec: i32 = 42
-local hex: i32 = 0xFF
-local bin: i32 = 0b1010
-local oct: i32 = 0755
-local flt: f64 = 1.5e-3
-local chr: char = '\n'
-local text: str = "hello\tworld\n"</code></pre>
-<ul><li>Integers: decimal with suffixes <code>u</code>, <code>U</code>, <code>l</code>, <code>L</code>; hexadecimal with <code>0x</code>; binary with <code>0b</code>; octal with a leading <code>0</code>.</li><li>Floats: <code>3.14</code>, <code>.5</code>, <code>1e-5</code>, suffix <code>f</code>.</li><li>Strings and characters: C escapes (<code>\n</code>, <code>\t</code>, <code>\\</code>, <code>\"</code>, <code>\0</code>, <code>\xNN</code>).</li><li>Keywords: <code>local fn if then else elseif while do for to until step return break continue end cimport import struct type declare and or not nil true false</code>.</li></ul>
+<p>Comments are <code>//</code> to end of line and <code>/* ... */</code> for block comments.</p>
+<pre class="code"><code class="language-zime">var dec i32 = 42
+var hex i32 = 0xFF
+var bin i32 = 0b1010
+var oct i32 = 0755
+var flt f64 = 1.5e-3
+var chr char = '\n'
+var text str = "hello\tworld\n"</code></pre>
+<ul><li>Integers: decimal with suffixes <code>u</code>, <code>U</code>, <code>l</code>, <code>L</code>; hexadecimal with <code>0x</code>; binary with <code>0b</code>; octal with a leading <code>0</code>.</li><li>Floats: <code>3.14</code>, <code>.5</code>, <code>1e-5</code>, suffix <code>f</code>.</li><li>Strings and characters: C escapes (<code>\n</code>, <code>\t</code>, <code>\\</code>, <code>\"</code>, <code>\0</code>, <code>\xNN</code>).</li><li>Keywords: <code>package import func var if else for range return break continue type struct nil true false</code>. <code>c</code> in <code>import c "header.h"</code> is contextual.</li><li>Literals <code>nil</code>, <code>true</code>, and <code>false</code> have their usual meanings; <code>nil</code> is emitted as <code>nullptr</code>.</li></ul>
 <h3 id="language-types">Types</h3>
 <div class="table-wrap"><table class="wikitable"><thead><tr><th>Zime</th><th>C23</th><th>Notes</th></tr></thead><tbody><tr><td><code>i32</code>, <code>i64</code></td><td><code>int32_t</code>, <code>int64_t</code></td><td>signed integers</td></tr><tr><td><code>u32</code>, <code>u64</code>, <code>u8</code></td><td><code>uint32_t</code>, <code>uint64_t</code>, <code>uint8_t</code></td><td>unsigned integers, byte</td></tr><tr><td><code>f32</code>, <code>f64</code></td><td><code>float</code>, <code>double</code></td><td>floating point</td></tr><tr><td><code>char</code></td><td><code>char</code></td><td>character/byte</td></tr><tr><td><code>bool</code></td><td><code>bool</code></td><td><code>true</code>, <code>false</code></td></tr><tr><td><code>str</code></td><td><code>const char*</code></td><td>immutable NUL-terminated string</td></tr><tr><td><code>usize</code></td><td><code>size_t</code></td><td>size in bytes</td></tr><tr><td><code>void</code></td><td><code>void</code></td><td>no value</td></tr></tbody></table></div>
-<p>A pointer is written with a trailing star: <code>i32*</code>, <code>char*</code>, <code>void*</code>, <code>str*</code>, <code>Node**</code>. The null pointer is <code>nil</code> (generated as <code>nullptr</code>). An array suffix goes after the name: <code>local a: i32[10]</code>. Array sizes must be constant expressions; bounds are not checked.</p>
+<p>Types use Go-like order in Zime source:</p>
+<ul><li>A pointer is written with a leading star: <code>*i32</code>, <code>*char</code>, <code>*void</code>, <code>*str</code>, <code>*Node</code>, <code>**char</code>. The C generator emits trailing stars (<code>i32*</code>, <code>char*</code>).</li><li>An array is written with its length before the element type: <code>[10]i32</code>, <code>[64]char</code>, <code>[2]*Node</code>, <code>[2][3]i32</code>. The C generator emits C array order (<code>i32 name[10]</code>, <code>Node* name[2]</code>, <code>i32 name[2][3]</code>).</li><li>Array sizes must be constant expressions; bounds are not checked.</li><li>The null pointer is <code>nil</code> (generated as <code>nullptr</code>).</li></ul>
 <h3 id="language-declarations-and-scope">Declarations and scope</h3>
-<pre class="code"><code class="language-lua">local x: i32 = 10        // type and initializer
-local y = 20             // type inferred
-local buf: char[64]      // uninitialised array
-local p: Node* = nil     // pointer
-local v: Vec2            // struct</code></pre>
-<p>Without a type, <code>local</code> requires an initializer. Arrays cannot be initialised with a value list; assign elements by index. There are no globals: state is passed through structs and pointers. A local lives until the end of its <code>{ ... }</code> or <code>do ... end</code> block.</p>
+<pre class="code"><code class="language-zime">var x i32 = 10        // type and initializer
+var y = 20            // type inferred
+var buf [64]char      // uninitialised array
+var p *Node = nil     // pointer
+var v Vec2            // struct
+z := x + y            // short declaration, type inferred</code></pre>
+<p><code>var</code> declares a variable. Without a type, an initializer is required. <code>:=</code> is a short form that declares a variable and infers its type from the initializer. Arrays cannot be initialised with a value list; assign elements by index. There are no globals: state is passed through structs and pointers. A local lives until the end of its <code>{ ... }</code> block.</p>
 <h3 id="language-operators">Operators</h3>
-<ul><li>Arithmetic: <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, unary <code>+</code> and <code>-</code>.</li><li>Comparison: <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code>, <code>!=</code>, <code>~=</code> (synonym for <code>!=</code>).</li><li>Logical: <code>&amp;&amp;</code>/<code>and</code>, <code>||</code>/<code>or</code>, <code>!</code>/<code>not</code>, with short-circuit evaluation.</li><li>Bitwise: <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>.</li><li>Assignment: <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>, <code>&lt;&lt;=</code>, <code>&gt;&gt;=</code>, plus prefix and postfix <code>++</code>/<code>--</code>.</li><li>Conditional operator: <code>cond ? a : b</code>.</li><li>Casts: <code>(i32)x</code>, <code>(void*)p</code>, <code>(str)buf</code>.</li></ul>
+<ul><li>Arithmetic: <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, unary <code>+</code> and <code>-</code>.</li><li>Comparison: <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>==</code>, <code>!=</code>.</li><li>Logical: <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>, with short-circuit evaluation.</li><li>Bitwise: <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>.</li><li>Assignment: <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>, <code>&lt;&lt;=</code>, <code>&gt;&gt;=</code>, plus prefix and postfix <code>++</code>/<code>--</code>.</li><li>Casts: <code>(i32)x</code>, <code>(*void)p</code>, <code>(str)buf</code>.</li><li>Address and dereference: <code>&amp;x</code>, <code>*p</code>.</li></ul>
 <p>Operator precedence, highest first:</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Precedence</th><th>Operators</th><th>Associativity</th></tr></thead><tbody><tr><td>1</td><td><code>()</code>, <code>[]</code>, <code>.</code>, <code>-&gt;</code>, postfix <code>++</code>, <code>--</code></td><td>left to right</td></tr><tr><td>2</td><td><code>!</code>/<code>not</code>, <code>~</code>, unary <code>+</code>, <code>-</code>, <code>&amp;</code>, <code>*</code>, prefix <code>++</code>/<code>--</code>, <code>(type)</code></td><td>right to left</td></tr><tr><td>3</td><td><code>*</code>, <code>/</code>, <code>%</code></td><td>left to right</td></tr><tr><td>4</td><td><code>+</code>, <code>-</code></td><td>left to right</td></tr><tr><td>5</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td><td>left to right</td></tr><tr><td>6</td><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>left to right</td></tr><tr><td>7</td><td><code>==</code>, <code>!=</code>, <code>~=</code></td><td>left to right</td></tr><tr><td>8</td><td><code>&amp;</code></td><td>left to right</td></tr><tr><td>9</td><td><code>^</code></td><td>left to right</td></tr><tr><td>10</td><td><code>|</code></td><td>left to right</td></tr><tr><td>11</td><td><code>&amp;&amp;</code>, <code>and</code></td><td>left to right</td></tr><tr><td>12</td><td><code>||</code>, <code>or</code></td><td>left to right</td></tr><tr><td>13</td><td><code>?:</code></td><td>right to left</td></tr><tr><td>14</td><td><code>=</code> and compound assignments</td><td>right to left</td></tr></tbody></table></div>
-<p>Integer division truncates the fractional part. For <code>f64</code>, use <code>math_fmod</code> from <code>std/math</code> for the remainder.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Precedence</th><th>Operators</th><th>Associativity</th></tr></thead><tbody><tr><td>1</td><td><code>()</code>, <code>[]</code>, <code>.</code>, postfix <code>++</code>, <code>--</code></td><td>left to right</td></tr><tr><td>2</td><td><code>!</code>, <code>~</code>, unary <code>+</code>, <code>-</code>, <code>&amp;</code>, <code>*</code>, prefix <code>++</code>/<code>--</code>, <code>(type)</code></td><td>right to left</td></tr><tr><td>3</td><td><code>*</code>, <code>/</code>, <code>%</code></td><td>left to right</td></tr><tr><td>4</td><td><code>+</code>, <code>-</code></td><td>left to right</td></tr><tr><td>5</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td><td>left to right</td></tr><tr><td>6</td><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>left to right</td></tr><tr><td>7</td><td><code>==</code>, <code>!=</code></td><td>left to right</td></tr><tr><td>8</td><td><code>&amp;</code></td><td>left to right</td></tr><tr><td>9</td><td><code>^</code></td><td>left to right</td></tr><tr><td>10</td><td><code>|</code></td><td>left to right</td></tr><tr><td>11</td><td><code>&amp;&amp;</code></td><td>left to right</td></tr><tr><td>12</td><td><code>||</code></td><td>left to right</td></tr><tr><td>13</td><td><code>=</code> and compound assignments</td><td>right to left</td></tr></tbody></table></div>
+<p>There is no conditional operator; use <code>if</code>/<code>else</code>. Integer division truncates the fractional part. For <code>f64</code>, use <code>math_fmod</code> from <code>std/math</code> for the remainder.</p>
 <h3 id="language-control-flow">Control flow</h3>
-<p>Blocks may use braces or <code>then</code>/<code>do</code>/<code>end</code> keywords. Do not mix styles in one block. Semicolons are optional.</p>
-<pre class="code"><code class="language-lua">if x &lt; 0 {
+<p>Blocks use braces only. Newlines or semicolons separate statements.</p>
+<pre class="code"><code class="language-zime">if x &lt; 0 {
     io_println("negative")
-} elseif x == 0 {
+} else if x == 0 {
     io_println("zero")
 } else {
     io_println("positive")
 }
 
-while i &lt; 10 {
-    i++
+for i := 0; i &lt; 10; i++ {
+    // 0..9
 }
 
-for i = 0 until 10 {
-    // 0..9
+for x &gt; 0 {
+    x--
 }</code></pre>
-<p><code>end</code> style:</p>
-<pre class="code"><code class="language-lua">if x &lt; 0 then
-    io_println("negative")
-elseif x == 0 then
-    io_println("zero")
-else
-    io_println("positive")
-end
+<p>The three loop forms are:</p>
+<ul><li><code>for i := range n { ... }</code> counts <code>0, 1, ..., n-1</code>. The loop variable is an <code>i32</code>; <code>n</code> is the upper bound checked before each iteration.</li><li><code>for init; condition; post { ... }</code> is the general C-style loop. <code>init</code> may be a <code>var</code> declaration, a <code>:=</code> declaration, an expression, or empty; <code>condition</code> and <code>post</code> may be empty.</li><li><code>for condition { ... }</code> is a while-style loop. <code>for { ... }</code> loops forever.</li></ul>
+<p><code>break</code> exits the loop, <code>continue</code> advances to the next iteration. There is no <code>switch</code> or <code>goto</code>; use <code>if</code>/<code>else if</code> or early <code>return</code>.</p>
+<h3 id="language-function-literals">Function literals</h3>
+<p>Anonymous functions use <code>func</code> with a block body:</p>
+<pre class="code"><code class="language-zime">import "std/io"
 
-while i &lt; 10 do
-    i++
-end
-
-for i = 0 until 10 do
-    // 0..9
-end</code></pre>
-<p><code>until</code> excludes the upper bound; <code>to</code> includes it. <code>step</code> defaults to 1 and may be negative; the loop variable may be typed:</p>
-<pre class="code"><code class="language-lua">for i = 0 to 10 step 2 { ... }
-for i: i32 = 10 to 0 step -1 { ... }</code></pre>
-<p><code>break</code> exits the loop, <code>continue</code> advances to the next iteration. There is no <code>switch</code> or <code>goto</code>; use <code>if</code>/<code>elseif</code> or early <code>return</code>.</p>
+func main() i32 {
+    var square = func(x i32) i32 {
+        return x * x
+    }
+    io_println_i32(square(7))
+    return 0
+}</code></pre>
+<p>The return type may be omitted for a <code>void</code> function literal. Function literals are emitted as static C functions and do not capture local variables. Declare them with <code>var</code> or <code>:=</code> so the C type is inferred; Zime does not have a declarable function-pointer type.</p>
 <h3 id="language-functions">Functions</h3>
-<pre class="code"><code class="language-lua">fn clamp_i32(x: i32, lo: i32, hi: i32) -&gt; i32 {
+<pre class="code"><code class="language-zime">func clamp_i32(x i32, lo i32, hi i32) i32 {
     if x &lt; lo {
         return lo
     }
@@ -180,158 +182,156 @@ for i: i32 = 10 to 0 step -1 { ... }</code></pre>
     }
     return x
 }</code></pre>
-<p>Without <code>-&gt; type</code> a function returns <code>void</code>. An untyped parameter defaults to <code>i32</code>, but explicit types are preferable.</p>
-<p>To call a function defined later in the same file, declare a prototype:</p>
-<pre class="code"><code class="language-lua">import "std/io"
-
-declare fn add(a: i32, b: i32) -&gt; i32
-
-fn main() -&gt; i32 {
-    io_println_i32(add(19, 23))
-    return 0
-}
-
-fn add(a: i32, b: i32) -&gt; i32 {
-    return a + b
-}</code></pre>
+<p>Without a return type a function returns <code>void</code>. Every parameter has a type. Functions may be defined in any order: the compiler emits prototypes automatically, so no forward declarations are needed.</p>
 <p>Arguments are passed by value. To modify a caller's variable, pass its address:</p>
-<pre class="code"><code class="language-lua">import "std/io"
+<pre class="code"><code class="language-zime">import "std/io"
 
-fn swap(a: i32*, b: i32*) {
-    local tmp: i32 = *a
+func swap(a *i32, b *i32) {
+    var tmp i32 = *a
     *a = *b
     *b = tmp
 }
 
-fn main() -&gt; i32 {
-    local x: i32 = 1
-    local y: i32 = 2
+func main() i32 {
+    var x i32 = 1
+    var y i32 = 2
     swap(&amp;x, &amp;y)
     io_println_i32(x)
     io_println_i32(y)
     return 0
 }</code></pre>
 <h3 id="language-modules-and-imports">Modules and imports</h3>
-<p><code>import "path"</code> includes another <code>.zime</code> file; the extension may be omitted. All top-level declarations of the imported file become available in the current file. Each file is imported once, so repeated and circular imports are safe.</p>
+<p><code>import "path"</code> includes another <code>.zime</code> file; the extension may be omitted. All top-level declarations of the imported file become available in the current file (imports share one flat namespace). Each file is imported once, so repeated and circular imports are safe.</p>
 <p>Search order:</p>
-<ol><li>directory of the importing file;</li><li>current working directory;</li><li>Zime installation directory (<code>ZIME_HOME</code> or the directory next to <code>bin/zime</code>).</li></ol>
+<ol><li>directory of the importing file;</li><li>current working directory;</li><li><code>vendor/</code> and the project's <code>vendor/</code> directory;</li><li>Zime installation directory (<code>ZIME_HOME</code> or the directory next to <code>bin/zime</code>) and its <code>vendor/</code>.</li></ol>
+<p>A grouped import block is also accepted:</p>
+<pre class="code"><code class="language-zime">import (
+    "std/io"
+    "std/str"
+)</code></pre>
 <p><code>examples/import/math.zime</code>:</p>
-<pre class="code"><code class="language-lua">fn add(a: i32, b: i32) -&gt; i32
+<pre class="code"><code class="language-zime">func add(a i32, b i32) i32 {
     return a + b
-end</code></pre>
+}</code></pre>
 <p><code>examples/import/main.zime</code>:</p>
-<pre class="code"><code class="language-lua">import "math"
-cimport "stdio.h"
+<pre class="code"><code class="language-zime">import "math"
+import c "stdio.h"
 
-fn main() -&gt; i32
+func main() i32 {
     printf("%d\n", add(2, 3))
     return 0
-end</code></pre>
-<p><code>cimport "header.h"</code> includes a C header (<code>#include &lt;...&gt;</code>) and exposes its declarations. See "C interoperability".</p>
+}</code></pre>
+<p><code>import c "header.h"</code> includes a C header (<code>#include &lt;...&gt;</code>) and exposes its declarations. See "C interoperability".</p>
 <h3 id="language-pointers-and-arrays">Pointers and arrays</h3>
 <p><code>&amp;</code> takes an address; <code>*</code> dereferences a pointer. In expressions, an array name decays to a pointer to its first element; <code>a[i]</code> is equivalent to <code>*(a + i)</code>.</p>
-<pre class="code"><code class="language-lua">local x: i32 = 5
-local p: i32* = &amp;x
+<pre class="code"><code class="language-zime">var x i32 = 5
+var p *i32 = &amp;x
 *p = *p + 1
 
-local nums: i32[4]
+var nums [4]i32
 nums[0] = 10
-fn sum(a: i32*, n: i32) -&gt; i32 {
-    local s: i32 = 0
-    for i = 0 until n {
+
+func sum(a *i32, n i32) i32 {
+    var s i32 = 0
+    for i := 0; i &lt; n; i++ {
         s += *(a + i)
     }
     return s
 }
+
 // call: sum(&amp;nums[0], 4)</code></pre>
-<p>Pointer arithmetic steps by elements of the pointed-to type; pointer difference is measured in elements. Pass arrays as <code>&amp;a[0]</code>. A declaration such as <code>i32[2][3]</code> is an array of arrays; for matrices it is often simpler to keep an <code>i32*</code> and index as <code>i * cols + j</code>.</p>
+<p>Pointer arithmetic steps by elements of the pointed-to type; pointer difference is measured in elements. Pass arrays as <code>&amp;a[0]</code>. A declaration such as <code>[2][3]i32</code> is a two-dimensional array; for matrices it is often simpler to keep an <code>*i32</code> and index as <code>i * cols + j</code>.</p>
 <h3 id="language-dynamic-memory">Dynamic memory</h3>
 <p>C functions from <code>stdlib.h</code> are available (<code>malloc</code>, <code>calloc</code>, <code>realloc</code>, <code>free</code>, <code>memset</code>). <code>sizeof</code> is called like a function: <code>sizeof(Node)</code>, <code>sizeof(i32)</code>.</p>
-<pre class="code"><code class="language-lua">cimport "stdlib.h"
+<pre class="code"><code class="language-zime">import c "stdlib.h"
 
-fn alloc_ints(n: usize) -&gt; i32* {
-    local a: i32* = (i32*)malloc(n * sizeof(i32))
+func alloc_ints(n usize) *i32 {
+    var a *i32 = (*i32)malloc(n * sizeof(i32))
     if a == nil {
         return nil
     }
-    for i = 0 until (i32)n {
+    for i := 0; i &lt; (i32)n; i++ {
         a[i] = 0
     }
     return a
 }</code></pre>
 <p>Rules:</p>
 <ul><li>check for <code>nil</code> after <code>malloc</code>/<code>calloc</code>/<code>realloc</code>;</li><li>every successful <code>malloc</code> gets exactly one <code>free</code>;</li><li>if <code>realloc</code> returns <code>nil</code>, the old pointer still has to be freed;</li><li>never return a pointer to a local array;</li><li>never free the same pointer twice.</li></ul>
-<p><code>str</code> is <code>const char*</code>, so an explicit cast is needed for <code>free</code>: <code>free((void*)s)</code>.</p>
+<p><code>str</code> is <code>const char*</code>, so an explicit cast is needed for <code>free</code>: <code>free((*void)s)</code>.</p>
 <p>Standard library functions return heap-allocated strings. Release them with the paired function:</p>
 <div class="table-wrap"><table class="wikitable"><thead><tr><th>Source</th><th>Release</th></tr></thead><tbody><tr><td><code>io_read_line</code>, <code>io_read_all</code>, <code>io_prompt</code></td><td><code>io_free</code></td></tr><tr><td><code>fs_read</code>, <code>fs_list</code></td><td><code>fs_free</code></td></tr><tr><td><code>str_clone</code>, <code>str_slice</code>, <code>str_trim</code>, <code>str_from_*</code></td><td><code>str_free</code></td></tr><tr><td><code>time_format*</code>, <code>time_iso</code>, <code>time_date</code></td><td><code>time_free</code></td></tr><tr><td><code>linux_cwd</code>, <code>linux_fd_read</code>, <code>linux_fd_read_all</code></td><td><code>linux_free</code></td></tr><tr><td><code>LinuxUname</code> fields from <code>linux_uname</code></td><td><code>linux_uname_free</code></td></tr><tr><td><code>linux_capture</code> result</td><td><code>linux_run_free</code></td></tr><tr><td><code>win_cwd</code>, <code>win_error</code>, <code>win_fd_read</code>, <code>win_fd_read_all</code></td><td><code>win_free</code></td></tr><tr><td><code>WinUname</code> fields from <code>win_uname</code></td><td><code>win_uname_free</code></td></tr><tr><td><code>win_capture</code> result</td><td><code>win_run_free</code></td></tr><tr><td><code>strbuf_new</code></td><td><code>strbuf_free</code> or <code>strbuf_finish</code> + <code>str_free</code></td></tr></tbody></table></div>
 <p>All <code>*_free</code> functions safely accept <code>nil</code>. Pointers returned by <code>getenv</code> (<code>linux_getenv</code>, <code>win_getenv</code>), <code>linux_error</code>, and <code>fs_error</code> are owned by the library and must not be freed.</p>
-<h3 id="language-structs">Structs</h3>
-<pre class="code"><code class="language-lua">struct Vec2 {
-    x: f32
-    y: f32
+<h3 id="language-structs-and-methods">Structs and methods</h3>
+<pre class="code"><code class="language-zime">type Vec2 struct {
+    x f32
+    y f32
 }
 
-fn scale(v: Vec2*, k: f32) {
-    v-&gt;x *= k
-    v-&gt;y *= k
+func (v *Vec2) scale(k f32) {
+    v.x *= k
+    v.y *= k
+}
+
+func (v Vec2) sum() f32 {
+    return v.x + v.y
 }</code></pre>
-<p>Field access uses <code>.</code> for values and <code>-&gt;</code> for pointers. Structs are passed and returned by value; pass large structs by pointer. There are no aggregate initializers: assign fields individually or write a constructor.</p>
+<p>Fields may be grouped on one line: <code>x, y f32</code>. Field access uses <code>.</code> for both values and pointers; the compiler inserts <code>-&gt;</code> in generated C when needed and adjusts <code>&amp;</code>/<code>*</code> for method receivers. Structs are passed and returned by value; pass large structs by pointer. There are no aggregate initializers: assign fields individually or write a constructor.</p>
 <p>Type aliases and forward declarations:</p>
-<pre class="code"><code class="language-lua">type Byte = u8
-declare struct Node
+<pre class="code"><code class="language-zime">type Byte = u8
+type Node struct
 
-struct Node {
-    value: i32
-    next: Node*
+type Node struct {
+    value i32
+    next *Node
 }</code></pre>
-<p><code>declare struct</code> is required for self-referential structs. There is no <code>union</code> or bit-field syntax; use C headers and casts when needed.</p>
+<p>The incomplete <code>type Node struct</code> declaration is used for self-referential structs before the full definition. There is no <code>union</code> or bit-field syntax; use C headers and casts when needed.</p>
 <p>A C struct whose name includes <code>struct</code> (for example <code>struct stat</code>) is used with that prefix:</p>
-<pre class="code"><code class="language-lua">cimport "sys/stat.h"
+<pre class="code"><code class="language-zime">import c "sys/stat.h"
 
-fn file_size(path: str) -&gt; i64 {
-    local st: struct stat
-    if stat(path, &amp;st) ~= 0 {
+func file_size(path str) i64 {
+    var st struct stat
+    if stat(path, &amp;st) != 0 {
         return -1
     }
     return (i64)st.st_size
 }</code></pre>
 <h3 id="language-neirog-annotations">NeiroG annotations</h3>
-<p>A function may carry <code>@ng("off")</code> or <code>@ng("auto")</code> before <code>fn</code> or <code>declare fn</code>:</p>
-<pre class="code"><code class="language-lua">@ng("off")
-fn legacy_wrapper(p: void*) -&gt; i32 {
+<p>A function may carry <code>@ng("off")</code> or <code>@ng("auto")</code> before <code>func</code>:</p>
+<pre class="code"><code class="language-zime">@ng("off")
+func legacy_wrapper(p *void) i32 {
     // manual memory management
     return 0
 }</code></pre>
 <p>The annotation is valid only on functions. See "NeiroG".</p>
 <h2 id="standard-library">Standard library</h2>
-<p>Modules are imported with <code>import "std/&lt;name&gt;"</code>. The implementation lives in <code>std/</code> and is written in Zime.</p>
+<p>Modules are imported with <code>import "std/&lt;name&gt;"</code>. The implementation lives in <code>std/</code> and is written in Zime. Signatures below use Zime types (<code>*T</code> for pointers).</p>
 <h3 id="standard-library-std-io">std/io</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>io_write(s) -&gt; i32</code></td><td>write a string to stdout, return byte count</td></tr><tr><td><code>io_print(s)</code>, <code>io_println(s)</code></td><td>print a string without/with newline</td></tr><tr><td><code>io_eprint(s)</code>, <code>io_eprintln(s)</code></td><td>same to stderr</td></tr><tr><td><code>io_print_i32</code>, <code>io_println_i32</code>, <code>io_eprintln_i32</code></td><td>32-bit integers</td></tr><tr><td><code>io_print_i64</code>, <code>io_println_i64</code></td><td>64-bit integers</td></tr><tr><td><code>io_print_f64</code>, <code>io_println_f64</code></td><td>floats (<code>%g</code>)</td></tr><tr><td><code>io_flush()</code></td><td>flush stdout</td></tr><tr><td><code>io_read_line() -&gt; str</code></td><td>line up to <code>\n</code>, or <code>nil</code> at EOF</td></tr><tr><td><code>io_read_all() -&gt; str</code></td><td>all of stdin</td></tr><tr><td><code>io_prompt(text) -&gt; str</code></td><td>print a prompt and read a line</td></tr><tr><td><code>io_free(s)</code></td><td>free the string</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>io_write(s str) i32</code></td><td>write a string to stdout, return byte count</td></tr><tr><td><code>io_print(s str)</code>, <code>io_println(s str)</code></td><td>print a string without/with newline</td></tr><tr><td><code>io_eprint(s str)</code>, <code>io_eprintln(s str)</code></td><td>same to stderr</td></tr><tr><td><code>io_print_i32(x i32)</code>, <code>io_println_i32(x i32)</code>, <code>io_eprintln_i32(x i32)</code></td><td>32-bit integers</td></tr><tr><td><code>io_print_i64(x i64)</code>, <code>io_println_i64(x i64)</code></td><td>64-bit integers</td></tr><tr><td><code>io_print_f64(x f64)</code>, <code>io_println_f64(x f64)</code></td><td>floats (<code>%g</code>)</td></tr><tr><td><code>io_flush()</code></td><td>flush stdout</td></tr><tr><td><code>io_read_line() str</code></td><td>line up to <code>\n</code>, or <code>nil</code> at EOF</td></tr><tr><td><code>io_read_all() str</code></td><td>all of stdin</td></tr><tr><td><code>io_prompt(text str) str</code></td><td>print a prompt and read a line</td></tr><tr><td><code>io_free(s str)</code></td><td>free the string</td></tr></tbody></table></div>
 <h3 id="standard-library-std-fs">std/fs</h3>
 <p>The module uses <code>vendor/flib</code> and works on Linux.</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>fs_exists(path) -&gt; bool</code></td><td>path exists</td></tr><tr><td><code>fs_is_file(path)</code>, <code>fs_is_dir(path)</code></td><td>object type</td></tr><tr><td><code>fs_size(path) -&gt; i64</code></td><td>file size or <code>-1</code></td></tr><tr><td><code>fs_read(path) -&gt; str</code></td><td>read a file (<code>fs_free</code>)</td></tr><tr><td><code>fs_write(path, text)</code>, <code>fs_append(path, text)</code></td><td>write/append</td></tr><tr><td><code>fs_copy(src, dst)</code>, <code>fs_move(src, dst)</code></td><td>copy/move</td></tr><tr><td><code>fs_remove(path)</code>, <code>fs_remove_dir(path)</code></td><td>remove file/directory</td></tr><tr><td><code>fs_mkdir(path)</code>, <code>fs_mkdir_p(path)</code></td><td>create directory/parents</td></tr><tr><td><code>fs_list(path) -&gt; str</code></td><td>directory listing (<code>fs_free</code>)</td></tr><tr><td><code>fs_error() -&gt; str</code></td><td>last flib error</td></tr><tr><td><code>fs_free(text)</code></td><td>free the string</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>fs_exists(path str) bool</code></td><td>path exists</td></tr><tr><td><code>fs_is_file(path str) bool</code>, <code>fs_is_dir(path str) bool</code></td><td>object type</td></tr><tr><td><code>fs_size(path str) i64</code></td><td>file size or <code>-1</code></td></tr><tr><td><code>fs_read(path str) str</code></td><td>read a file (<code>fs_free</code>)</td></tr><tr><td><code>fs_write(path str, text str) bool</code>, <code>fs_append(path str, text str) bool</code></td><td>write/append</td></tr><tr><td><code>fs_copy(src str, dst str) bool</code>, <code>fs_move(src str, dst str) bool</code></td><td>copy/move</td></tr><tr><td><code>fs_remove(path str) bool</code>, <code>fs_remove_dir(path str) bool</code></td><td>remove file/directory</td></tr><tr><td><code>fs_mkdir(path str) bool</code>, <code>fs_mkdir_p(path str) bool</code></td><td>create directory/parents</td></tr><tr><td><code>fs_list(path str) str</code></td><td>directory listing (<code>fs_free</code>)</td></tr><tr><td><code>fs_error() str</code></td><td>last flib error</td></tr><tr><td><code>fs_free(text str)</code></td><td>free the string</td></tr></tbody></table></div>
 <h3 id="standard-library-std-str">std/str</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>str_len(s) -&gt; i32</code></td><td>length</td></tr><tr><td><code>str_eq(a, b) -&gt; bool</code></td><td>equality (handles <code>nil</code>)</td></tr><tr><td><code>str_starts_with(s, p)</code>, <code>str_ends_with(s, p)</code></td><td>prefix/suffix</td></tr><tr><td><code>str_contains(s, sub)</code>, <code>str_index_of(s, sub) -&gt; i32</code></td><td>substring search</td></tr><tr><td><code>str_clone(s) -&gt; str</code></td><td>copy</td></tr><tr><td><code>str_slice(s, start, stop) -&gt; str</code></td><td>substring <code>[start, stop)</code></td></tr><tr><td><code>str_trim(s) -&gt; str</code></td><td>trim whitespace</td></tr><tr><td><code>str_to_i32/i64/f64</code></td><td>parse a number</td></tr><tr><td><code>str_from_i32/i64/f64</code></td><td>format a number</td></tr><tr><td><code>str_free(s)</code></td><td>free the string</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>str_len(s str) i32</code></td><td>length</td></tr><tr><td><code>str_eq(a str, b str) bool</code></td><td>equality (handles <code>nil</code>)</td></tr><tr><td><code>str_starts_with(s str, p str) bool</code>, <code>str_ends_with(s str, p str) bool</code></td><td>prefix/suffix</td></tr><tr><td><code>str_contains(s str, sub str) bool</code>, <code>str_index_of(s str, sub str) i32</code></td><td>substring search</td></tr><tr><td><code>str_clone(s str) str</code></td><td>copy</td></tr><tr><td><code>str_slice(s str, start i32, stop i32) str</code></td><td>substring <code>[start, stop)</code></td></tr><tr><td><code>str_trim(s str) str</code></td><td>trim whitespace</td></tr><tr><td><code>str_to_i32(s str) i32</code>, <code>str_to_i64(s str) i64</code>, <code>str_to_f64(s str) f64</code></td><td>parse a number</td></tr><tr><td><code>str_from_i32(x i32) str</code>, <code>str_from_i64(x i64) str</code>, <code>str_from_f64(x f64) str</code></td><td>format a number</td></tr><tr><td><code>str_free(s str)</code></td><td>free the string</td></tr></tbody></table></div>
 <p><code>StrBuf</code>:</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>strbuf_new() -&gt; StrBuf</code></td><td>create a buffer</td></tr><tr><td><code>strbuf_reserve(b, extra)</code></td><td>reserve space</td></tr><tr><td><code>strbuf_append(b, s)</code>, <code>strbuf_append_len(b, s, n)</code></td><td>append string/chunk</td></tr><tr><td><code>strbuf_append_char(b, c)</code></td><td>append a character</td></tr><tr><td><code>strbuf_clear(b)</code></td><td>clear</td></tr><tr><td><code>strbuf_str(b) -&gt; str</code></td><td>temporary pointer; do not free</td></tr><tr><td><code>strbuf_finish(b) -&gt; str</code></td><td>take the string (<code>str_free</code>)</td></tr><tr><td><code>strbuf_free(b)</code></td><td>free the buffer</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>strbuf_new() StrBuf</code></td><td>create a buffer</td></tr><tr><td><code>strbuf_reserve(b *StrBuf, extra i32)</code></td><td>reserve space</td></tr><tr><td><code>strbuf_append(b *StrBuf, s str)</code>, <code>strbuf_append_len(b *StrBuf, s str, n i32)</code></td><td>append string/chunk</td></tr><tr><td><code>strbuf_append_char(b *StrBuf, c char)</code></td><td>append a character</td></tr><tr><td><code>strbuf_clear(b *StrBuf)</code></td><td>clear</td></tr><tr><td><code>strbuf_str(b *StrBuf) str</code></td><td>temporary pointer; do not free</td></tr><tr><td><code>strbuf_finish(b *StrBuf) str</code></td><td>take the string (<code>str_free</code>)</td></tr><tr><td><code>strbuf_free(b *StrBuf)</code></td><td>free the buffer</td></tr></tbody></table></div>
 <h3 id="standard-library-std-math">std/math</h3>
 <p>Constants: <code>math_pi()</code>, <code>math_e()</code>.</p>
 <p>Integers: <code>math_abs_i32</code>, <code>math_min_i32</code>, <code>math_max_i32</code>, <code>math_clamp_i32</code>.</p>
 <p>Floats: <code>math_abs_f64</code>, <code>math_min_f64</code>, <code>math_max_f64</code>, <code>math_clamp_f64</code>, <code>math_sqrt</code>, <code>math_pow</code>, <code>math_sin</code>, <code>math_cos</code>, <code>math_tan</code>, <code>math_asin</code>, <code>math_acos</code>, <code>math_atan</code>, <code>math_atan2</code>, <code>math_exp</code>, <code>math_log</code>, <code>math_log10</code>, <code>math_floor</code>, <code>math_ceil</code>, <code>math_round</code>, <code>math_fmod</code>.</p>
 <p>Using the module automatically adds <code>-lm</code> to the build.</p>
 <h3 id="standard-library-std-time">std/time</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>time_now_s()</code>, <code>time_now_ms()</code></td><td>Unix seconds/milliseconds</td></tr><tr><td><code>time_monotonic_ms()</code></td><td>monotonic milliseconds</td></tr><tr><td><code>time_sleep_ms(ms)</code>, <code>time_sleep_s(seconds)</code></td><td>sleep</td></tr><tr><td><code>time_format(fmt) -&gt; str</code></td><td>current time via <code>strftime</code></td></tr><tr><td><code>time_format_at(ts, fmt)</code>, <code>time_format_utc_at(ts, fmt)</code></td><td>format a timestamp</td></tr><tr><td><code>time_iso()</code>, <code>time_date()</code></td><td><code>YYYY-MM-DD HH:MM:SS</code> and <code>YYYY-MM-DD</code></td></tr><tr><td><code>time_free(s)</code></td><td>free the string</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>time_now_s() i64</code>, <code>time_now_ms() i64</code></td><td>Unix seconds/milliseconds</td></tr><tr><td><code>time_monotonic_ms() i64</code></td><td>monotonic milliseconds</td></tr><tr><td><code>time_sleep_ms(ms i32)</code>, <code>time_sleep_s(seconds i32)</code></td><td>sleep</td></tr><tr><td><code>time_format(fmt str) str</code></td><td>current time via <code>strftime</code></td></tr><tr><td><code>time_format_at(ts i64, fmt str) str</code>, <code>time_format_utc_at(ts i64, fmt str) str</code></td><td>format a timestamp</td></tr><tr><td><code>time_iso() str</code>, <code>time_date() str</code></td><td><code>YYYY-MM-DD HH:MM:SS</code> and <code>YYYY-MM-DD</code></td></tr><tr><td><code>time_free(s str)</code></td><td>free the string</td></tr></tbody></table></div>
 <h3 id="standard-library-std-args">std/args</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>args_new(argc, argv) -&gt; Args</code></td><td>create the parser</td></tr><tr><td><code>args_free(a)</code></td><td>free bookkeeping data</td></tr><tr><td><code>args_program(a) -&gt; str</code></td><td>program name</td></tr><tr><td><code>args_count(a) -&gt; i32</code></td><td>argument count without program name</td></tr><tr><td><code>args_raw(a, index) -&gt; str</code></td><td>argument by index</td></tr><tr><td><code>args_flag(a, name) -&gt; bool</code></td><td>flag present (<code>-v</code>)</td></tr><tr><td><code>args_option(a, name, fallback) -&gt; str</code></td><td>value of <code>--name val</code> or <code>--name=val</code></td></tr><tr><td><code>args_option_i32/i64/f64(a, name, fallback)</code></td><td>numeric options</td></tr><tr><td><code>args_positional_count(a)</code>, <code>args_positional(a, index)</code></td><td>positional arguments</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>args_new(argc i32, argv *str) Args</code></td><td>create the parser</td></tr><tr><td><code>args_free(a *Args)</code></td><td>free bookkeeping data</td></tr><tr><td><code>args_program(a *Args) str</code></td><td>program name</td></tr><tr><td><code>args_count(a *Args) i32</code></td><td>argument count without program name</td></tr><tr><td><code>args_raw(a *Args, index i32) str</code></td><td>argument by index</td></tr><tr><td><code>args_flag(a *Args, name str) bool</code></td><td>flag present (<code>-v</code>)</td></tr><tr><td><code>args_option(a *Args, name str, fallback str) str</code></td><td>value of <code>--name val</code> or <code>--name=val</code></td></tr><tr><td><code>args_option_i32</code>, <code>args_option_i64</code>, <code>args_option_f64</code></td><td>numeric options</td></tr><tr><td><code>args_positional_count(a *Args) i32</code>, <code>args_positional(a *Args, index i32) str</code></td><td>positional arguments</td></tr></tbody></table></div>
 <p>Used options and flags are excluded from positional arguments: <code>args_positional</code> returns the remaining words that do not start with <code>-</code>.</p>
 <h3 id="standard-library-std-linux">std/linux</h3>
 <p>Thin POSIX wrappers:</p>
 <ul><li>system: <code>linux_pid</code>, <code>linux_ppid</code>, <code>linux_uid</code>, <code>linux_euid</code>, <code>linux_gid</code>, <code>linux_egid</code>, <code>linux_cpu_count</code>, <code>linux_page_size</code>, <code>linux_isatty</code>, <code>linux_exit</code>, <code>linux_errno</code>, <code>linux_error</code>;</li><li>environment and directories: <code>linux_getenv</code>, <code>linux_setenv</code>, <code>linux_unsetenv</code>, <code>linux_cwd</code>, <code>linux_chdir</code>, <code>linux_uname</code>, <code>linux_uname_free</code>;</li><li>signals: <code>linux_sigterm</code>, <code>linux_sigkill</code>, <code>linux_sigint</code>, <code>linux_sigpipe</code>, <code>linux_sighup</code>, <code>linux_sigusr1</code>, <code>linux_sigusr2</code>, <code>linux_sigchld</code>, <code>linux_sigstop</code>, <code>linux_sigcont</code>, <code>linux_signal_ignore</code>, <code>linux_signal_default</code>, <code>linux_kill</code>, <code>linux_raise</code>;</li><li>descriptors and pipes: <code>linux_pipe</code>, <code>linux_pipe_close</code>, <code>linux_open_read</code>, <code>linux_open_write</code>, <code>linux_open_append</code>, <code>linux_close</code>, <code>linux_dup</code>, <code>linux_dup2</code>, <code>linux_fd_read</code>, <code>linux_fd_read_all</code>, <code>linux_fd_write</code>, <code>linux_fd_write_len</code>, <code>linux_fd_readable</code>;</li><li>processes: <code>linux_fork</code>, <code>linux_exec</code>, <code>linux_execp</code>, <code>linux_exec_wait</code>, <code>linux_execvp_wait</code>, <code>linux_shell</code>, <code>linux_shell_async</code>, <code>linux_wait_pid</code>, <code>linux_capture</code>.</li></ul>
-<p><code>linux_capture(command)</code> runs a shell command and reads its stdout and stderr concurrently, returning a <code>LinuxRun</code>:</p>
-<pre class="code"><code class="language-lua">struct LinuxRun {
-    exit_code: i32
-    stdout: str
-    stderr: str
+<p><code>linux_capture(command str)</code> runs a shell command and reads its stdout and stderr concurrently, returning a <code>LinuxRun</code>:</p>
+<pre class="code"><code class="language-zime">type LinuxRun struct {
+    exit_code i32
+    stdout str
+    stderr str
 }</code></pre>
 <p>Release it with <code>linux_run_free(&amp;r)</code>. Strings from <code>linux_cwd</code>, <code>linux_fd_read</code>, and <code>linux_fd_read_all</code> are released with <code>linux_free</code>. Pointers from <code>linux_getenv</code> and <code>linux_error</code> are owned by the library and must not be freed; <code>linux_uname_free</code> releases the fields of <code>LinuxUname</code>.</p>
 <h3 id="standard-library-std-windows">std/windows</h3>
@@ -340,15 +340,83 @@ fn legacy_wrapper(p: void*) -&gt; i32 {
 <p><code>win_getenv</code> returns a library-owned pointer. Strings from <code>win_cwd</code>, <code>win_error</code>, <code>win_fd_read</code>, and <code>win_fd_read_all</code> are released with <code>win_free</code>; <code>win_uname_free</code> releases <code>WinUname</code> fields; <code>win_run_free</code> releases the result of <code>win_capture</code>.</p>
 <h3 id="standard-library-std-neural">std/neural</h3>
 <p>Internal neural classifier for <code>bin/zime-ng</code>; not used directly by programs. Weights live in <code>std/neural_ng.weights</code>.</p>
+<h3 id="standard-library-std-json">std/json</h3>
+<p>A strict JSON parser and serializer with a small DOM. <code>Json</code> nodes have a <code>kind</code>, and <code>json_type(j)</code> returns <code>"null"</code>, <code>"bool"</code>, <code>"number"</code>, <code>"string"</code>, <code>"array"</code>, <code>"object"</code> or <code>"null"</code> for <code>nil</code>.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>json_parse(text str) *Json</code></td><td>parse a complete JSON document, <code>nil</code> on error</td></tr><tr><td><code>json_parse_ex(text str, err *char, err_size i32) *Json</code></td><td>parse and write <code>line N column M: ...</code> to <code>err</code></td></tr><tr><td><code>json_stringify(j *Json) str</code></td><td>serialize a tree (release with <code>free</code>)</td></tr><tr><td><code>json_free(j *Json)</code></td><td>release a tree and all children</td></tr><tr><td><code>json_type(j *Json) str</code></td><td>type name</td></tr><tr><td><code>json_get(object *Json, key str) *Json</code></td><td>borrowed member lookup</td></tr><tr><td><code>json_get_index(array *Json, index i32) *Json</code></td><td>borrowed element lookup</td></tr><tr><td><code>json_new_null() *Json</code>, <code>json_new_bool(v bool) *Json</code>, <code>json_new_number(v f64) *Json</code></td><td>scalar constructors</td></tr><tr><td><code>json_new_string(s str) *Json</code>, <code>json_new_array() *Json</code>, <code>json_new_object() *Json</code></td><td>constructors</td></tr><tr><td><code>json_array_push(array *Json, value *Json) bool</code></td><td>append, taking ownership of <code>value</code></td></tr><tr><td><code>json_object_set(object *Json, key str, value *Json) bool</code></td><td>insert or replace, taking ownership of <code>value</code></td></tr><tr><td><code>json_object_index(object *Json, key str) i32</code></td><td>member index or <code>-1</code></td></tr></tbody></table></div>
+<p>The parser handles RFC 8259 escapes, <code>\uXXXX</code> and surrogate pairs, rejects trailing input, raw control characters and invalid numbers, and limits nesting to 128 levels so hostile input cannot exhaust the C stack. Duplicate object keys keep the last value. The parser allocates each node and string separately; <code>json_free</code> releases the whole tree. <code>json_array_push</code> and <code>json_object_set</code> always take ownership of <code>value</code>: on failure they release it themselves, so do not free it again. NG marks the value argument of both functions as a sink and cancels automatic cleanup after the call. NG knows <code>json_parse</code>, <code>json_parse_ex</code> and the <code>json_new_*</code> family as allocations released by <code>json_free</code>.</p>
+<pre class="code"><code class="language-zime">import "std/io"
+import "std/json"
+
+func main() i32 {
+    var err [128]char
+    var root *Json = json_parse_ex("{\"name\":\"zime\",\"items\":[1,2]}", &amp;err[0], 128)
+    if root == nil {
+        io_eprintln((str)&amp;err[0])
+        return 1
+    }
+    io_println(json_get(root, "name").string)
+    var text str = json_stringify(root)
+    io_println(text)
+    free((*void)text)
+    json_free(root)
+    return 0
+}</code></pre>
+<h3 id="standard-library-std-browser">std/browser</h3>
+<p>Helpers for opening URLs and handling browser-facing strings. All string results are heap copies and can be released with <code>browser_free</code> (or <code>free</code>).</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>browser_open(url str) bool</code></td><td>open a URL in the default browser (<code>xdg-open</code>, <code>termux-open</code>, <code>open</code>, or <code>cmd /C start</code>)</td></tr><tr><td><code>browser_open_file(path str) bool</code></td><td>open a local file through <code>browser_open</code></td></tr><tr><td><code>browser_url_encode(text str) str</code></td><td>percent-encode a query component</td></tr><tr><td><code>browser_url_decode(text str) str</code></td><td>decode <code>%XX</code> and <code>+</code></td></tr><tr><td><code>browser_html_escape(text str) str</code></td><td>escape <code>&amp;</code>, <code>&lt;</code>, <code>&gt;</code>, <code>"</code>, <code>'</code></td></tr><tr><td><code>browser_query_value(url str, key str) str</code></td><td>decoded value of a query parameter, or <code>nil</code></td></tr><tr><td><code>browser_free(text str)</code></td><td>free a returned string</td></tr></tbody></table></div>
+<p><code>browser_open</code> single-quotes the URL on POSIX systems and rejects quotes, newlines and <code>%</code> on Windows before calling <code>system</code>. The function starts the browser asynchronously where possible and reports whether the launch command was accepted; it does not wait for the browser to load the page.</p>
+<h3 id="standard-library-std-path">std/path</h3>
+<p>Portable path string helpers. Returned strings are heap copies; release them with <code>path_free</code> (which calls <code>free</code>).</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>path_join(a str, b str) str</code></td><td>join components with <code>/</code>, keeping an absolute <code>b</code></td></tr><tr><td><code>path_basename(p str) str</code></td><td>final component</td></tr><tr><td><code>path_dirname(p str) str</code></td><td>parent directory</td></tr><tr><td><code>path_extension(p str) str</code></td><td>extension including the dot</td></tr><tr><td><code>path_stem(p str) str</code></td><td>basename without extension</td></tr><tr><td><code>path_normalize(p str) str</code></td><td>collapse <code>.</code>, <code>..</code> and repeated separators</td></tr><tr><td><code>path_is_absolute(p str) bool</code></td><td>leading <code>/</code> or <code>C:/</code>/<code>C:\</code></td></tr><tr><td><code>path_free(s str)</code></td><td>release a returned string</td></tr></tbody></table></div>
+<p>Both <code>/</code> and <code>\</code> are treated as separators by the lexical helpers. NG treats the allocating functions as <code>free</code>-managed.</p>
+<h3 id="standard-library-std-env">std/env</h3>
+<p>Environment and working-directory helpers. <code>env_get</code> returns a pointer owned by the C environment; do not free it. <code>env_cwd</code> returns a heap string released with <code>env_free</code>. <code>env_home</code> returns <code>HOME</code> or <code>USERPROFILE</code> without copying.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Function</th><th>Purpose</th></tr></thead><tbody><tr><td><code>env_get(name str) str</code></td><td>read a variable, <code>nil</code> when missing</td></tr><tr><td><code>env_has(name str) bool</code></td><td>check whether a variable exists</td></tr><tr><td><code>env_set(name str, value str) bool</code></td><td>set/overwrite (on Windows via <code>_putenv_s</code>)</td></tr><tr><td><code>env_unset(name str) bool</code></td><td>remove a variable</td></tr><tr><td><code>env_cwd() str</code>, <code>env_chdir(path str) bool</code></td><td>working directory</td></tr><tr><td><code>env_home() str</code></td><td>home directory</td></tr><tr><td><code>env_free(s str)</code></td><td>release <code>env_cwd</code></td></tr></tbody></table></div>
+<h3 id="standard-library-std-collections">std/collections</h3>
+<p>Small dynamic containers with explicit lifetimes:</p>
+<ul><li><code>IntVec</code>: <code>intvec_init</code>, <code>intvec_free</code>, <code>intvec_push</code>, <code>intvec_get</code>, <code>intvec_set</code>, <code>intvec_contains</code>;</li><li><code>StrVec</code>: <code>strvec_init</code>, <code>strvec_free</code>, <code>strvec_push</code>, <code>strvec_get</code>, <code>strvec_contains</code>, <code>strvec_join</code> (returns a heap string);</li><li><code>StrMap</code>: <code>strmap_init</code>, <code>strmap_free</code>, <code>strmap_put</code>, <code>strmap_get</code>, <code>strmap_has</code> (open-addressing string map; keys and values are copied).</li></ul>
+<pre class="code"><code class="language-zime">import "std/collections"
+
+func main() i32 {
+    var words StrVec
+    strvec_init(&amp;words)
+    strvec_push(&amp;words, "zime")
+    strvec_push(&amp;words, "ng")
+    var joined str = strvec_join(&amp;words, ", ")
+    // use joined, then release with free((*void)joined)
+    free((*void)joined)
+    strvec_free(&amp;words)
+    return 0
+}</code></pre>
+<p><code>intvec_get</code> returns <code>0</code> and <code>strvec_get</code> returns <code>nil</code> for an out-of-range index. <code>strvec_push</code> copies the string, <code>strvec_free</code> releases all copies, and <code>strmap_free</code> releases all keys and values.</p>
 <h2 id="building">Building</h2>
+<h3 id="building-projects-and-dependencies">Projects and dependencies</h3>
+<p><code>zime init</code> creates a ready-to-build project:</p>
+<pre class="code"><code class="language-bash">zime init myapp
+cd myapp
+zime build
+zime run</code></pre>
+<p>It writes <code>main.zime</code> with a <code>Hello from Zime</code> entry point and a <code>build.zime</code> with <code>entry "main.zime"</code>, <code>out "build/app"</code>, <code>version "0.1.0"</code>, <code>target "linux"</code>, <code>std "c23"</code> and <code>ng "auto"</code>. Existing files are protected unless <code>--force</code> is passed.</p>
+<p><code>zime install</code> adds a local directory or Git repository as a project dependency:</p>
+<pre class="code"><code class="language-bash">zime install ../mylib
+zime install https://github.com/example/mylib.git --name mylib</code></pre>
+<p>Files are copied or cloned into <code>vendor/&lt;name&gt;</code>, and <code>dep "&lt;name&gt;"</code> is appended to <code>build.zime</code>. Remote Git installs use <code>--depth 1</code>; a <code>--force</code> flag replaces an existing <code>vendor/&lt;name&gt;</code>. The name must be a plain directory name (letters, digits, <code>_</code>, <code>-</code>, <code>.</code>; <code>..</code> is rejected).</p>
+<p>During <code>zime build</code> each declared dependency is checked for existence. If it has <code>include/</code>, that directory is added as <code>-Ivendor/&lt;name&gt;/include</code>; <code>.c</code> files under the dependency (up to two directory levels, skipping <code>build</code>, <code>tests</code>, <code>examples</code> and hidden directories) are compiled automatically. Zime modules in a dependency can be imported as <code>import "&lt;name&gt;/&lt;file&gt;"</code>: the importer's directory, the current directory and <code>vendor/</code> are searched.</p>
+<pre class="code"><code class="language-text"># build.zime
+entry       "main.zime"
+out         "build/app"
+dep         "mylib"
+prebuild    "sh tools/generate.sh"
+postbuild   "sh tools/sign.sh"</code></pre>
+<p><code>prebuild</code> (alias <code>script</code>) runs before code generation; <code>postbuild</code> runs after the C compiler succeeds. Both receive the shell command exactly as written.</p>
 <h3 id="building-build-zime">build.zime</h3>
-<p><code>zime build</code> reads <code>build.zime</code> from the current directory. The format is <code>key "value"</code> lines; comments start with <code>--</code>.</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Directive</th><th>Purpose</th><th>Default</th></tr></thead><tbody><tr><td><code>entry</code></td><td>main <code>.zime</code> file</td><td><code>main.zime</code></td></tr><tr><td><code>out</code></td><td>output binary</td><td><code>build/zime_out</code></td></tr><tr><td><code>target</code></td><td><code>linux</code> or <code>windows</code></td><td><code>linux</code></td></tr><tr><td><code>compiler</code>, <code>cc</code></td><td>C compiler</td><td><code>gcc</code>; <code>x86_64-w64-mingw32-gcc</code> for <code>windows</code></td></tr><tr><td><code>std</code></td><td>C standard</td><td><code>c23</code></td></tr><tr><td><code>include</code></td><td><code>-I</code> path</td><td>-</td></tr><tr><td><code>csrc</code></td><td>extra <code>.c</code> file</td><td>-</td></tr><tr><td><code>lib</code></td><td>static library</td><td>-</td></tr><tr><td><code>define</code></td><td><code>-D</code> macro</td><td>-</td></tr><tr><td><code>flag</code>, <code>cflag</code></td><td>compiler flag</td><td>-</td></tr><tr><td><code>ldflag</code></td><td>linker flag</td><td>-</td></tr><tr><td><code>pkg</code></td><td><code>pkg-config</code> package</td><td>-</td></tr><tr><td><code>pkgconfig</code></td><td><code>pkg-config</code> command</td><td><code>pkg-config</code></td></tr><tr><td><code>ng</code></td><td>NeiroG mode: <code>off</code>, <code>auto</code>, <code>strict</code></td><td><code>off</code></td></tr></tbody></table></div>
-<p><code>include</code>, <code>csrc</code>, <code>lib</code>, <code>define</code>, <code>flag</code>, <code>cflag</code>, <code>ldflag</code>, and <code>pkg</code> may be repeated. Unknown keys are ignored; an invalid <code>target</code> stops the build:</p>
-<pre class="code"><code class="language-text">Unknown target: plan9 (expected linux or windows)</code></pre>
-<p>Compiler argument order: compiler, <code>-std=...</code>, <code>-static</code> for Windows, <code>build/out.c</code>, <code>csrc</code>, <code>-I</code>, <code>-D</code>, <code>flag</code>, <code>lib</code>, <code>pkg-config --cflags --libs</code> output, <code>ldflag</code>, <code>-o out</code>. If the generated code includes <code>flib.h</code> and no paths were set, the <code>vendor/flib</code> include path and <code>libflib.a</code> are added automatically; <code>math.h</code> causes <code>-lm</code> to be appended.</p>
+<p><code>zime build</code> reads <code>build.zime</code> from the current directory. The format is <code>key "value"</code> lines; comments start with <code>#</code> (or <code>//</code>).</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Directive</th><th>Purpose</th><th>Default</th></tr></thead><tbody><tr><td><code>entry</code></td><td>main <code>.zime</code> file</td><td><code>main.zime</code></td></tr><tr><td><code>out</code></td><td>output binary</td><td><code>build/zime_out</code></td></tr><tr><td><code>version</code></td><td>project version string</td><td><code>0.1.0</code></td></tr><tr><td><code>description</code></td><td>project description</td><td>-</td></tr><tr><td><code>target</code></td><td><code>linux</code>, <code>windows</code> or <code>android</code></td><td><code>linux</code></td></tr><tr><td><code>compiler</code>, <code>cc</code></td><td>C compiler</td><td><code>gcc</code>; <code>x86_64-w64-mingw32-gcc</code> for <code>windows</code>; <code>ANDROID_CC</code> or <code>aarch64-linux-android-clang</code> for <code>android</code></td></tr><tr><td><code>std</code></td><td>C standard</td><td><code>c23</code></td></tr><tr><td><code>dep</code>, <code>dependency</code></td><td>dependency installed under <code>vendor/</code></td><td>-</td></tr><tr><td><code>prebuild</code>, <code>script</code></td><td>shell command run before the build</td><td>-</td></tr><tr><td><code>postbuild</code></td><td>shell command run after a successful build</td><td>-</td></tr><tr><td><code>include</code></td><td><code>-I</code> path</td><td>-</td></tr><tr><td><code>csrc</code></td><td>extra <code>.c</code> file</td><td>-</td></tr><tr><td><code>lib</code></td><td>static library</td><td>-</td></tr><tr><td><code>define</code></td><td><code>-D</code> macro</td><td>-</td></tr><tr><td><code>flag</code>, <code>cflag</code></td><td>compiler flag</td><td>-</td></tr><tr><td><code>ldflag</code></td><td>linker flag</td><td>-</td></tr><tr><td><code>pkg</code></td><td><code>pkg-config</code> package</td><td>-</td></tr><tr><td><code>pkgconfig</code></td><td><code>pkg-config</code> command</td><td><code>pkg-config</code></td></tr><tr><td><code>ng</code></td><td>NeiroG mode: <code>off</code>, <code>auto</code>, <code>strict</code></td><td><code>off</code></td></tr></tbody></table></div>
+<p><code>include</code>, <code>csrc</code>, <code>dep</code>, <code>lib</code>, <code>define</code>, <code>flag</code>, <code>cflag</code>, <code>ldflag</code>, and <code>pkg</code> may be repeated. Unknown keys are ignored; an invalid <code>target</code> stops the build:</p>
+<pre class="code"><code class="language-text">Unknown target: plan9 (expected linux, windows or android)</code></pre>
+<p>Compiler argument order: compiler, <code>-std=...</code>, <code>-static</code> for Windows, <code>-fPIE</code> for Android, <code>build/out.c</code>, <code>csrc</code> (including discovered dependency sources), <code>-I</code>, <code>-D</code>, <code>flag</code>, <code>lib</code>, <code>pkg-config --cflags --libs</code> output, <code>ldflag</code>, <code>-pie</code> for Android, <code>-o out</code>. If the generated code includes <code>flib.h</code> and no paths were set, the <code>vendor/flib</code> include path and <code>libflib.a</code> are added automatically; <code>math.h</code> causes <code>-lm</code> to be appended.</p>
 <p>Example <code>build.zime</code>:</p>
-<pre class="code"><code class="language-lua">-- Example project configuration.
+<pre class="code"><code class="language-text"># Example project configuration.
 entry    "main.zime"
 out      "build/app"
 target   "linux"
@@ -358,69 +426,79 @@ include  "vendor/flib/include"
 lib      "vendor/flib/lib/libflib.a"
 flag     "-O2"
 ng       "off"
--- For a Windows cross-build use:
--- target   "windows"
--- compiler "x86_64-w64-mingw32-gcc"</code></pre>
+# For a Windows cross-build use:
+# target   "windows"
+# compiler "x86_64-w64-mingw32-gcc"
+# For Android use target "android" and optionally ANDROID_CC.</code></pre>
 <h3 id="building-windows-cross-compilation">Windows cross-compilation</h3>
 <p>Install MinGW-w64:</p>
 <pre class="code"><code class="language-bash">sudo apt install mingw-w64</code></pre>
 <p>Set <code>target "windows"</code> in <code>build.zime</code>:</p>
-<pre class="code"><code class="language-lua">entry  "main.zime"
+<pre class="code"><code class="language-text">entry  "main.zime"
 out    "build/app"
 target "windows"</code></pre>
 <pre class="code"><code class="language-bash">./bin/zime build
 wine build/app.exe</code></pre>
 <p>For <code>target "windows"</code> the builder:</p>
 <ul><li>selects <code>x86_64-w64-mingw32-gcc</code> unless <code>compiler</code>/<code>cc</code> is set;</li><li>adds <code>-static</code> unless it is already in <code>flag</code> or <code>ldflag</code>;</li><li>appends <code>.exe</code> to <code>out</code>.</li></ul>
-<p>Override the compiler explicitly, for example <code>compiler "i686-w64-mingw32-gcc"</code> for 32-bit Windows. <code>zime run</code> for a Windows target only builds the binary and prints <code>Windows target built: ... (run it with wine)</code>.</p>
+<p>Override the compiler explicitly, for example <code>compiler "i686-w64-mingw32-gcc"</code> for 32-bit Windows. This path requires MinGW-w64 on the build host and is not exercised by the default Linux build. <code>zime run</code> for a Windows target only builds the binary, prints <code>Windows target built: ... (run it with wine)</code> and returns status 1 because nothing was executed.</p>
 <p>Without <code>build.zime</code>, use the standalone helper:</p>
 <pre class="code"><code class="language-bash">./build-windows.sh main.zime app.exe
 ./build-windows.sh main.zime app.exe -lws2_32</code></pre>
 <p><code>build-windows.sh</code> invokes <code>x86_64-w64-mingw32-gcc</code> (override with <code>ZIME_MINGW_CC</code>) with <code>-std=c23 -O2 -static</code>, transpiling the source into a temporary directory. If no <code>.exe</code> name is given, it is derived from the source name.</p>
 <p>Example Windows program:</p>
-<pre class="code"><code class="language-lua">import "std/io"
+<pre class="code"><code class="language-zime">import "std/io"
 import "std/windows"
 
-fn main() -&gt; i32 {
-    local u: WinUname = win_uname()
+func main() i32 {
+    var u WinUname = win_uname()
     io_print("machine: ")
     io_println(u.machine)
     io_print("cpus: ")
     io_println_i32(win_cpu_count())
     win_uname_free(&amp;u)
 
-    local r: WinRun = win_capture("echo hello")
+    var r WinRun = win_capture("echo hello")
     io_print(r.out_text)
-    local code: i32 = r.exit_code
+    var code i32 = r.exit_code
     win_run_free(&amp;r)
     return code
 }</code></pre>
+<h3 id="building-android-cross-compilation">Android cross-compilation</h3>
+<p>Android support uses the NDK Clang driver. Set <code>target "android"</code> in <code>build.zime</code> and point <code>ANDROID_CC</code> at an NDK compiler, or put <code>aarch64-linux-android-clang</code> on <code>PATH</code>:</p>
+<pre class="code"><code class="language-bash">export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.0.12077973"
+export ANDROID_CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+zime build
+adb push build/app /data/local/tmp/zime-app
+adb shell chmod +x /data/local/tmp/zime-app
+adb shell /data/local/tmp/zime-app</code></pre>
+<p>The Android target adds <code>-fPIE</code> and <code>-pie</code> unless those flags are already set. This path requires an Android NDK on the build host and is not exercised by the default Linux build. <code>zime run</code> builds the binary, prints an <code>adb</code> hint instead of trying to execute an ARM binary on the build host, and returns status 1 because nothing was executed. Pure Zime programs and C dependencies that compile with Bionic work with this path; <code>std/linux</code>, <code>std/fs</code> and <code>vendor/flib</code> still target desktop Linux and are not part of the Android support yet.</p>
 <h2 id="c-interoperability">C interoperability</h2>
-<p><code>cimport "stdio.h"</code> inserts <code>#include &lt;stdio.h&gt;</code> into the generated C and exposes the header's declarations. For Zime standard library functions, <code>import "std/..."</code> is normally enough; <code>cimport</code> is for the C API and third-party libraries.</p>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Zime</th><th>C23</th><th>Use</th></tr></thead><tbody><tr><td><code>str</code></td><td><code>const char*</code></td><td>strings and literals</td></tr><tr><td><code>char*</code></td><td><code>char*</code></td><td>mutable buffers (<code>malloc</code>, <code>fgets</code>)</td></tr><tr><td><code>void*</code></td><td><code>void*</code></td><td><code>malloc</code>, <code>free</code>, <code>memcpy</code>, <code>memset</code></td></tr><tr><td><code>usize</code></td><td><code>size_t</code></td><td>sizes in bytes</td></tr><tr><td><code>struct stat</code></td><td><code>struct stat</code></td><td>C structs without <code>typedef</code></td></tr><tr><td><code>FILE*</code></td><td><code>FILE*</code></td><td><code>fopen</code>, <code>fgets</code>, <code>fclose</code></td></tr></tbody></table></div>
+<p><code>import c "stdio.h"</code> inserts <code>#include &lt;stdio.h&gt;</code> into the generated C and exposes the header's declarations. For Zime standard library functions, <code>import "std/..."</code> is normally enough; <code>import c</code> is for the C API and third-party libraries.</p>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Zime</th><th>C23</th><th>Use</th></tr></thead><tbody><tr><td><code>str</code></td><td><code>const char*</code></td><td>strings and literals</td></tr><tr><td><code>*char</code></td><td><code>char*</code></td><td>mutable buffers (<code>malloc</code>, <code>fgets</code>)</td></tr><tr><td><code>*void</code></td><td><code>void*</code></td><td><code>malloc</code>, <code>free</code>, <code>memcpy</code>, <code>memset</code></td></tr><tr><td><code>usize</code></td><td><code>size_t</code></td><td>sizes in bytes</td></tr><tr><td><code>struct stat</code></td><td><code>struct stat</code></td><td>C structs without <code>typedef</code></td></tr><tr><td><code>*FILE</code></td><td><code>FILE*</code></td><td><code>fopen</code>, <code>fgets</code>, <code>fclose</code></td></tr></tbody></table></div>
 <p>Common cases:</p>
-<ul><li><code>free((void*)s)</code>: casting <code>str</code> (<code>const char*</code>) to <code>void*</code> avoids a compiler warning.</li><li><code>malloc((usize)n)</code>: cast the size to <code>usize</code> and the result to the desired pointer type.</li><li>In variadic functions (<code>execl(..., (char*)nil)</code>), cast <code>nil</code> to the required pointer type.</li><li>For arrays, pass the address of the first element: <code>pipe(&amp;fds[0])</code>.</li><li>For <code>printf</code> with 64-bit integers, cast to <code>(long long)</code> and use <code>%lld</code>.</li><li>After <code>cimport "errno.h"</code>, <code>errno</code> is read as a variable; <code>strerror(errno)</code> returns the error text.</li></ul>
+<ul><li><code>free((*void)s)</code>: casting <code>str</code> (<code>const char*</code>) to <code>*void</code> avoids a compiler warning.</li><li><code>malloc((usize)n)</code>: cast the size to <code>usize</code> and the result to the desired pointer type, for example <code>var p *char = (*char)malloc(...)</code>.</li><li>In variadic functions (<code>execl(..., (*char)nil)</code>), cast <code>nil</code> to the required pointer type.</li><li>For arrays, pass the address of the first element: <code>pipe(&amp;fds[0])</code>.</li><li>For <code>printf</code> with 64-bit integers, cast to <code>(i64)</code> or <code>(long long)</code> and use <code>%lld</code>.</li><li>After <code>import c "errno.h"</code>, <code>errno</code> is read as a variable; <code>strerror(errno)</code> returns the error text.</li></ul>
 <p>Reading the first line of a file through the C API:</p>
-<pre class="code"><code class="language-lua">cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "errno.h"
+<pre class="code"><code class="language-zime">import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "errno.h"
 
-fn read_first_line(path: str) -&gt; str {
-    local f: FILE* = fopen(path, "r")
+func read_first_line(path str) str {
+    var f *FILE = fopen(path, "r")
     if f == nil {
         fprintf(stderr, "open %s: %s\n", path, strerror(errno))
         return nil
     }
 
-    local buf: char* = (char*)malloc((usize)512)
+    var buf *char = (*char)malloc((usize)512)
     if buf == nil {
         fclose(f)
         return nil
     }
 
     if fgets(buf, 512, f) == nil {
-        free(buf)
+        free((*void)buf)
         fclose(f)
         return nil
     }
@@ -429,27 +507,28 @@ fn read_first_line(path: str) -&gt; str {
     return (str)buf
 }
 
-fn main() -&gt; i32 {
-    local line: str = read_first_line("data.txt")
-    if line ~= nil {
+func main() i32 {
+    var line str = read_first_line("data.txt")
+    if line != nil {
         printf("%s", line)
-        free((void*)line)
+        free((*void)line)
     }
     return 0
 }</code></pre>
 <h2 id="neirog">NeiroG</h2>
-<p>NeiroG (NG) is an ownership analyser for C APIs. It does not change the runtime or add a garbage collector. At compile time NG:</p>
-<ol><li>scans C headers from <code>include</code> and <code>pkg</code> and builds function contracts;</li><li>saves the contracts in <code>ng.contracts</code>;</li><li>analyses the AST and builds a cleanup plan in <code>build/ng/plan.txt</code>;</li><li>the code generator adds <code>__attribute__((cleanup(...)))</code> to local variables.</li></ol>
+<p>NeiroG (NG) is the ownership and cleanup engine of Zime. It does not change the runtime or add a garbage collector: it makes C resource cleanup safe and mostly automatic at compile time. NG is enabled with <code>ng "auto"</code> or <code>ng "strict"</code> in <code>build.zime</code>, or with <code>--ng=auto|strict</code> on the command line. At compile time NG:</p>
+<ol><li>scans C headers from <code>include</code>, <code>pkg</code> and dependency directories and builds function contracts;</li><li>merges built-in contracts for C/POSIX APIs, GLib/GTK/Cairo/JavaScriptCore, and the bundled <code>std/json</code>, <code>std/path</code>, <code>std/env</code>, <code>std/browser</code>, <code>std/str</code>, <code>std/io</code> and <code>std/collections</code> helpers;</li><li>saves the contracts in <code>ng.contracts</code>;</li><li>analyses the AST, tracks ownership transfer and builds a cleanup plan in <code>build/ng/plan.txt</code>;</li><li>the code generator adds <code>__attribute__((cleanup(...)))</code> to local variables and disables double cleanup after ownership transfer;</li><li>in <code>strict</code> mode NG rejects a second release of the same owned local.</li></ol>
+<p>In short, a local variable holding a resource from a known producer is cleaned up on every exit path of the block, including early returns. Passing the variable to <code>free</code>, <code>fclose</code>, <code>json_free</code> or another consumer cancels the automatic cleanup and is treated as an explicit release.</p>
 <h3 id="neirog-modes">Modes</h3>
-<div class="table-wrap"><table class="wikitable"><thead><tr><th>Mode</th><th>Behaviour</th></tr></thead><tbody><tr><td><code>off</code></td><td>NG disabled (default)</td></tr><tr><td><code>auto</code></td><td>scan headers, analyse, insert cleanup</td></tr><tr><td><code>strict</code></td><td>same as <code>auto</code>, but a contract conflict stops the build</td></tr></tbody></table></div>
+<div class="table-wrap"><table class="wikitable"><thead><tr><th>Mode</th><th>Behaviour</th></tr></thead><tbody><tr><td><code>off</code></td><td>NG disabled (default)</td></tr><tr><td><code>auto</code></td><td>scan headers, analyse, insert cleanup; explicit releases disable cleanup</td></tr><tr><td><code>strict</code></td><td>same as <code>auto</code>, plus conflict and double-release checks stop the build</td></tr></tbody></table></div>
 <p>Set the mode with <code>ng "..."</code> in <code>build.zime</code> or <code>--ng=...</code> on the command line. Exclude a function from analysis:</p>
-<pre class="code"><code class="language-lua">@ng("off")
-fn legacy_wrapper(p: void*) -&gt; i32 {
+<pre class="code"><code class="language-zime">@ng("off")
+func legacy_wrapper(p *void) i32 {
     return 0
 }</code></pre>
-<p>Strings <code>"off"</code> and <code>"auto"</code> are supported; the annotation goes only before a function or prototype.</p>
+<p>Strings <code>"off"</code> and <code>"auto"</code> are supported; the annotation goes only before a function. Functions without a return type omit the return annotation.</p>
 <h3 id="neirog-contracts">Contracts</h3>
-<p><code>ng.contracts</code> is a text file. Comments start with <code>#</code>; cache metadata is written as <code># meta ...</code>.</p>
+<p><code>ng.contracts</code> is a text file. Comments start with <code>#</code>; cache metadata is written as <code># meta ...</code>. The <code>-&gt;</code> in this file format is part of the contract syntax, not Zime source code.</p>
 <pre class="code"><code class="language-text">malloc = alloc -&gt; free, nullable
 fopen = alloc -&gt; fclose, nullable
 fclose = consumes(0)
@@ -459,6 +538,7 @@ strlen = borrows(0)
 strstr = returns_borrowed, borrows(0)</code></pre>
 <div class="table-wrap"><table class="wikitable"><thead><tr><th>Form</th><th>Meaning</th></tr></thead><tbody><tr><td><code>alloc -&gt; free_fn, nullable</code></td><td>returns a new resource released by <code>free_fn</code>; result may be <code>nil</code></td></tr><tr><td><code>consumes(n)</code></td><td>takes ownership of argument <code>n</code></td></tr><tr><td><code>sinks(n)</code></td><td>absorbs argument <code>n</code> (for example, a container)</td></tr><tr><td><code>borrows(n)</code></td><td>only reads argument <code>n</code></td></tr><tr><td><code>returns_borrowed</code></td><td>result is borrowed and must not be freed</td></tr></tbody></table></div>
 <p>Several rules for one function are comma-separated. <code>nullable</code> may be combined with <code>returns_borrowed</code>/<code>borrows</code>/<code>sinks</code> for functions that may return <code>nil</code>. Rules can be appended by hand; NG loads them on the next run.</p>
+<p>Built-in allocations include the <code>malloc</code>/<code>calloc</code>/<code>realloc</code> family, <code>strdup</code>/<code>strndup</code>, <code>fopen</code>/<code>popen</code>/<code>opendir</code>/<code>dlopen</code>, the GLib and Cairo constructors, and the bundled library functions. For example <code>path_join</code>, <code>str_clone</code>, <code>time_iso</code>, <code>browser_url_encode</code> and <code>json_stringify</code> are released with <code>free</code>; <code>json_parse</code>, <code>json_parse_ex</code> and <code>json_new_*</code> are released with <code>json_free</code>. A local such as <code>var p str = path_join("a", "b")</code> gets automatic cleanup in <code>auto</code> mode, and <code>path_free(p)</code> or <code>free((*void)p)</code> cancels it. Calling a consumer twice on the same local is reported as <code>NeiroG strict: '&lt;name&gt;' is released more than once</code>.</p>
 <h3 id="neirog-commands-and-cache">Commands and cache</h3>
 <pre class="code"><code class="language-bash">zime ng scan   [--build build.zime] [--out ng.contracts] [--if-needed]
 zime ng show   [--file ng.contracts]
@@ -476,7 +556,7 @@ zime ng verify [--file ng.contracts] [--quiet] [function ...]</code></pre>
 <ul><li>weights: <code>std/neural_ng.weights</code>; implementation: <code>std/neural.zime</code>;</li><li>training: <code>src/ng/neural_train.zime</code>;</li><li>predictions are applied only above <code>0.80</code> confidence;</li><li>deterministic rules and <code>@ng("off")</code> always take priority.</li></ul>
 <p>The network runs only during analysis and never enters generated C.</p>
 <h3 id="neirog-limitations">Limitations</h3>
-<ul><li>NG is conservative: manual <code>free</code>, explicit ownership transfer, <code>consumes</code>, and <code>sinks</code> are handled carefully to avoid double frees.</li><li>Automatic cleanup targets local pointer variables. Arrays, cyclic structures, and ownership inside structs are not analysed deeply.</li><li>If a function manages memory itself, disable analysis with <code>@ng("off")</code> or use <code>ng "off"</code> for the project.</li></ul>
+<ul><li>NG is conservative: manual <code>free</code>, explicit ownership transfer, <code>consumes</code>, and <code>sinks</code> are handled carefully to avoid double frees.</li><li>Automatic cleanup targets local pointer variables. Arrays, cyclic structures, and ownership inside structs are not analysed deeply.</li><li>Use-after-release that does not pass the value to another consumer is not detected by the current strict pass; ASan/LSan remain useful for that.</li><li>Function literals are analysed as generated C functions; resource ownership across a function-literal boundary is not tracked.</li><li>If a function manages memory itself, disable analysis with <code>@ng("off")</code> or use <code>ng "off"</code> for the project.</li></ul>
 <h3 id="neirog-example-examples-ng">Example: examples/ng</h3>
 <p><code>examples/ng/include/demo_buf.h</code>:</p>
 <pre class="code"><code class="language-c">#ifndef DEMO_BUF_H
@@ -525,18 +605,18 @@ int demo_buf_sum(const DemoBuf *buf) {
     return buf-&gt;a + buf-&gt;b;
 }</code></pre>
 <p><code>examples/ng/build.zime</code>:</p>
-<pre class="code"><code class="language-lua">entry   "main.zime"
+<pre class="code"><code class="language-text">entry   "main.zime"
 out     "build/ng_demo"
 include "include"
 csrc    "demo_buf.c"
 ng      "auto"</code></pre>
 <p><code>examples/ng/main.zime</code>:</p>
-<pre class="code"><code class="language-lua">cimport "stdio.h"
-cimport "demo_buf.h"
+<pre class="code"><code class="language-zime">import c "stdio.h"
+import c "demo_buf.h"
 
--- NG inserts demo_buf_free automatically on every exit path.
-fn report(a: i32, b: i32) -&gt; i32 {
-    local buf: DemoBuf* = demo_buf_new(a, b)
+// NG inserts demo_buf_free automatically on every exit path.
+func report(a i32, b i32) i32 {
+    var buf *DemoBuf = demo_buf_new(a, b)
     if buf == nil {
         printf("allocation failed\n")
         return 1
@@ -549,7 +629,7 @@ fn report(a: i32, b: i32) -&gt; i32 {
     return 0
 }
 
-fn main() -&gt; i32 {
+func main() i32 {
     report(5, 10)
     report(-1, 7)
     return 0
@@ -587,12 +667,14 @@ cat build/ng/plan.txt</code></pre>
 <p>All examples are hosted on this page; the repository contains only the compiler, toolchain and standard library sources.</p>
 <h3 id="examples-examples-linux">examples/linux</h3>
 <p>Complete source of <code>examples/linux/main.zime</code>:</p>
-<pre class="code"><code class="language-lua">import "std/args"
+<pre class="code"><code class="language-zime">package main
+
+import "std/args"
 import "std/io"
 import "std/linux"
 import "std/str"
 
-fn print_kv(key: str, value: str) {
+func print_kv(key str, value str) {
     io_print(key)
     io_print(": ")
     if value == nil {
@@ -602,13 +684,13 @@ fn print_kv(key: str, value: str) {
     }
 }
 
-fn main(argc: i32, argv: str*) -&gt; i32 {
-    local a: Args = args_new(argc, argv)
-    local show_env: bool = args_flag(&amp;a, "-e")
-    local command: str = args_option(&amp;a, "--run", nil)
-    local env_name: str = args_positional(&amp;a, 0)
+func main(argc i32, argv *str) i32 {
+    var a Args = args_new(argc, argv)
+    var show_env bool = args_flag(&amp;a, "-e")
+    var command str = args_option(&amp;a, "--run", nil)
+    var env_name str = args_positional(&amp;a, 0)
 
-    local u: LinuxUname = linux_uname()
+    var u LinuxUname = linux_uname()
     print_kv("sysname", u.sysname)
     print_kv("hostname", u.hostname)
     print_kv("release", u.release)
@@ -620,7 +702,7 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
     io_print("cpus: ")
     io_println_i32(linux_cpu_count())
 
-    local cwd: str = linux_cwd()
+    var cwd str = linux_cwd()
     print_kv("cwd", cwd)
     linux_free(cwd)
 
@@ -632,7 +714,7 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
     }
 
     if command != nil {
-        local result: LinuxRun = linux_capture(command)
+        var result LinuxRun = linux_capture(command)
         io_print("exit: ")
         io_println_i32(result.exit_code)
         if result.stdout != nil &amp;&amp; str_len(result.stdout) &gt; 0 {
@@ -643,7 +725,7 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
             io_println("stderr:")
             io_print(result.stderr)
         }
-        local code: i32 = result.exit_code
+        var code i32 = result.exit_code
         linux_run_free(&amp;result)
         args_free(&amp;a)
         return code
@@ -656,82 +738,84 @@ fn main(argc: i32, argv: str*) -&gt; i32 {
 zime run main.zime -e PATH
 zime run main.zime --run "uname -a"</code></pre>
 <h3 id="examples-examples-zfetch">examples/zfetch</h3>
-<p><code>examples/zfetch/main.zime</code> uses <code>cimport</code> with the <code>flib</code> library, pointer arithmetic, and explicit memory release:</p>
-<pre class="code"><code class="language-lua">cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "flib.h"
+<p><code>examples/zfetch/main.zime</code> uses <code>import c</code> with the <code>flib</code> library, pointer arithmetic, and explicit memory release:</p>
+<pre class="code"><code class="language-zime">package main
 
-fn print_os()
-    if file_Exists("/etc/os-release") then
-        local data: str = read_File("/etc/os-release")
-        if data ~= nil then
-            local p: str = strstr(data, "PRETTY_NAME=")
-            if p ~= nil then
-                local start: str = p + 12
-                local endp: str = strchr(start, '\n')
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "flib.h"
+
+func print_os() {
+    if file_Exists("/etc/os-release") {
+        var data str = read_File("/etc/os-release")
+        if data != nil {
+            var p str = strstr(data, "PRETTY_NAME=")
+            if p != nil {
+                var start str = p + 12
+                var endp str = strchr(start, '\n')
                 printf("OS     : ")
-                if endp ~= nil then
-                    printf("%.*s\n", (int)(endp - start), start)
-                else
+                if endp != nil {
+                    printf("%.*s\n", (i32)(endp - start), start)
+                } else {
                     printf("%s\n", start)
-                end
-            else
+                }
+            } else {
                 printf("OS     : Linux\n")
-            end
-            free((void*)data)
-        end
-    else
+            }
+            free((*void)data)
+        }
+    } else {
         printf("OS     : Unknown\n")
-    end
-end
+    }
+}
 
-fn print_uptime()
-    if file_Exists("/proc/uptime") then
-        local data: str = read_File("/proc/uptime")
-        if data ~= nil then
-            local secs: i32 = atoi(data)
-            local hours: i32 = secs / 3600
-            local mins: i32 = (secs - hours * 3600) / 60
+func print_uptime() {
+    if file_Exists("/proc/uptime") {
+        var data str = read_File("/proc/uptime")
+        if data != nil {
+            var secs i32 = atoi(data)
+            var hours i32 = secs / 3600
+            var mins i32 = (secs - hours * 3600) / 60
             printf("Uptime : %dh %dm\n", hours, mins)
-            free((void*)data)
-        end
-    end
-end
+            free((*void)data)
+        }
+    }
+}
 
-fn main() -&gt; i32
-    local user: str = getenv("USER")
-    local shell: str = getenv("SHELL")
-    local term: str = getenv("TERM")
+func main() i32 {
+    var user str = getenv("USER")
+    var shell str = getenv("SHELL")
+    var term str = getenv("TERM")
 
     printf("\n")
     printf("   ______     ")
-    if user ~= nil then
+    if user != nil {
         printf("%s\n", user)
-    else
+    } else {
         printf("user\n")
-    end
+    }
     printf("  |___  /     -----------\n")
     printf("     / /      ")
     print_os()
     printf("    / /__     ")
     print_uptime()
     printf("   /_____|    ")
-    if shell ~= nil then
+    if shell != nil {
         printf("Shell  : %s\n", shell)
-    else
+    } else {
         printf("Shell  : unknown\n")
-    end
+    }
     printf("              ")
-    if term ~= nil then
+    if term != nil {
         printf("Term   : %s\n", term)
-    else
+    } else {
         printf("Term   : unknown\n")
-    end
+    }
     printf("\n")
 
     return 0
-end</code></pre>
+}</code></pre>
 <pre class="code"><code class="language-bash">zime run main.zime</code></pre>
 <h3 id="examples-other-examples">Other examples</h3>
 <div class="table-wrap"><table class="wikitable"><thead><tr><th>Example</th><th>Section</th></tr></thead><tbody><tr><td><code>examples/import/main.zime</code>, <code>examples/import/math.zime</code></td><td>"Modules and imports"</td></tr><tr><td><code>examples/linux/main.zime</code></td><td>"Examples: examples/linux"</td></tr><tr><td><code>examples/zfetch/main.zime</code></td><td>"Examples: examples/zfetch"</td></tr><tr><td><code>examples/ng/main.zime</code>, <code>build.zime</code>, <code>include/demo_buf.h</code>, <code>demo_buf.c</code></td><td>"NeiroG: examples/ng"</td></tr><tr><td><code>build.zime</code></td><td>"Building: build.zime"</td></tr></tbody></table></div>
@@ -756,23 +840,32 @@ src/ng/               self-hosted build and NG front end
   ast.zime            S-expression AST parser
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
+  project.zime        zime init, zime install and zime version
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 
 bootstrap/            C seed compiler (stage 0 only)
 std/                  standard library in Zime
+  json.zime           JSON parser and serializer
+  browser.zime        URL and browser helpers
+  path.zime           path helpers
+  env.zime            environment helpers
+  collections.zime    IntVec, StrVec and StrMap
+editors/vscode/       VS Code extension and standalone lsp-server.js
+.github/workflows/    documentation deploy and release packaging
 bin/                  built zime and zime-ng binaries</code></pre>
 <p>Program pipeline:</p>
-<ol><li><code>src/lexer.zime</code> splits source into tokens.</li><li><code>src/parser.zime</code> builds the AST and expands <code>import</code>.</li><li>With NG enabled, <code>bin/zime-ng</code> runs <code>zime __ast</code>, scans contracts, analyses the AST, and writes <code>build/ng/plan.txt</code>.</li><li><code>src/codegen.zime</code> emits <code>build/out.c</code>, applying the NG plan.</li><li>The selected C compiler builds <code>build/out.c</code> and <code>csrc</code> into <code>out</code>.</li></ol>
+<ol><li><code>src/lexer.zime</code> splits source into tokens.</li><li><code>src/parser.zime</code> builds the AST and expands <code>import</code>.</li><li>With NG enabled, <code>bin/zime-ng</code> runs <code>zime __ast</code>, scans contracts, analyses the AST, and writes <code>build/ng/plan.txt</code>.</li><li><code>src/codegen.zime</code> emits <code>build/out.c</code>, applying the NG plan and writing <code>#line</code> directives so C compiler errors point back to the <code>.zime</code> source.</li><li>The selected C compiler builds <code>build/out.c</code>, explicit <code>csrc</code>, discovered dependency sources and extra libraries into <code>out</code>.</li></ol>
 <p>Bootstrap build (<code>make</code>):</p>
 <ol><li><code>build/zime-boot</code> is built from <code>bootstrap/*.c</code>.</li><li><code>build/zime-boot __transpile src/main.zime build/zime_main_gen.c</code>.</li><li><code>bin/zime</code> is built from <code>build/zime_main_gen.c</code>.</li><li><code>bin/zime</code> transpiles <code>src/ng/main.zime</code> into <code>src/ng/build/out.c</code>, which builds <code>bin/zime-ng</code>.</li></ol>
 <p>Self-hosting check:</p>
 <pre class="code"><code class="language-bash">make
 ./bin/zime __transpile src/main.zime build/self.c
-diff build/zime_main_gen.c build/self.c</code></pre>
+diff -u build/zime_main_gen.c build/self.c</code></pre>
+<p>The compiler produced by the C seed does not emit <code>#line</code> markers, while the self-hosted compiler does; the two generated C files therefore differ only in <code>#line</code> directives and compile to equivalent programs.</p>
 <p><code>bin/zime</code> handles <code>__check</code>, <code>__ast</code>, <code>__transpile</code>, and delegates <code>build</code>, <code>run</code>, <code>check</code>, and <code>ng</code> to <code>bin/zime-ng</code>.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
-<ul><li><strong><code>No file specified and build.zime not found</code></strong>: pass a file explicitly: <code>zime run main.zime</code> or <code>zime build main.zime</code>.</li><li><strong><code>Unknown target: ...</code></strong>: <code>target</code> accepts only <code>linux</code> and <code>windows</code>.</li><li><strong>Program arguments are not reaching <code>main</code></strong>: separate them with <code>--</code> when running from <code>build.zime</code>: <code>zime run -- --name zime</code>.</li><li><strong><code>Unknown NeiroG mode</code></strong>: valid modes are <code>off</code>, <code>auto</code>, <code>strict</code>.</li><li><strong><code>fopen</code>/<code>malloc</code> results are not cleaned up</strong>: enable <code>ng "auto"</code> or add a contract to <code>ng.contracts</code>; for functions with manual memory management use <code>@ng("off")</code>.</li><li><strong>A string is not freed</strong>: check the paired function in the "Dynamic memory" table.</li><li><strong><code>free</code> warns on <code>str</code></strong>: cast to <code>void*</code>: <code>free((void*)s)</code>.</li><li><strong>A comment <code>--text</code> is parsed as an operator</strong>: leave a space after <code>--</code> or use <code>//</code>.</li><li><strong>A variable named <code>step</code> fails to declare</strong>: <code>step</code> is reserved for <code>for</code> loops; use another name such as <code>stride</code>.</li><li><strong>Windows build basics</strong>: install <code>mingw-w64</code>, set <code>target "windows"</code>, and run the <code>.exe</code> under <code>wine</code>. <code>std/linux</code>, <code>std/fs</code>, and <code>vendor/flib</code> do not build for Windows.</li><li><strong><code>bin/zime-ng</code> is missing</strong>: run <code>make</code> or install with <code>install.sh</code>.</li><li><strong><code>std/windows</code> does not build on Linux</strong>: the module needs MinGW headers and <code>target "windows"</code> or <code>build-windows.sh</code>.</li></ul>
+<ul><li><strong><code>No file specified and build.zime not found</code></strong>: pass a file explicitly: <code>zime run main.zime</code> or <code>zime build main.zime</code>.</li><li><strong><code>Unknown target: ...</code></strong>: <code>target</code> accepts only <code>linux</code>, <code>windows</code> and <code>android</code>.</li><li><strong>Program arguments are not reaching <code>main</code></strong>: separate them with <code>--</code> when running from <code>build.zime</code>: <code>zime run -- --name zime</code>.</li><li><strong><code>Unknown NeiroG mode</code></strong>: valid modes are <code>off</code>, <code>auto</code>, <code>strict</code>.</li><li><strong><code>fopen</code>/<code>malloc</code> results are not cleaned up</strong>: enable <code>ng "auto"</code> or add a contract to <code>ng.contracts</code>; for functions with manual memory management use <code>@ng("off")</code>.</li><li><strong>A string is not freed</strong>: check the paired function in the "Dynamic memory" table.</li><li><strong><code>free</code> warns on <code>str</code></strong>: cast to <code>*void</code>: <code>free((*void)s)</code>.</li><li><strong>Pointer or array type syntax</strong>: Zime writes <code>*T</code> and <code>[N]T</code> in source; the C order (<code>T*</code>, <code>T name[N]</code>) is only used in generated C and C headers.</li><li><strong>Old-style keywords fail to parse</strong>: this release uses <code>func</code>, <code>var</code>, <code>:=</code>, <code>else if</code>, braces, and <code>import c</code>; <code>fn</code>, <code>local</code>, <code>cimport</code>, <code>then</code>/<code>end</code>, and <code>-&gt;</code> are no longer Zime source syntax.</li><li><strong><code>bin/zime-ng</code> is missing</strong>: run <code>make</code> or install with <code>install.sh</code>.</li><li><strong><code>std/windows</code> does not build on Linux</strong>: the module needs MinGW headers and <code>target "windows"</code> or <code>build-windows.sh</code>.</li><li><strong>Windows build basics</strong>: install <code>mingw-w64</code>, set <code>target "windows"</code>, and run the <code>.exe</code> under <code>wine</code>. <code>std/linux</code>, <code>std/fs</code>, and <code>vendor/flib</code> do not build for Windows.</li><li><strong>Android build fails</strong>: install the NDK, set <code>ANDROID_CC</code> to the target Clang wrapper (for example <code>aarch64-linux-android26-clang</code>), and keep <code>target "android"</code> in <code>build.zime</code>. <code>zime run</code> only builds for Android; use <code>adb push</code> to run the binary.</li><li><strong>A missing dependency is reported</strong>: run <code>zime install &lt;path-or-url&gt; --name &lt;name&gt;</code> or add <code>dep "&lt;name&gt;"</code> only after the directory exists under <code>vendor/</code>.</li><li><strong>A C error points at generated code</strong>: the generated file contains <code>#line</code> markers, so most diagnostics show the original <code>.zime</code> line; when in doubt, inspect <code>build/out.c</code> at the line reported by the compiler.</li></ul>
 <h2 id="see-also">See also</h2>
 <ul><li><a href="https://github.com/bulba2280/zime/blob/main/README.md">README (English)</a> | <a href="https://github.com/bulba2280/zime/blob/main/README.ru.md">README (Russian)</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/std">Standard library</a></li><li><a href="https://github.com/bulba2280/zime/tree/main/editors/vscode">VS Code extension</a></li><li><a href="https://github.com/bulba2280/zime/blob/main/LICENSE">MIT license</a></li></ul>
     </article>

@@ -2,11 +2,12 @@
 
 **Languages:** English | [Русский](zime.ru.md)
 
-Zime is a compiled programming language with Lua-flavoured syntax and C23
+Zime is a compiled programming language with a Go-like syntax and C23
 semantics. Source code is transpiled to C and built with the system compiler
-(`gcc`, MinGW). There is no garbage collector, virtual machine, or global
-variables; the programmer manages memory. The built-in NeiroG (NG) ownership
-analyser can insert cleanup for C resources at compile time.
+(`gcc`, MinGW, Android NDK clang). There is no garbage collector, virtual
+machine, or global variables. NeiroG (NG) is the built-in ownership analyser:
+it adds compile-time cleanup for C resources, understands the bundled standard
+library, and can reject double releases in strict mode.
 
 ## Installation
 
@@ -16,14 +17,34 @@ analyser can insert cleanup for C resources at compile time.
 curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh
 ```
 
-The script unpacks the repository into `~/.local/share/zime`, builds the
-compiler (if `make` and `gcc` are available), and creates the symlink
-`~/.local/bin/zime`.
+The installer is release-aware and fully written in English with coloured
+status output. It:
+
+1. detects the OS and CPU architecture;
+2. resolves the latest GitHub release and downloads the matching asset
+   (`zime-<version>-linux-<arch>.tar.gz`) when one exists;
+3. falls back to the tagged source archive, builds it with `make` and
+   `gcc`/`clang`, or uses the `main` branch when no release is available;
+4. installs to `~/.local/share/zime`, or `$PREFIX/opt/zime` on Termux and
+   Android, and links `zime` and `zime-ng` into `~/.local/bin` (or
+   `$PREFIX/bin`).
+
+When stdout is a terminal, the installer can display `assets/zime.png` using
+the kitty graphics protocol, iTerm2/WezTerm inline images, or `chafa`, `viu`
+and `img2sixly` when available. Set `NO_COLOR=1` or `ZIME_NO_IMAGE=1` to
+disable colour or the image.
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 zime run main.zime
 ```
+
+Installer environment variables: `ZIME_VERSION` (release tag, default
+`latest`), `ZIME_INSTALL_DIR`, `ZIME_BIN_DIR`, `ZIME_SOURCE_ONLY=1` to skip
+binary release assets, and `ZIME_REPO` to use a fork. Release assets are built
+by `.github/workflows/release.yml` when a `v*` tag is pushed. On Windows,
+run the installer from MSYS2, Git Bash or WSL and let it build from source;
+native Windows compilation of the compiler is not provided yet.
 
 ### Building from source
 
@@ -51,6 +72,9 @@ make clean
 | `zime run [options] [file.zime] [args...]` | build and run |
 | `zime build [options] [file.zime]` | build only |
 | `zime check [file.zime]` | check syntax and semantics without building |
+| `zime init [--force] [dir]` | create `main.zime` and `build.zime` |
+| `zime install [--force] [--name name] <path-or-url>` | add a dependency under `vendor/` |
+| `zime version` | print the compiler version |
 | `zime ng scan\|show\|verify` | manage NeiroG contracts |
 | `zime __check <file\|->` | internal check; `-` reads stdin |
 | `zime __ast <source> <out.sexpr>` | serialise the AST |
@@ -77,43 +101,44 @@ zime run -- --name zime file.txt
 
 Minimal program:
 
-```lua
+```zime
+package main
+
 import "std/io"
 
-fn main() -> i32 {
+func main() i32 {
     io_println("hello, world")
     return 0
 }
 ```
 
 `main` returns an `i32` exit status; `return 0` means success. `main` may accept
-`argc: i32, argv: str*`.
+`argc i32, argv *str`.
 
 ## Language
 
 ### Comments and literals
 
-Comments have two forms: `--` to end of line and `//` to end of line. Always
-leave a space after `--` (`-- comment`): in an expression, `--name` may be
-parsed as a prefix decrement.
+Comments are `//` to end of line and `/* ... */` for block comments.
 
-```lua
-local dec: i32 = 42
-local hex: i32 = 0xFF
-local bin: i32 = 0b1010
-local oct: i32 = 0755
-local flt: f64 = 1.5e-3
-local chr: char = '\n'
-local text: str = "hello\tworld\n"
+```zime
+var dec i32 = 42
+var hex i32 = 0xFF
+var bin i32 = 0b1010
+var oct i32 = 0755
+var flt f64 = 1.5e-3
+var chr char = '\n'
+var text str = "hello\tworld\n"
 ```
 
 * Integers: decimal with suffixes `u`, `U`, `l`, `L`; hexadecimal with `0x`;
   binary with `0b`; octal with a leading `0`.
 * Floats: `3.14`, `.5`, `1e-5`, suffix `f`.
 * Strings and characters: C escapes (`\n`, `\t`, `\\`, `\"`, `\0`, `\xNN`).
-* Keywords: `local fn if then else elseif while do for to until step return
-  break continue end cimport import struct type declare and or not nil true
-  false`.
+* Keywords: `package import func var if else for range return break continue
+  type struct nil true false`. `c` in `import c "header.h"` is contextual.
+* Literals `nil`, `true`, and `false` have their usual meanings; `nil` is
+  emitted as `nullptr`.
 
 ### Types
 
@@ -128,117 +153,125 @@ local text: str = "hello\tworld\n"
 | `usize` | `size_t` | size in bytes |
 | `void` | `void` | no value |
 
-A pointer is written with a trailing star: `i32*`, `char*`, `void*`, `str*`,
-`Node**`. The null pointer is `nil` (generated as `nullptr`). An array suffix
-goes after the name: `local a: i32[10]`. Array sizes must be constant
-expressions; bounds are not checked.
+Types use Go-like order in Zime source:
+
+* A pointer is written with a leading star: `*i32`, `*char`, `*void`, `*str`,
+  `*Node`, `**char`. The C generator emits trailing stars (`i32*`, `char*`).
+* An array is written with its length before the element type:
+  `[10]i32`, `[64]char`, `[2]*Node`, `[2][3]i32`. The C generator emits C
+  array order (`i32 name[10]`, `Node* name[2]`, `i32 name[2][3]`).
+* Array sizes must be constant expressions; bounds are not checked.
+* The null pointer is `nil` (generated as `nullptr`).
 
 ### Declarations and scope
 
-```lua
-local x: i32 = 10        // type and initializer
-local y = 20             // type inferred
-local buf: char[64]      // uninitialised array
-local p: Node* = nil     // pointer
-local v: Vec2            // struct
+```zime
+var x i32 = 10        // type and initializer
+var y = 20            // type inferred
+var buf [64]char      // uninitialised array
+var p *Node = nil     // pointer
+var v Vec2            // struct
+z := x + y            // short declaration, type inferred
 ```
 
-Without a type, `local` requires an initializer. Arrays cannot be initialised
-with a value list; assign elements by index. There are no globals: state is
-passed through structs and pointers. A local lives until the end of its
-`{ ... }` or `do ... end` block.
+`var` declares a variable. Without a type, an initializer is required. `:=`
+is a short form that declares a variable and infers its type from the
+initializer. Arrays cannot be initialised with a value list; assign elements
+by index. There are no globals: state is passed through structs and pointers.
+A local lives until the end of its `{ ... }` block.
 
 ### Operators
 
 * Arithmetic: `+`, `-`, `*`, `/`, `%`, unary `+` and `-`.
-* Comparison: `<`, `<=`, `>`, `>=`, `==`, `!=`, `~=` (synonym for `!=`).
-* Logical: `&&`/`and`, `||`/`or`, `!`/`not`, with short-circuit evaluation.
+* Comparison: `<`, `<=`, `>`, `>=`, `==`, `!=`.
+* Logical: `&&`, `||`, `!`, with short-circuit evaluation.
 * Bitwise: `&`, `|`, `^`, `~`, `<<`, `>>`.
 * Assignment: `=`, `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`,
   `>>=`, plus prefix and postfix `++`/`--`.
-* Conditional operator: `cond ? a : b`.
-* Casts: `(i32)x`, `(void*)p`, `(str)buf`.
+* Casts: `(i32)x`, `(*void)p`, `(str)buf`.
+* Address and dereference: `&x`, `*p`.
 
 Operator precedence, highest first:
 
 | Precedence | Operators | Associativity |
 | :--- | :--- | :--- |
-| 1 | `()`, `[]`, `.`, `->`, postfix `++`, `--` | left to right |
-| 2 | `!`/`not`, `~`, unary `+`, `-`, `&`, `*`, prefix `++`/`--`, `(type)` | right to left |
+| 1 | `()`, `[]`, `.`, postfix `++`, `--` | left to right |
+| 2 | `!`, `~`, unary `+`, `-`, `&`, `*`, prefix `++`/`--`, `(type)` | right to left |
 | 3 | `*`, `/`, `%` | left to right |
 | 4 | `+`, `-` | left to right |
 | 5 | `<<`, `>>` | left to right |
 | 6 | `<`, `<=`, `>`, `>=` | left to right |
-| 7 | `==`, `!=`, `~=` | left to right |
+| 7 | `==`, `!=` | left to right |
 | 8 | `&` | left to right |
 | 9 | `^` | left to right |
 | 10 | `\|` | left to right |
-| 11 | `&&`, `and` | left to right |
-| 12 | `\|\|`, `or` | left to right |
-| 13 | `?:` | right to left |
-| 14 | `=` and compound assignments | right to left |
+| 11 | `&&` | left to right |
+| 12 | `\|\|` | left to right |
+| 13 | `=` and compound assignments | right to left |
 
-Integer division truncates the fractional part. For `f64`, use `math_fmod` from
-`std/math` for the remainder.
+There is no conditional operator; use `if`/`else`. Integer division truncates
+the fractional part. For `f64`, use `math_fmod` from `std/math` for the
+remainder.
 
 ### Control flow
 
-Blocks may use braces or `then`/`do`/`end` keywords. Do not mix styles in one
-block. Semicolons are optional.
+Blocks use braces only. Newlines or semicolons separate statements.
 
-```lua
+```zime
 if x < 0 {
     io_println("negative")
-} elseif x == 0 {
+} else if x == 0 {
     io_println("zero")
 } else {
     io_println("positive")
 }
 
-while i < 10 {
-    i++
-}
-
-for i = 0 until 10 {
+for i := 0; i < 10; i++ {
     // 0..9
 }
+
+for x > 0 {
+    x--
+}
 ```
 
-`end` style:
+The three loop forms are:
 
-```lua
-if x < 0 then
-    io_println("negative")
-elseif x == 0 then
-    io_println("zero")
-else
-    io_println("positive")
-end
-
-while i < 10 do
-    i++
-end
-
-for i = 0 until 10 do
-    // 0..9
-end
-```
-
-`until` excludes the upper bound; `to` includes it. `step` defaults to 1 and may
-be negative; the loop variable may be typed:
-
-```lua
-for i = 0 to 10 step 2 { ... }
-for i: i32 = 10 to 0 step -1 { ... }
-```
+* `for i := range n { ... }` counts `0, 1, ..., n-1`. The loop variable is an
+  `i32`; `n` is the upper bound checked before each iteration.
+* `for init; condition; post { ... }` is the general C-style loop. `init` may
+  be a `var` declaration, a `:=` declaration, an expression, or empty;
+  `condition` and `post` may be empty.
+* `for condition { ... }` is a while-style loop. `for { ... }` loops forever.
 
 `break` exits the loop, `continue` advances to the next iteration. There is no
-`switch` or `goto`; use `if`/`elseif` or early `return`.
+`switch` or `goto`; use `if`/`else if` or early `return`.
+
+### Function literals
+
+Anonymous functions use `func` with a block body:
+
+```zime
+import "std/io"
+
+func main() i32 {
+    var square = func(x i32) i32 {
+        return x * x
+    }
+    io_println_i32(square(7))
+    return 0
+}
+```
+
+The return type may be omitted for a `void` function literal. Function
+literals are emitted as static C functions and do not capture local
+variables. Declare them with `var` or `:=` so the C type is inferred; Zime
+does not have a declarable function-pointer type.
 
 ### Functions
 
-```lua
-fn clamp_i32(x: i32, lo: i32, hi: i32) -> i32 {
+```zime
+func clamp_i32(x i32, lo i32, hi i32) i32 {
     if x < lo {
         return lo
     }
@@ -249,40 +282,24 @@ fn clamp_i32(x: i32, lo: i32, hi: i32) -> i32 {
 }
 ```
 
-Without `-> type` a function returns `void`. An untyped parameter defaults to
-`i32`, but explicit types are preferable.
-
-To call a function defined later in the same file, declare a prototype:
-
-```lua
-import "std/io"
-
-declare fn add(a: i32, b: i32) -> i32
-
-fn main() -> i32 {
-    io_println_i32(add(19, 23))
-    return 0
-}
-
-fn add(a: i32, b: i32) -> i32 {
-    return a + b
-}
-```
+Without a return type a function returns `void`. Every parameter has a type.
+Functions may be defined in any order: the compiler emits prototypes
+automatically, so no forward declarations are needed.
 
 Arguments are passed by value. To modify a caller's variable, pass its address:
 
-```lua
+```zime
 import "std/io"
 
-fn swap(a: i32*, b: i32*) {
-    local tmp: i32 = *a
+func swap(a *i32, b *i32) {
+    var tmp i32 = *a
     *a = *b
     *b = tmp
 }
 
-fn main() -> i32 {
-    local x: i32 = 1
-    local y: i32 = 2
+func main() i32 {
+    var x i32 = 1
+    var y i32 = 2
     swap(&x, &y)
     io_println_i32(x)
     io_println_i32(y)
@@ -292,66 +309,80 @@ fn main() -> i32 {
 
 ### Modules and imports
 
-`import "path"` includes another `.zime` file; the extension may be omitted. All
-top-level declarations of the imported file become available in the current
-file. Each file is imported once, so repeated and circular imports are safe.
+`import "path"` includes another `.zime` file; the extension may be omitted.
+All top-level declarations of the imported file become available in the
+current file (imports share one flat namespace). Each file is imported once,
+so repeated and circular imports are safe.
 
 Search order:
 
 1. directory of the importing file;
 2. current working directory;
-3. Zime installation directory (`ZIME_HOME` or the directory next to
-   `bin/zime`).
+3. `vendor/` and the project's `vendor/` directory;
+4. Zime installation directory (`ZIME_HOME` or the directory next to
+   `bin/zime`) and its `vendor/`.
+
+A grouped import block is also accepted:
+
+```zime
+import (
+    "std/io"
+    "std/str"
+)
+```
 
 `examples/import/math.zime`:
 
-```lua
-fn add(a: i32, b: i32) -> i32
+```zime
+func add(a i32, b i32) i32 {
     return a + b
-end
+}
 ```
 
 `examples/import/main.zime`:
 
-```lua
+```zime
 import "math"
-cimport "stdio.h"
+import c "stdio.h"
 
-fn main() -> i32
+func main() i32 {
     printf("%d\n", add(2, 3))
     return 0
-end
+}
 ```
 
-`cimport "header.h"` includes a C header (`#include <...>`) and exposes its
+`import c "header.h"` includes a C header (`#include <...>`) and exposes its
 declarations. See "C interoperability".
 
 ### Pointers and arrays
 
 `&` takes an address; `*` dereferences a pointer. In expressions, an array name
-decays to a pointer to its first element; `a[i]` is equivalent to `*(a + i)`.
+decays to a pointer to its first element; `a[i]` is equivalent to
+`*(a + i)`.
 
-```lua
-local x: i32 = 5
-local p: i32* = &x
+```zime
+var x i32 = 5
+var p *i32 = &x
 *p = *p + 1
 
-local nums: i32[4]
+var nums [4]i32
 nums[0] = 10
-fn sum(a: i32*, n: i32) -> i32 {
-    local s: i32 = 0
-    for i = 0 until n {
+
+func sum(a *i32, n i32) i32 {
+    var s i32 = 0
+    for i := 0; i < n; i++ {
         s += *(a + i)
     }
     return s
 }
+
 // call: sum(&nums[0], 4)
 ```
 
-Pointer arithmetic steps by elements of the pointed-to type; pointer difference
-is measured in elements. Pass arrays as `&a[0]`. A declaration such as
-`i32[2][3]` is an array of arrays; for matrices it is often simpler to keep an
-`i32*` and index as `i * cols + j`.
+Pointer arithmetic steps by elements of the pointed-to type; pointer
+difference is measured in elements. Pass arrays as `&a[0]`. A declaration such
+as `[2][3]i32` is a two-dimensional array; for matrices it is often simpler to
+keep an `*i32` and index as `i * cols + j`.
 
 ### Dynamic memory
 
@@ -359,15 +390,15 @@ C functions from `stdlib.h` are available (`malloc`, `calloc`, `realloc`,
 `free`, `memset`). `sizeof` is called like a function: `sizeof(Node)`,
 `sizeof(i32)`.
 
-```lua
-cimport "stdlib.h"
+```zime
+import c "stdlib.h"
 
-fn alloc_ints(n: usize) -> i32* {
-    local a: i32* = (i32*)malloc(n * sizeof(i32))
+func alloc_ints(n usize) *i32 {
+    var a *i32 = (*i32)malloc(n * sizeof(i32))
     if a == nil {
         return nil
     }
-    for i = 0 until (i32)n {
+    for i := 0; i < (i32)n; i++ {
         a[i] = 0
     }
     return a
@@ -383,10 +414,10 @@ Rules:
 * never free the same pointer twice.
 
 `str` is `const char*`, so an explicit cast is needed for `free`:
-`free((void*)s)`.
+`free((*void)s)`.
 
-Standard library functions return heap-allocated strings. Release them with the
-paired function:
+Standard library functions return heap-allocated strings. Release them with
+the paired function:
 
 | Source | Release |
 | :--- | :--- |
@@ -406,48 +437,55 @@ All `*_free` functions safely accept `nil`. Pointers returned by `getenv`
 (`linux_getenv`, `win_getenv`), `linux_error`, and `fs_error` are owned by the
 library and must not be freed.
 
-### Structs
+### Structs and methods
 
-```lua
-struct Vec2 {
-    x: f32
-    y: f32
+```zime
+type Vec2 struct {
+    x f32
+    y f32
 }
 
-fn scale(v: Vec2*, k: f32) {
-    v->x *= k
-    v->y *= k
+func (v *Vec2) scale(k f32) {
+    v.x *= k
+    v.y *= k
+}
+
+func (v Vec2) sum() f32 {
+    return v.x + v.y
 }
 ```
 
-Field access uses `.` for values and `->` for pointers. Structs are passed and
-returned by value; pass large structs by pointer. There are no aggregate
-initializers: assign fields individually or write a constructor.
+Fields may be grouped on one line: `x, y f32`. Field access uses `.` for both
+values and pointers; the compiler inserts `->` in generated C when needed and
+adjusts `&`/`*` for method receivers. Structs are passed and returned by value;
+pass large structs by pointer. There are no aggregate initializers: assign
+fields individually or write a constructor.
 
 Type aliases and forward declarations:
 
-```lua
+```zime
 type Byte = u8
-declare struct Node
+type Node struct
 
-struct Node {
-    value: i32
-    next: Node*
+type Node struct {
+    value i32
+    next *Node
 }
 ```
 
-`declare struct` is required for self-referential structs. There is no `union`
-or bit-field syntax; use C headers and casts when needed.
+The incomplete `type Node struct` declaration is used for self-referential
+structs before the full definition. There is no `union` or bit-field syntax;
+use C headers and casts when needed.
 
 A C struct whose name includes `struct` (for example `struct stat`) is used with
 that prefix:
 
-```lua
-cimport "sys/stat.h"
+```zime
+import c "sys/stat.h"
 
-fn file_size(path: str) -> i64 {
-    local st: struct stat
-    if stat(path, &st) ~= 0 {
+func file_size(path str) i64 {
+    var st struct stat
+    if stat(path, &st) != 0 {
         return -1
     }
     return (i64)st.st_size
@@ -456,12 +494,11 @@ fn file_size(path: str) -> i64 {
 
 ### NeiroG annotations
 
-A function may carry `@ng("off")` or `@ng("auto")` before `fn` or
-`declare fn`:
+A function may carry `@ng("off")` or `@ng("auto")` before `func`:
 
-```lua
+```zime
 @ng("off")
-fn legacy_wrapper(p: void*) -> i32 {
+func legacy_wrapper(p *void) i32 {
     // manual memory management
     return 0
 }
@@ -472,23 +509,24 @@ The annotation is valid only on functions. See "NeiroG".
 ## Standard library
 
 Modules are imported with `import "std/<name>"`. The implementation lives in
-`std/` and is written in Zime.
+`std/` and is written in Zime. Signatures below use Zime types (`*T` for
+pointers).
 
 ### std/io
 
 | Function | Purpose |
 | :--- | :--- |
-| `io_write(s) -> i32` | write a string to stdout, return byte count |
-| `io_print(s)`, `io_println(s)` | print a string without/with newline |
-| `io_eprint(s)`, `io_eprintln(s)` | same to stderr |
-| `io_print_i32`, `io_println_i32`, `io_eprintln_i32` | 32-bit integers |
-| `io_print_i64`, `io_println_i64` | 64-bit integers |
-| `io_print_f64`, `io_println_f64` | floats (`%g`) |
+| `io_write(s str) i32` | write a string to stdout, return byte count |
+| `io_print(s str)`, `io_println(s str)` | print a string without/with newline |
+| `io_eprint(s str)`, `io_eprintln(s str)` | same to stderr |
+| `io_print_i32(x i32)`, `io_println_i32(x i32)`, `io_eprintln_i32(x i32)` | 32-bit integers |
+| `io_print_i64(x i64)`, `io_println_i64(x i64)` | 64-bit integers |
+| `io_print_f64(x f64)`, `io_println_f64(x f64)` | floats (`%g`) |
 | `io_flush()` | flush stdout |
-| `io_read_line() -> str` | line up to `\n`, or `nil` at EOF |
-| `io_read_all() -> str` | all of stdin |
-| `io_prompt(text) -> str` | print a prompt and read a line |
-| `io_free(s)` | free the string |
+| `io_read_line() str` | line up to `\n`, or `nil` at EOF |
+| `io_read_all() str` | all of stdin |
+| `io_prompt(text str) str` | print a prompt and read a line |
+| `io_free(s str)` | free the string |
 
 ### std/fs
 
@@ -496,45 +534,45 @@ The module uses `vendor/flib` and works on Linux.
 
 | Function | Purpose |
 | :--- | :--- |
-| `fs_exists(path) -> bool` | path exists |
-| `fs_is_file(path)`, `fs_is_dir(path)` | object type |
-| `fs_size(path) -> i64` | file size or `-1` |
-| `fs_read(path) -> str` | read a file (`fs_free`) |
-| `fs_write(path, text)`, `fs_append(path, text)` | write/append |
-| `fs_copy(src, dst)`, `fs_move(src, dst)` | copy/move |
-| `fs_remove(path)`, `fs_remove_dir(path)` | remove file/directory |
-| `fs_mkdir(path)`, `fs_mkdir_p(path)` | create directory/parents |
-| `fs_list(path) -> str` | directory listing (`fs_free`) |
-| `fs_error() -> str` | last flib error |
-| `fs_free(text)` | free the string |
+| `fs_exists(path str) bool` | path exists |
+| `fs_is_file(path str) bool`, `fs_is_dir(path str) bool` | object type |
+| `fs_size(path str) i64` | file size or `-1` |
+| `fs_read(path str) str` | read a file (`fs_free`) |
+| `fs_write(path str, text str) bool`, `fs_append(path str, text str) bool` | write/append |
+| `fs_copy(src str, dst str) bool`, `fs_move(src str, dst str) bool` | copy/move |
+| `fs_remove(path str) bool`, `fs_remove_dir(path str) bool` | remove file/directory |
+| `fs_mkdir(path str) bool`, `fs_mkdir_p(path str) bool` | create directory/parents |
+| `fs_list(path str) str` | directory listing (`fs_free`) |
+| `fs_error() str` | last flib error |
+| `fs_free(text str)` | free the string |
 
 ### std/str
 
 | Function | Purpose |
 | :--- | :--- |
-| `str_len(s) -> i32` | length |
-| `str_eq(a, b) -> bool` | equality (handles `nil`) |
-| `str_starts_with(s, p)`, `str_ends_with(s, p)` | prefix/suffix |
-| `str_contains(s, sub)`, `str_index_of(s, sub) -> i32` | substring search |
-| `str_clone(s) -> str` | copy |
-| `str_slice(s, start, stop) -> str` | substring `[start, stop)` |
-| `str_trim(s) -> str` | trim whitespace |
-| `str_to_i32/i64/f64` | parse a number |
-| `str_from_i32/i64/f64` | format a number |
-| `str_free(s)` | free the string |
+| `str_len(s str) i32` | length |
+| `str_eq(a str, b str) bool` | equality (handles `nil`) |
+| `str_starts_with(s str, p str) bool`, `str_ends_with(s str, p str) bool` | prefix/suffix |
+| `str_contains(s str, sub str) bool`, `str_index_of(s str, sub str) i32` | substring search |
+| `str_clone(s str) str` | copy |
+| `str_slice(s str, start i32, stop i32) str` | substring `[start, stop)` |
+| `str_trim(s str) str` | trim whitespace |
+| `str_to_i32(s str) i32`, `str_to_i64(s str) i64`, `str_to_f64(s str) f64` | parse a number |
+| `str_from_i32(x i32) str`, `str_from_i64(x i64) str`, `str_from_f64(x f64) str` | format a number |
+| `str_free(s str)` | free the string |
 
 `StrBuf`:
 
 | Function | Purpose |
 | :--- | :--- |
-| `strbuf_new() -> StrBuf` | create a buffer |
-| `strbuf_reserve(b, extra)` | reserve space |
-| `strbuf_append(b, s)`, `strbuf_append_len(b, s, n)` | append string/chunk |
-| `strbuf_append_char(b, c)` | append a character |
-| `strbuf_clear(b)` | clear |
-| `strbuf_str(b) -> str` | temporary pointer; do not free |
-| `strbuf_finish(b) -> str` | take the string (`str_free`) |
-| `strbuf_free(b)` | free the buffer |
+| `strbuf_new() StrBuf` | create a buffer |
+| `strbuf_reserve(b *StrBuf, extra i32)` | reserve space |
+| `strbuf_append(b *StrBuf, s str)`, `strbuf_append_len(b *StrBuf, s str, n i32)` | append string/chunk |
+| `strbuf_append_char(b *StrBuf, c char)` | append a character |
+| `strbuf_clear(b *StrBuf)` | clear |
+| `strbuf_str(b *StrBuf) str` | temporary pointer; do not free |
+| `strbuf_finish(b *StrBuf) str` | take the string (`str_free`) |
+| `strbuf_free(b *StrBuf)` | free the buffer |
 
 ### std/math
 
@@ -553,27 +591,27 @@ Using the module automatically adds `-lm` to the build.
 
 | Function | Purpose |
 | :--- | :--- |
-| `time_now_s()`, `time_now_ms()` | Unix seconds/milliseconds |
-| `time_monotonic_ms()` | monotonic milliseconds |
-| `time_sleep_ms(ms)`, `time_sleep_s(seconds)` | sleep |
-| `time_format(fmt) -> str` | current time via `strftime` |
-| `time_format_at(ts, fmt)`, `time_format_utc_at(ts, fmt)` | format a timestamp |
-| `time_iso()`, `time_date()` | `YYYY-MM-DD HH:MM:SS` and `YYYY-MM-DD` |
-| `time_free(s)` | free the string |
+| `time_now_s() i64`, `time_now_ms() i64` | Unix seconds/milliseconds |
+| `time_monotonic_ms() i64` | monotonic milliseconds |
+| `time_sleep_ms(ms i32)`, `time_sleep_s(seconds i32)` | sleep |
+| `time_format(fmt str) str` | current time via `strftime` |
+| `time_format_at(ts i64, fmt str) str`, `time_format_utc_at(ts i64, fmt str) str` | format a timestamp |
+| `time_iso() str`, `time_date() str` | `YYYY-MM-DD HH:MM:SS` and `YYYY-MM-DD` |
+| `time_free(s str)` | free the string |
 
 ### std/args
 
 | Function | Purpose |
 | :--- | :--- |
-| `args_new(argc, argv) -> Args` | create the parser |
-| `args_free(a)` | free bookkeeping data |
-| `args_program(a) -> str` | program name |
-| `args_count(a) -> i32` | argument count without program name |
-| `args_raw(a, index) -> str` | argument by index |
-| `args_flag(a, name) -> bool` | flag present (`-v`) |
-| `args_option(a, name, fallback) -> str` | value of `--name val` or `--name=val` |
-| `args_option_i32/i64/f64(a, name, fallback)` | numeric options |
-| `args_positional_count(a)`, `args_positional(a, index)` | positional arguments |
+| `args_new(argc i32, argv *str) Args` | create the parser |
+| `args_free(a *Args)` | free bookkeeping data |
+| `args_program(a *Args) str` | program name |
+| `args_count(a *Args) i32` | argument count without program name |
+| `args_raw(a *Args, index i32) str` | argument by index |
+| `args_flag(a *Args, name str) bool` | flag present (`-v`) |
+| `args_option(a *Args, name str, fallback str) str` | value of `--name val` or `--name=val` |
+| `args_option_i32`, `args_option_i64`, `args_option_f64` | numeric options |
+| `args_positional_count(a *Args) i32`, `args_positional(a *Args, index i32) str` | positional arguments |
 
 Used options and flags are excluded from positional arguments:
 `args_positional` returns the remaining words that do not start with `-`.
@@ -600,14 +638,14 @@ Thin POSIX wrappers:
   `linux_execvp_wait`, `linux_shell`, `linux_shell_async`, `linux_wait_pid`,
   `linux_capture`.
 
-`linux_capture(command)` runs a shell command and reads its stdout and stderr
-concurrently, returning a `LinuxRun`:
+`linux_capture(command str)` runs a shell command and reads its stdout and
+stderr concurrently, returning a `LinuxRun`:
 
-```lua
-struct LinuxRun {
-    exit_code: i32
-    stdout: str
-    stderr: str
+```zime
+type LinuxRun struct {
+    exit_code i32
+    stdout str
+    stderr str
 }
 ```
 
@@ -648,20 +686,210 @@ of `win_capture`.
 Internal neural classifier for `bin/zime-ng`; not used directly by programs.
 Weights live in `std/neural_ng.weights`.
 
+### std/json
+
+A strict JSON parser and serializer with a small DOM. `Json` nodes have a
+`kind`, and `json_type(j)` returns `"null"`, `"bool"`, `"number"`, `"string"`,
+`"array"`, `"object"` or `"null"` for `nil`.
+
+| Function | Purpose |
+| :--- | :--- |
+| `json_parse(text str) *Json` | parse a complete JSON document, `nil` on error |
+| `json_parse_ex(text str, err *char, err_size i32) *Json` | parse and write `line N column M: ...` to `err` |
+| `json_stringify(j *Json) str` | serialize a tree (release with `free`) |
+| `json_free(j *Json)` | release a tree and all children |
+| `json_type(j *Json) str` | type name |
+| `json_get(object *Json, key str) *Json` | borrowed member lookup |
+| `json_get_index(array *Json, index i32) *Json` | borrowed element lookup |
+| `json_new_null() *Json`, `json_new_bool(v bool) *Json`, `json_new_number(v f64) *Json` | scalar constructors |
+| `json_new_string(s str) *Json`, `json_new_array() *Json`, `json_new_object() *Json` | constructors |
+| `json_array_push(array *Json, value *Json) bool` | append, taking ownership of `value` |
+| `json_object_set(object *Json, key str, value *Json) bool` | insert or replace, taking ownership of `value` |
+| `json_object_index(object *Json, key str) i32` | member index or `-1` |
+
+The parser handles RFC 8259 escapes, `\uXXXX` and surrogate pairs, rejects
+trailing input, raw control characters and invalid numbers, and limits nesting
+to 128 levels so hostile input cannot exhaust the C stack. Duplicate object keys
+keep the last value. The parser allocates each node and string separately;
+`json_free` releases the whole tree. `json_array_push` and `json_object_set`
+always take ownership of `value`: on failure they release it themselves, so do
+not free it again. NG marks the value argument of both functions as a sink and
+cancels automatic cleanup after the call. NG knows `json_parse`, `json_parse_ex`
+and the `json_new_*` family as allocations released by `json_free`.
+
+```zime
+import "std/io"
+import "std/json"
+
+func main() i32 {
+    var err [128]char
+    var root *Json = json_parse_ex("{\"name\":\"zime\",\"items\":[1,2]}", &err[0], 128)
+    if root == nil {
+        io_eprintln((str)&err[0])
+        return 1
+    }
+    io_println(json_get(root, "name").string)
+    var text str = json_stringify(root)
+    io_println(text)
+    free((*void)text)
+    json_free(root)
+    return 0
+}
+```
+
+### std/browser
+
+Helpers for opening URLs and handling browser-facing strings. All string
+results are heap copies and can be released with `browser_free` (or `free`).
+
+| Function | Purpose |
+| :--- | :--- |
+| `browser_open(url str) bool` | open a URL in the default browser (`xdg-open`, `termux-open`, `open`, or `cmd /C start`) |
+| `browser_open_file(path str) bool` | open a local file through `browser_open` |
+| `browser_url_encode(text str) str` | percent-encode a query component |
+| `browser_url_decode(text str) str` | decode `%XX` and `+` |
+| `browser_html_escape(text str) str` | escape `&`, `<`, `>`, `"`, `'` |
+| `browser_query_value(url str, key str) str` | decoded value of a query parameter, or `nil` |
+| `browser_free(text str)` | free a returned string |
+
+`browser_open` single-quotes the URL on POSIX systems and rejects quotes,
+newlines and `%` on Windows before calling `system`. The function starts the
+browser asynchronously where possible and reports whether the launch command
+was accepted; it does not wait for the browser to load the page.
+
+### std/path
+
+Portable path string helpers. Returned strings are heap copies; release them
+with `path_free` (which calls `free`).
+
+| Function | Purpose |
+| :--- | :--- |
+| `path_join(a str, b str) str` | join components with `/`, keeping an absolute `b` |
+| `path_basename(p str) str` | final component |
+| `path_dirname(p str) str` | parent directory |
+| `path_extension(p str) str` | extension including the dot |
+| `path_stem(p str) str` | basename without extension |
+| `path_normalize(p str) str` | collapse `.`, `..` and repeated separators |
+| `path_is_absolute(p str) bool` | leading `/` or `C:/`/`C:\` |
+| `path_free(s str)` | release a returned string |
+
+Both `/` and `\` are treated as separators by the lexical helpers. NG treats
+the allocating functions as `free`-managed.
+
+### std/env
+
+Environment and working-directory helpers. `env_get` returns a pointer owned
+by the C environment; do not free it. `env_cwd` returns a heap string released
+with `env_free`. `env_home` returns `HOME` or `USERPROFILE` without copying.
+
+| Function | Purpose |
+| :--- | :--- |
+| `env_get(name str) str` | read a variable, `nil` when missing |
+| `env_has(name str) bool` | check whether a variable exists |
+| `env_set(name str, value str) bool` | set/overwrite (on Windows via `_putenv_s`) |
+| `env_unset(name str) bool` | remove a variable |
+| `env_cwd() str`, `env_chdir(path str) bool` | working directory |
+| `env_home() str` | home directory |
+| `env_free(s str)` | release `env_cwd` |
+
+### std/collections
+
+Small dynamic containers with explicit lifetimes:
+
+* `IntVec`: `intvec_init`, `intvec_free`, `intvec_push`, `intvec_get`,
+  `intvec_set`, `intvec_contains`;
+* `StrVec`: `strvec_init`, `strvec_free`, `strvec_push`, `strvec_get`,
+  `strvec_contains`, `strvec_join` (returns a heap string);
+* `StrMap`: `strmap_init`, `strmap_free`, `strmap_put`, `strmap_get`,
+  `strmap_has` (open-addressing string map; keys and values are copied).
+
+```zime
+import "std/collections"
+
+func main() i32 {
+    var words StrVec
+    strvec_init(&words)
+    strvec_push(&words, "zime")
+    strvec_push(&words, "ng")
+    var joined str = strvec_join(&words, ", ")
+    // use joined, then release with free((*void)joined)
+    free((*void)joined)
+    strvec_free(&words)
+    return 0
+}
+```
+
+`intvec_get` returns `0` and `strvec_get` returns `nil` for an out-of-range
+index. `strvec_push` copies the string, `strvec_free` releases all copies, and
+`strmap_free` releases all keys and values.
+
 ## Building
+
+### Projects and dependencies
+
+`zime init` creates a ready-to-build project:
+
+```bash
+zime init myapp
+cd myapp
+zime build
+zime run
+```
+
+It writes `main.zime` with a `Hello from Zime` entry point and a `build.zime`
+with `entry "main.zime"`, `out "build/app"`, `version "0.1.0"`, `target
+"linux"`, `std "c23"` and `ng "auto"`. Existing files are protected unless
+`--force` is passed.
+
+`zime install` adds a local directory or Git repository as a project
+dependency:
+
+```bash
+zime install ../mylib
+zime install https://github.com/example/mylib.git --name mylib
+```
+
+Files are copied or cloned into `vendor/<name>`, and `dep "<name>"` is
+appended to `build.zime`. Remote Git installs use `--depth 1`; a `--force` flag
+replaces an existing `vendor/<name>`. The name must be a plain directory name
+(letters, digits, `_`, `-`, `.`; `..` is rejected).
+
+During `zime build` each declared dependency is checked for existence. If it
+has `include/`, that directory is added as `-Ivendor/<name>/include`; `.c` files
+under the dependency (up to two directory levels, skipping `build`, `tests`,
+`examples` and hidden directories) are compiled automatically. Zime modules in
+a dependency can be imported as `import "<name>/<file>"`: the importer's
+directory, the current directory and `vendor/` are searched.
+
+```text
+# build.zime
+entry       "main.zime"
+out         "build/app"
+dep         "mylib"
+prebuild    "sh tools/generate.sh"
+postbuild   "sh tools/sign.sh"
+```
+
+`prebuild` (alias `script`) runs before code generation; `postbuild` runs after
+the C compiler succeeds. Both receive the shell command exactly as written.
 
 ### build.zime
 
 `zime build` reads `build.zime` from the current directory. The format is
-`key "value"` lines; comments start with `--`.
+`key "value"` lines; comments start with `#` (or `//`).
 
 | Directive | Purpose | Default |
 | :--- | :--- | :--- |
 | `entry` | main `.zime` file | `main.zime` |
 | `out` | output binary | `build/zime_out` |
-| `target` | `linux` or `windows` | `linux` |
-| `compiler`, `cc` | C compiler | `gcc`; `x86_64-w64-mingw32-gcc` for `windows` |
+| `version` | project version string | `0.1.0` |
+| `description` | project description | - |
+| `target` | `linux`, `windows` or `android` | `linux` |
+| `compiler`, `cc` | C compiler | `gcc`; `x86_64-w64-mingw32-gcc` for `windows`; `ANDROID_CC` or `aarch64-linux-android-clang` for `android` |
 | `std` | C standard | `c23` |
+| `dep`, `dependency` | dependency installed under `vendor/` | - |
+| `prebuild`, `script` | shell command run before the build | - |
+| `postbuild` | shell command run after a successful build | - |
 | `include` | `-I` path | - |
 | `csrc` | extra `.c` file | - |
 | `lib` | static library | - |
@@ -672,23 +900,25 @@ Weights live in `std/neural_ng.weights`.
 | `pkgconfig` | `pkg-config` command | `pkg-config` |
 | `ng` | NeiroG mode: `off`, `auto`, `strict` | `off` |
 
-`include`, `csrc`, `lib`, `define`, `flag`, `cflag`, `ldflag`, and `pkg` may be
-repeated. Unknown keys are ignored; an invalid `target` stops the build:
+`include`, `csrc`, `dep`, `lib`, `define`, `flag`, `cflag`, `ldflag`, and
+`pkg` may be repeated. Unknown keys are ignored; an invalid `target` stops the
+build:
 
 ```text
-Unknown target: plan9 (expected linux or windows)
+Unknown target: plan9 (expected linux, windows or android)
 ```
 
 Compiler argument order: compiler, `-std=...`, `-static` for Windows,
-`build/out.c`, `csrc`, `-I`, `-D`, `flag`, `lib`, `pkg-config --cflags --libs`
-output, `ldflag`, `-o out`. If the generated code includes `flib.h` and no
-paths were set, the `vendor/flib` include path and `libflib.a` are added
-automatically; `math.h` causes `-lm` to be appended.
+`-fPIE` for Android, `build/out.c`, `csrc` (including discovered dependency
+sources), `-I`, `-D`, `flag`, `lib`, `pkg-config --cflags --libs` output,
+`ldflag`, `-pie` for Android, `-o out`. If the generated code includes
+`flib.h` and no paths were set, the `vendor/flib` include path and
+`libflib.a` are added automatically; `math.h` causes `-lm` to be appended.
 
 Example `build.zime`:
 
-```lua
--- Example project configuration.
+```text
+# Example project configuration.
 entry    "main.zime"
 out      "build/app"
 target   "linux"
@@ -698,9 +928,10 @@ include  "vendor/flib/include"
 lib      "vendor/flib/lib/libflib.a"
 flag     "-O2"
 ng       "off"
--- For a Windows cross-build use:
--- target   "windows"
--- compiler "x86_64-w64-mingw32-gcc"
+# For a Windows cross-build use:
+# target   "windows"
+# compiler "x86_64-w64-mingw32-gcc"
+# For Android use target "android" and optionally ANDROID_CC.
 ```
 
 ### Windows cross-compilation
@@ -713,7 +944,7 @@ sudo apt install mingw-w64
 
 Set `target "windows"` in `build.zime`:
 
-```lua
+```text
 entry  "main.zime"
 out    "build/app"
 target "windows"
@@ -731,9 +962,11 @@ For `target "windows"` the builder:
 * appends `.exe` to `out`.
 
 Override the compiler explicitly, for example
-`compiler "i686-w64-mingw32-gcc"` for 32-bit Windows. `zime run` for a Windows
-target only builds the binary and prints
-`Windows target built: ... (run it with wine)`.
+`compiler "i686-w64-mingw32-gcc"` for 32-bit Windows. This path requires
+MinGW-w64 on the build host and is not exercised by the default Linux build.
+`zime run` for a Windows target only builds the binary, prints
+`Windows target built: ... (run it with wine)` and returns status 1 because
+nothing was executed.
 
 Without `build.zime`, use the standalone helper:
 
@@ -749,78 +982,102 @@ name.
 
 Example Windows program:
 
-```lua
+```zime
 import "std/io"
 import "std/windows"
 
-fn main() -> i32 {
-    local u: WinUname = win_uname()
+func main() i32 {
+    var u WinUname = win_uname()
     io_print("machine: ")
     io_println(u.machine)
     io_print("cpus: ")
     io_println_i32(win_cpu_count())
     win_uname_free(&u)
 
-    local r: WinRun = win_capture("echo hello")
+    var r WinRun = win_capture("echo hello")
     io_print(r.out_text)
-    local code: i32 = r.exit_code
+    var code i32 = r.exit_code
     win_run_free(&r)
     return code
 }
 ```
 
+### Android cross-compilation
+
+Android support uses the NDK Clang driver. Set `target "android"` in
+`build.zime` and point `ANDROID_CC` at an NDK compiler, or put
+`aarch64-linux-android-clang` on `PATH`:
+
+```bash
+export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.0.12077973"
+export ANDROID_CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+zime build
+adb push build/app /data/local/tmp/zime-app
+adb shell chmod +x /data/local/tmp/zime-app
+adb shell /data/local/tmp/zime-app
+```
+
+The Android target adds `-fPIE` and `-pie` unless those flags are already
+set. This path requires an Android NDK on the build host and is not exercised
+by the default Linux build. `zime run` builds the binary, prints an `adb` hint instead of trying to
+execute an ARM binary on the build host, and returns status 1 because nothing
+was executed. Pure Zime programs and C dependencies that compile with Bionic
+work with this path; `std/linux`, `std/fs` and `vendor/flib` still target
+desktop Linux and are not part of the Android support yet.
+
 ## C interoperability
 
-`cimport "stdio.h"` inserts `#include <stdio.h>` into the generated C and
+`import c "stdio.h"` inserts `#include <stdio.h>` into the generated C and
 exposes the header's declarations. For Zime standard library functions,
-`import "std/..."` is normally enough; `cimport` is for the C API and
+`import "std/..."` is normally enough; `import c` is for the C API and
 third-party libraries.
 
 | Zime | C23 | Use |
 | :--- | :--- | :--- |
 | `str` | `const char*` | strings and literals |
-| `char*` | `char*` | mutable buffers (`malloc`, `fgets`) |
-| `void*` | `void*` | `malloc`, `free`, `memcpy`, `memset` |
+| `*char` | `char*` | mutable buffers (`malloc`, `fgets`) |
+| `*void` | `void*` | `malloc`, `free`, `memcpy`, `memset` |
 | `usize` | `size_t` | sizes in bytes |
 | `struct stat` | `struct stat` | C structs without `typedef` |
-| `FILE*` | `FILE*` | `fopen`, `fgets`, `fclose` |
+| `*FILE` | `FILE*` | `fopen`, `fgets`, `fclose` |
 
 Common cases:
 
-* `free((void*)s)`: casting `str` (`const char*`) to `void*` avoids a compiler
+* `free((*void)s)`: casting `str` (`const char*`) to `*void` avoids a compiler
   warning.
 * `malloc((usize)n)`: cast the size to `usize` and the result to the desired
-  pointer type.
-* In variadic functions (`execl(..., (char*)nil)`), cast `nil` to the required
+  pointer type, for example `var p *char = (*char)malloc(...)`.
+* In variadic functions (`execl(..., (*char)nil)`), cast `nil` to the required
   pointer type.
 * For arrays, pass the address of the first element: `pipe(&fds[0])`.
-* For `printf` with 64-bit integers, cast to `(long long)` and use `%lld`.
-* After `cimport "errno.h"`, `errno` is read as a variable;
+* For `printf` with 64-bit integers, cast to `(i64)` or `(long long)` and use
+  `%lld`.
+* After `import c "errno.h"`, `errno` is read as a variable;
   `strerror(errno)` returns the error text.
 
 Reading the first line of a file through the C API:
 
-```lua
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "errno.h"
+```zime
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "errno.h"
 
-fn read_first_line(path: str) -> str {
-    local f: FILE* = fopen(path, "r")
+func read_first_line(path str) str {
+    var f *FILE = fopen(path, "r")
     if f == nil {
         fprintf(stderr, "open %s: %s\n", path, strerror(errno))
         return nil
     }
 
-    local buf: char* = (char*)malloc((usize)512)
+    var buf *char = (*char)malloc((usize)512)
     if buf == nil {
         fclose(f)
         return nil
     }
 
     if fgets(buf, 512, f) == nil {
-        free(buf)
+        free((*void)buf)
         fclose(f)
         return nil
     }
@@ -829,11 +1086,11 @@ fn read_first_line(path: str) -> str {
     return (str)buf
 }
 
-fn main() -> i32 {
-    local line: str = read_first_line("data.txt")
-    if line ~= nil {
+func main() i32 {
+    var line str = read_first_line("data.txt")
+    if line != nil {
         printf("%s", line)
-        free((void*)line)
+        free((*void)line)
     }
     return 0
 }
@@ -841,39 +1098,55 @@ fn main() -> i32 {
 
 ## NeiroG
 
-NeiroG (NG) is an ownership analyser for C APIs. It does not change the runtime
-or add a garbage collector. At compile time NG:
+NeiroG (NG) is the ownership and cleanup engine of Zime. It does not change
+the runtime or add a garbage collector: it makes C resource cleanup safe and
+mostly automatic at compile time. NG is enabled with `ng "auto"` or
+`ng "strict"` in `build.zime`, or with `--ng=auto|strict` on the command line.
+At compile time NG:
 
-1. scans C headers from `include` and `pkg` and builds function contracts;
-2. saves the contracts in `ng.contracts`;
-3. analyses the AST and builds a cleanup plan in `build/ng/plan.txt`;
-4. the code generator adds `__attribute__((cleanup(...)))` to local variables.
+1. scans C headers from `include`, `pkg` and dependency directories and builds
+   function contracts;
+2. merges built-in contracts for C/POSIX APIs, GLib/GTK/Cairo/JavaScriptCore,
+   and the bundled `std/json`, `std/path`, `std/env`, `std/browser`,
+   `std/str`, `std/io` and `std/collections` helpers;
+3. saves the contracts in `ng.contracts`;
+4. analyses the AST, tracks ownership transfer and builds a cleanup plan in
+   `build/ng/plan.txt`;
+5. the code generator adds `__attribute__((cleanup(...)))` to local variables
+   and disables double cleanup after ownership transfer;
+6. in `strict` mode NG rejects a second release of the same owned local.
+
+In short, a local variable holding a resource from a known producer is cleaned
+up on every exit path of the block, including early returns. Passing the
+variable to `free`, `fclose`, `json_free` or another consumer cancels the
+automatic cleanup and is treated as an explicit release.
 
 ### Modes
 
 | Mode | Behaviour |
 | :--- | :--- |
 | `off` | NG disabled (default) |
-| `auto` | scan headers, analyse, insert cleanup |
-| `strict` | same as `auto`, but a contract conflict stops the build |
+| `auto` | scan headers, analyse, insert cleanup; explicit releases disable cleanup |
+| `strict` | same as `auto`, plus conflict and double-release checks stop the build |
 
 Set the mode with `ng "..."` in `build.zime` or `--ng=...` on the command line.
 Exclude a function from analysis:
 
-```lua
+```zime
 @ng("off")
-fn legacy_wrapper(p: void*) -> i32 {
+func legacy_wrapper(p *void) i32 {
     return 0
 }
 ```
 
 Strings `"off"` and `"auto"` are supported; the annotation goes only before a
-function or prototype.
+function. Functions without a return type omit the return annotation.
 
 ### Contracts
 
 `ng.contracts` is a text file. Comments start with `#`; cache metadata is
-written as `# meta ...`.
+written as `# meta ...`. The `->` in this file format is part of the contract
+syntax, not Zime source code.
 
 ```text
 malloc = alloc -> free, nullable
@@ -896,6 +1169,16 @@ strstr = returns_borrowed, borrows(0)
 Several rules for one function are comma-separated. `nullable` may be combined
 with `returns_borrowed`/`borrows`/`sinks` for functions that may return `nil`.
 Rules can be appended by hand; NG loads them on the next run.
+
+Built-in allocations include the `malloc`/`calloc`/`realloc` family,
+`strdup`/`strndup`, `fopen`/`popen`/`opendir`/`dlopen`, the GLib and Cairo
+constructors, and the bundled library functions. For example `path_join`,
+`str_clone`, `time_iso`, `browser_url_encode` and `json_stringify` are released
+with `free`; `json_parse`, `json_parse_ex` and `json_new_*` are released with
+`json_free`. A local such as `var p str = path_join("a", "b")` gets automatic
+cleanup in `auto` mode, and `path_free(p)` or `free((*void)p)` cancels it.
+Calling a consumer twice on the same local is reported as
+`NeiroG strict: '<name>' is released more than once`.
 
 ### Commands and cache
 
@@ -944,6 +1227,10 @@ The network runs only during analysis and never enters generated C.
   and `sinks` are handled carefully to avoid double frees.
 * Automatic cleanup targets local pointer variables. Arrays, cyclic structures,
   and ownership inside structs are not analysed deeply.
+* Use-after-release that does not pass the value to another consumer is not
+  detected by the current strict pass; ASan/LSan remain useful for that.
+* Function literals are analysed as generated C functions; resource ownership
+  across a function-literal boundary is not tracked.
 * If a function manages memory itself, disable analysis with `@ng("off")` or
   use `ng "off"` for the project.
 
@@ -1005,7 +1292,7 @@ int demo_buf_sum(const DemoBuf *buf) {
 
 `examples/ng/build.zime`:
 
-```lua
+```text
 entry   "main.zime"
 out     "build/ng_demo"
 include "include"
@@ -1015,13 +1302,13 @@ ng      "auto"
 
 `examples/ng/main.zime`:
 
-```lua
-cimport "stdio.h"
-cimport "demo_buf.h"
+```zime
+import c "stdio.h"
+import c "demo_buf.h"
 
--- NG inserts demo_buf_free automatically on every exit path.
-fn report(a: i32, b: i32) -> i32 {
-    local buf: DemoBuf* = demo_buf_new(a, b)
+// NG inserts demo_buf_free automatically on every exit path.
+func report(a i32, b i32) i32 {
+    var buf *DemoBuf = demo_buf_new(a, b)
     if buf == nil {
         printf("allocation failed\n")
         return 1
@@ -1034,7 +1321,7 @@ fn report(a: i32, b: i32) -> i32 {
     return 0
 }
 
-fn main() -> i32 {
+func main() i32 {
     report(5, 10)
     report(-1, 7)
     return 0
@@ -1109,13 +1396,15 @@ compiler, toolchain and standard library sources.
 
 Complete source of `examples/linux/main.zime`:
 
-```lua
+```zime
+package main
+
 import "std/args"
 import "std/io"
 import "std/linux"
 import "std/str"
 
-fn print_kv(key: str, value: str) {
+func print_kv(key str, value str) {
     io_print(key)
     io_print(": ")
     if value == nil {
@@ -1125,13 +1414,13 @@ fn print_kv(key: str, value: str) {
     }
 }
 
-fn main(argc: i32, argv: str*) -> i32 {
-    local a: Args = args_new(argc, argv)
-    local show_env: bool = args_flag(&a, "-e")
-    local command: str = args_option(&a, "--run", nil)
-    local env_name: str = args_positional(&a, 0)
+func main(argc i32, argv *str) i32 {
+    var a Args = args_new(argc, argv)
+    var show_env bool = args_flag(&a, "-e")
+    var command str = args_option(&a, "--run", nil)
+    var env_name str = args_positional(&a, 0)
 
-    local u: LinuxUname = linux_uname()
+    var u LinuxUname = linux_uname()
     print_kv("sysname", u.sysname)
     print_kv("hostname", u.hostname)
     print_kv("release", u.release)
@@ -1143,7 +1432,7 @@ fn main(argc: i32, argv: str*) -> i32 {
     io_print("cpus: ")
     io_println_i32(linux_cpu_count())
 
-    local cwd: str = linux_cwd()
+    var cwd str = linux_cwd()
     print_kv("cwd", cwd)
     linux_free(cwd)
 
@@ -1155,7 +1444,7 @@ fn main(argc: i32, argv: str*) -> i32 {
     }
 
     if command != nil {
-        local result: LinuxRun = linux_capture(command)
+        var result LinuxRun = linux_capture(command)
         io_print("exit: ")
         io_println_i32(result.exit_code)
         if result.stdout != nil && str_len(result.stdout) > 0 {
@@ -1166,7 +1455,7 @@ fn main(argc: i32, argv: str*) -> i32 {
             io_println("stderr:")
             io_print(result.stderr)
         }
-        local code: i32 = result.exit_code
+        var code i32 = result.exit_code
         linux_run_free(&result)
         args_free(&a)
         return code
@@ -1185,85 +1474,87 @@ zime run main.zime --run "uname -a"
 
 ### examples/zfetch
 
-`examples/zfetch/main.zime` uses `cimport` with the `flib` library, pointer
+`examples/zfetch/main.zime` uses `import c` with the `flib` library, pointer
 arithmetic, and explicit memory release:
 
-```lua
-cimport "stdio.h"
-cimport "stdlib.h"
-cimport "string.h"
-cimport "flib.h"
+```zime
+package main
 
-fn print_os()
-    if file_Exists("/etc/os-release") then
-        local data: str = read_File("/etc/os-release")
-        if data ~= nil then
-            local p: str = strstr(data, "PRETTY_NAME=")
-            if p ~= nil then
-                local start: str = p + 12
-                local endp: str = strchr(start, '\n')
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "flib.h"
+
+func print_os() {
+    if file_Exists("/etc/os-release") {
+        var data str = read_File("/etc/os-release")
+        if data != nil {
+            var p str = strstr(data, "PRETTY_NAME=")
+            if p != nil {
+                var start str = p + 12
+                var endp str = strchr(start, '\n')
                 printf("OS     : ")
-                if endp ~= nil then
-                    printf("%.*s\n", (int)(endp - start), start)
-                else
+                if endp != nil {
+                    printf("%.*s\n", (i32)(endp - start), start)
+                } else {
                     printf("%s\n", start)
-                end
-            else
+                }
+            } else {
                 printf("OS     : Linux\n")
-            end
-            free((void*)data)
-        end
-    else
+            }
+            free((*void)data)
+        }
+    } else {
         printf("OS     : Unknown\n")
-    end
-end
+    }
+}
 
-fn print_uptime()
-    if file_Exists("/proc/uptime") then
-        local data: str = read_File("/proc/uptime")
-        if data ~= nil then
-            local secs: i32 = atoi(data)
-            local hours: i32 = secs / 3600
-            local mins: i32 = (secs - hours * 3600) / 60
+func print_uptime() {
+    if file_Exists("/proc/uptime") {
+        var data str = read_File("/proc/uptime")
+        if data != nil {
+            var secs i32 = atoi(data)
+            var hours i32 = secs / 3600
+            var mins i32 = (secs - hours * 3600) / 60
             printf("Uptime : %dh %dm\n", hours, mins)
-            free((void*)data)
-        end
-    end
-end
+            free((*void)data)
+        }
+    }
+}
 
-fn main() -> i32
-    local user: str = getenv("USER")
-    local shell: str = getenv("SHELL")
-    local term: str = getenv("TERM")
+func main() i32 {
+    var user str = getenv("USER")
+    var shell str = getenv("SHELL")
+    var term str = getenv("TERM")
 
     printf("\n")
     printf("   ______     ")
-    if user ~= nil then
+    if user != nil {
         printf("%s\n", user)
-    else
+    } else {
         printf("user\n")
-    end
+    }
     printf("  |___  /     -----------\n")
     printf("     / /      ")
     print_os()
     printf("    / /__     ")
     print_uptime()
     printf("   /_____|    ")
-    if shell ~= nil then
+    if shell != nil {
         printf("Shell  : %s\n", shell)
-    else
+    } else {
         printf("Shell  : unknown\n")
-    end
+    }
     printf("              ")
-    if term ~= nil then
+    if term != nil {
         printf("Term   : %s\n", term)
-    else
+    } else {
         printf("Term   : unknown\n")
-    end
+    }
     printf("\n")
 
     return 0
-end
+}
 ```
 
 ```bash
@@ -1303,11 +1594,19 @@ src/ng/               self-hosted build and NG front end
   ast.zime            S-expression AST parser
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
+  project.zime        zime init, zime install and zime version
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 
 bootstrap/            C seed compiler (stage 0 only)
 std/                  standard library in Zime
+  json.zime           JSON parser and serializer
+  browser.zime        URL and browser helpers
+  path.zime           path helpers
+  env.zime            environment helpers
+  collections.zime    IntVec, StrVec and StrMap
+editors/vscode/       VS Code extension and standalone lsp-server.js
+.github/workflows/    documentation deploy and release packaging
 bin/                  built zime and zime-ng binaries
 ```
 
@@ -1317,8 +1616,10 @@ Program pipeline:
 2. `src/parser.zime` builds the AST and expands `import`.
 3. With NG enabled, `bin/zime-ng` runs `zime __ast`, scans contracts, analyses
    the AST, and writes `build/ng/plan.txt`.
-4. `src/codegen.zime` emits `build/out.c`, applying the NG plan.
-5. The selected C compiler builds `build/out.c` and `csrc` into `out`.
+4. `src/codegen.zime` emits `build/out.c`, applying the NG plan and writing
+   `#line` directives so C compiler errors point back to the `.zime` source.
+5. The selected C compiler builds `build/out.c`, explicit `csrc`, discovered
+   dependency sources and extra libraries into `out`.
 
 Bootstrap build (`make`):
 
@@ -1333,8 +1634,12 @@ Self-hosting check:
 ```bash
 make
 ./bin/zime __transpile src/main.zime build/self.c
-diff build/zime_main_gen.c build/self.c
+diff -u build/zime_main_gen.c build/self.c
 ```
+
+The compiler produced by the C seed does not emit `#line` markers, while the
+self-hosted compiler does; the two generated C files therefore differ only in
+`#line` directives and compile to equivalent programs.
 
 `bin/zime` handles `__check`, `__ast`, `__transpile`, and delegates `build`,
 `run`, `check`, and `ng` to `bin/zime-ng`.
@@ -1343,7 +1648,8 @@ diff build/zime_main_gen.c build/self.c
 
 * **`No file specified and build.zime not found`**: pass a file explicitly:
   `zime run main.zime` or `zime build main.zime`.
-* **`Unknown target: ...`**: `target` accepts only `linux` and `windows`.
+* **`Unknown target: ...`**: `target` accepts only `linux`, `windows` and
+  `android`.
 * **Program arguments are not reaching `main`**: separate them with `--` when
   running from `build.zime`: `zime run -- --name zime`.
 * **`Unknown NeiroG mode`**: valid modes are `off`, `auto`, `strict`.
@@ -1352,17 +1658,28 @@ diff build/zime_main_gen.c build/self.c
   `@ng("off")`.
 * **A string is not freed**: check the paired function in the "Dynamic memory"
   table.
-* **`free` warns on `str`**: cast to `void*`: `free((void*)s)`.
-* **A comment `--text` is parsed as an operator**: leave a space after `--` or
-  use `//`.
-* **A variable named `step` fails to declare**: `step` is reserved for `for`
-  loops; use another name such as `stride`.
-* **Windows build basics**: install `mingw-w64`, set `target "windows"`, and
-  run the `.exe` under `wine`. `std/linux`, `std/fs`, and `vendor/flib` do not
-  build for Windows.
+* **`free` warns on `str`**: cast to `*void`: `free((*void)s)`.
+* **Pointer or array type syntax**: Zime writes `*T` and `[N]T` in source;
+  the C order (`T*`, `T name[N]`) is only used in generated C and C headers.
+* **Old-style keywords fail to parse**: this release uses `func`, `var`,
+  `:=`, `else if`, braces, and `import c`; `fn`, `local`, `cimport`,
+  `then`/`end`, and `->` are no longer Zime source syntax.
 * **`bin/zime-ng` is missing**: run `make` or install with `install.sh`.
 * **`std/windows` does not build on Linux**: the module needs MinGW headers
   and `target "windows"` or `build-windows.sh`.
+* **Windows build basics**: install `mingw-w64`, set `target "windows"`, and
+  run the `.exe` under `wine`. `std/linux`, `std/fs`, and `vendor/flib` do not
+  build for Windows.
+* **Android build fails**: install the NDK, set `ANDROID_CC` to the target
+  Clang wrapper (for example `aarch64-linux-android26-clang`), and keep
+  `target "android"` in `build.zime`. `zime run` only builds for Android; use
+  `adb push` to run the binary.
+* **A missing dependency is reported**: run
+  `zime install <path-or-url> --name <name>` or add `dep "<name>"` only after
+  the directory exists under `vendor/`.
+* **A C error points at generated code**: the generated file contains `#line`
+  markers, so most diagnostics show the original `.zime` line; when in doubt,
+  inspect `build/out.c` at the line reported by the compiler.
 
 ## See also
 
