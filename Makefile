@@ -10,7 +10,7 @@ NG_OUT = bin/zime-ng
 # The final bin/zime is built exclusively from Zime sources in src/.
 BOOT_SRC = bootstrap/main.c bootstrap/parser.c bootstrap/ast.c \
            bootstrap/codegen.c bootstrap/paths.c bootstrap/ng_plan.c \
-           bootstrap/ng_ast_bridge.c bootstrap/lexer.c
+           bootstrap/ng_ast_bridge.c bootstrap/lexer.c bootstrap/fs_compat.c
 BOOT     = build/zime-boot
 
 ZIME_SRC = src/main.zime src/parser.zime src/codegen.zime src/lexer.zime \
@@ -27,7 +27,7 @@ all: $(OUT) $(NG_OUT)
 
 $(BOOT): $(BOOT_SRC) $(LIB)
 	@mkdir -p build
-	$(CC) -std=c23 -Wall -Wextra -O2 -Ivendor/flib/include -Ibootstrap $(BOOT_SRC) $(LIB) -o $(BOOT)
+	$(CC) -std=c23 -Wall -Wextra -O2 -Ivendor/flib/include -Ibootstrap $(BOOT_SRC) -o $(BOOT)
 
 $(ZMAIN_GEN): $(BOOT) $(ZIME_SRC)
 	$(BOOT) __transpile src/main.zime $(ZMAIN_GEN)
