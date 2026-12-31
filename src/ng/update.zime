@@ -309,6 +309,92 @@ func update_api_url(repo str) str {
     return (str)buf
 }
 
+func update_web_latest_url(repo str) str {
+    var n i32 = str_len(repo) + 80
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, (usize)n, "https://github.com/%s/releases/latest", repo)
+    return (str)buf
+}
+
+func update_tag_from_url(text str) str {
+    if text == nil {
+        return nil
+    }
+    var trimmed str = str_trim(text)
+    if trimmed == nil {
+        return nil
+    }
+    var marker str = "/releases/tag/"
+    var idx i32 = str_index_of(trimmed, marker)
+    if idx < 0 {
+        free((*void)trimmed)
+        return nil
+    }
+    var raw str = str_slice(trimmed, idx + 14, str_len(trimmed))
+    free((*void)trimmed)
+    if raw == nil {
+        return nil
+    }
+    var tag str = str_trim(raw)
+    free((*void)raw)
+    return tag
+}
+
+func update_resolve_latest(repo str) str {
+    var web str = update_web_latest_url(repo)
+    if web != nil {
+        var q str = project_shell_quote(web)
+        free((*void)web)
+        if q != nil {
+            var n i32 = str_len(q) * 2 + 420
+            var cmd *char = (*char)malloc((usize)n)
+            if cmd != nil {
+                snprintf(cmd, (usize)n, "if command -v curl >/dev/null 2>&1; then curl -fsSL -o /dev/null -w '%%{url_effective}' %s 2>/dev/null; elif command -v wget >/dev/null 2>&1; then wget -S --max-redirect=0 -O /dev/null %s 2>&1 | grep -i '^ *location:' | head -n 1; fi", q, q)
+                var out str = update_capture((str)cmd)
+                free((*void)cmd)
+                if out != nil {
+                    var tag str = update_tag_from_url(out)
+                    free((*void)out)
+                    if tag != nil && tag[0] != 0 && update_valid_tag(tag) {
+                        free((*void)q)
+                        return tag
+                    }
+                    if tag != nil {
+                        free((*void)tag)
+                    }
+                }
+            }
+            free((*void)q)
+        }
+    }
+    var api_url str = update_api_url(repo)
+    if api_url == nil {
+        return nil
+    }
+    var body str = update_http_get(api_url)
+    free((*void)api_url)
+    if body == nil {
+        return nil
+    }
+    var root *Json = json_parse(body)
+    free((*void)body)
+    if root == nil {
+        return nil
+    }
+    var tag str = update_json_string(root, "tag_name")
+    json_free(root)
+    if tag == nil || tag[0] == 0 || ! update_valid_tag(tag) {
+        if tag != nil {
+            free((*void)tag)
+        }
+        return nil
+    }
+    return tag
+}
+
 func update_asset_name(version str, arch str) str {
     var n i32 = str_len(version) + str_len(arch) + 48
     var buf *char = (*char)malloc((usize)n)
@@ -689,33 +775,9 @@ func ng_update_command(argc i32, argv *str) i32 {
         }
         tag = ng_dup(version_arg)
     } else {
-        var api_url str = update_api_url(repo)
-        if api_url == nil {
-            fprintf(stderr, "zime update: out of memory\n")
-            free((*void)repo)
-            return 1
-        }
-        var body str = update_http_get(api_url)
-        free((*void)api_url)
-        if body == nil {
+        tag = update_resolve_latest(repo)
+        if tag == nil {
             fprintf(stderr, "zime update: cannot resolve the latest release from %s\n", repo)
-            free((*void)repo)
-            return 1
-        }
-        var root *Json = json_parse(body)
-        free((*void)body)
-        if root == nil {
-            fprintf(stderr, "zime update: invalid response from GitHub\n")
-            free((*void)repo)
-            return 1
-        }
-        tag = update_json_string(root, "tag_name")
-        json_free(root)
-        if tag == nil || tag[0] == 0 || ! update_valid_tag(tag) {
-            fprintf(stderr, "zime update: release has no valid tag_name\n")
-            if tag != nil {
-                free((*void)tag)
-            }
             free((*void)repo)
             return 1
         }

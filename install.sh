@@ -159,6 +159,31 @@ show_image() {
     return 0
 }
 
+resolve_latest_tag() {
+    repo="$1"
+    url="https://github.com/$repo/releases/latest"
+    if command -v curl >/dev/null 2>&1; then
+        final="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$url" 2>/dev/null || true)"
+        case "$final" in
+            */releases/tag/*)
+                tag="${final##*/releases/tag/}"
+                [ -n "$tag" ] && printf '%s\n' "$tag" && return 0
+                ;;
+        esac
+    fi
+    if command -v wget >/dev/null 2>&1; then
+        header="$(wget -S --max-redirect=0 -O /dev/null "$url" 2>&1 | grep -i '^ *location:' | head -n 1 || true)"
+        case "$header" in
+            *"/releases/tag/"*)
+                tag="${header##*/releases/tag/}"
+                tag="${tag%%[[:space:]]*}"
+                [ -n "$tag" ] && printf '%s\n' "$tag" && return 0
+                ;;
+        esac
+    fi
+    fetch_text "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true
+}
+
 extract_archive() {
     archive="$1"
     dest="$2"
@@ -257,7 +282,7 @@ fi
 RESOLVED="$VERSION"
 if [ "$VERSION" = "latest" ]; then
     info "Resolving latest release..."
-    RESOLVED="$(fetch_text "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+    RESOLVED="$(resolve_latest_tag "$REPO")"
     if [ -z "$RESOLVED" ]; then
         warn "Could not resolve a GitHub release, using main branch"
         RESOLVED="main"
