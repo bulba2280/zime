@@ -393,7 +393,11 @@ func ng_install_command(argc i32, argv *str) i32 {
     return 0
 }
 
+func ng_version_string() str {
+    return "0.7.0"
+}
+
 func ng_version_command() i32 {
-    printf("zime 0.6.1 (NeiroG enabled, self-hosted)\n")
+    printf("zime %s (NeiroG enabled, self-hosted)\n", ng_version_string())
     return 0
 }

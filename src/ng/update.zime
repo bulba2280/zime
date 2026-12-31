@@ -1,0 +1,834 @@
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
+
+import "std/str"
+import "std/json"
+import "util"
+import "driver"
+import "project"
+
+func ng_update_usage(prog str) {
+    if prog == nil || prog[0] == 0 {
+        prog = "zime"
+    }
+    fprintf(stderr, "Usage: %s update [options]\n", prog)
+    fprintf(stderr, "Update the installed Zime compiler, std and vendor libraries\n")
+    fprintf(stderr, "from a GitHub release.\n")
+    fprintf(stderr, "\n")
+    fprintf(stderr, "Options:\n")
+    fprintf(stderr, "  --check            check for an update without installing it\n")
+    fprintf(stderr, "  --force            reinstall even when the target version is installed\n")
+    fprintf(stderr, "  --version <tag>    install a specific release tag (default: latest)\n")
+    fprintf(stderr, "  --repo <owner/repo> override the GitHub repository (default: $ZIME_REPO or bulba2280/zime)\n")
+    fprintf(stderr, "  -h, --help         show this help\n")
+}
+
+func update_capture(cmd str) str {
+    if cmd == nil {
+        return nil
+    }
+    var p *FILE = popen(cmd, "r")
+    if p == nil {
+        return nil
+    }
+    var cap i32 = 512
+    var len i32 = 0
+    var buf *char = (*char)malloc((usize)cap)
+    if buf == nil {
+        pclose(p)
+        return nil
+    }
+    buf[0] = 0
+    var chunk [512]char
+    for true {
+        var n i32 = (i32)fread(&chunk[0], 1, 511, p)
+        if n <= 0 {
+            break
+        }
+        if len + n + 1 > cap {
+            var next_cap i32 = cap
+            for next_cap < len + n + 1 {
+                next_cap = next_cap * 2
+            }
+            var next *char = (*char)realloc(buf, (usize)next_cap)
+            if next == nil {
+                free((*void)buf)
+                pclose(p)
+                return nil
+            }
+            buf = next
+            cap = next_cap
+        }
+        memcpy(buf + len, &chunk[0], (usize)n)
+        len += n
+        buf[len] = 0
+    }
+    pclose(p)
+    return (str)buf
+}
+
+func update_capture_trimmed(cmd str) str {
+    var raw str = update_capture(cmd)
+    if raw == nil {
+        return nil
+    }
+    var out str = str_trim(raw)
+    free((*void)raw)
+    return out
+}
+
+func update_file_nonempty(path str) bool {
+    if path == nil {
+        return false
+    }
+    var f *FILE = fopen(path, "rb")
+    if f == nil {
+        return false
+    }
+    if fseek(f, 0, 2) != 0 {
+        fclose(f)
+        return false
+    }
+    var size i64 = ftell(f)
+    fclose(f)
+    return size > 0
+}
+
+func update_json_string(obj *Json, key str) str {
+    if obj == nil {
+        return nil
+    }
+    var j *Json = json_get(obj, key)
+    if j == nil || strcmp(json_type(j), "string") != 0 {
+        return nil
+    }
+    return ng_dup(j.string)
+}
+
+func update_http_get(url str) str {
+    if url == nil || url[0] == 0 {
+        return nil
+    }
+    var q str = project_shell_quote(url)
+    if q == nil {
+        return nil
+    }
+    var n i32 = str_len(q) * 2 + 320
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        return nil
+    }
+    snprintf(cmd, (usize)n, "(command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 --max-time 60 %s 2>/dev/null) || (command -v wget >/dev/null 2>&1 && wget -qO- --timeout=60 %s 2>/dev/null)", q, q)
+    var out str = update_capture((str)cmd)
+    free((*void)q)
+    free((*void)cmd)
+    if out == nil || out[0] == 0 {
+        if out != nil {
+            free((*void)out)
+        }
+        return nil
+    }
+    return out
+}
+
+func update_download(url str, dest str) bool {
+    if url == nil || dest == nil {
+        return false
+    }
+    var qu str = project_shell_quote(url)
+    var qd str = project_shell_quote(dest)
+    if qu == nil || qd == nil {
+        if qu != nil {
+            free((*void)qu)
+        }
+        if qd != nil {
+            free((*void)qd)
+        }
+        return false
+    }
+    var n i32 = str_len(qu) * 2 + str_len(qd) * 2 + 360
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)qu)
+        free((*void)qd)
+        return false
+    }
+    snprintf(cmd, (usize)n, "if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 15 --max-time 180 -o %s %s; elif command -v wget >/dev/null 2>&1; then wget -q --tries=2 --timeout=180 -O %s %s; else exit 127; fi", qd, qu, qd, qu)
+    var rc i32 = system((str)cmd)
+    free((*void)qu)
+    free((*void)qd)
+    free((*void)cmd)
+    return rc == 0
+}
+
+func update_parse_version(s str, out *i32) bool {
+    if s == nil || out == nil {
+        return false
+    }
+    out[0] = 0
+    out[1] = 0
+    out[2] = 0
+    var p str = s
+    if p[0] == 'v' || p[0] == 'V' {
+        p = p + 1
+    }
+    if p[0] < '0' || p[0] > '9' {
+        return false
+    }
+    var i i32 = 0
+    for i < 3 {
+        if p[0] < '0' || p[0] > '9' {
+            break
+        }
+        var value i32 = 0
+        for p[0] >= '0' && p[0] <= '9' {
+            value = value * 10 + ((i32)p[0] - 48)
+            p = p + 1
+        }
+        out[i] = value
+        i++
+        if p[0] != '.' {
+            break
+        }
+        p = p + 1
+    }
+    return true
+}
+
+func update_cmp_versions(a str, b str) i32 {
+    var av [3]i32
+    var bv [3]i32
+    if ! update_parse_version(a, &av[0]) || ! update_parse_version(b, &bv[0]) {
+        return strcmp(a, b)
+    }
+    var i i32 = 0
+    for i < 3 {
+        if av[i] < bv[i] {
+            return -1
+        }
+        if av[i] > bv[i] {
+            return 1
+        }
+        i++
+    }
+    return 0
+}
+
+func update_strip_v(tag str) str {
+    if tag == nil {
+        return ng_dup("")
+    }
+    if (tag[0] == 'v' || tag[0] == 'V') && tag[1] >= '0' && tag[1] <= '9' {
+        return ng_dup(tag + 1)
+    }
+    return ng_dup(tag)
+}
+
+func update_valid_repo(repo str) bool {
+    if repo == nil || repo[0] == 0 {
+        return false
+    }
+    var slashes i32 = 0
+    var i i32 = 0
+    for repo[i] != 0 {
+        var c char = repo[i]
+        if c == '/' {
+            slashes++
+            if i == 0 || repo[i + 1] == 0 {
+                return false
+            }
+        } else {
+            var ok bool = (c >= 'a' && c <= 'z') ||
+                          (c >= 'A' && c <= 'Z') ||
+                          (c >= '0' && c <= '9') ||
+                          c == '-' || c == '_' || c == '.'
+            if ! ok {
+                return false
+            }
+        }
+        i++
+    }
+    if slashes != 1 {
+        return false
+    }
+    if str_contains(repo, "..") {
+        return false
+    }
+    return true
+}
+
+func update_valid_tag(tag str) bool {
+    if tag == nil || tag[0] == 0 {
+        return false
+    }
+    var i i32 = 0
+    for tag[i] != 0 {
+        var c char = tag[i]
+        var ok bool = (c >= 'a' && c <= 'z') ||
+                      (c >= 'A' && c <= 'Z') ||
+                      (c >= '0' && c <= '9') ||
+                      c == '.' || c == '_' || c == '-' || c == '+' || c == '/'
+        if ! ok {
+            return false
+        }
+        i++
+    }
+    return true
+}
+
+func update_release_url(repo str, tag str, asset str) str {
+    var n i32 = str_len(repo) + str_len(tag) + str_len(asset) + 96
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, (usize)n, "https://github.com/%s/releases/download/%s/%s", repo, tag, asset)
+    return (str)buf
+}
+
+func update_checksums_url(repo str, tag str) str {
+    var n i32 = str_len(repo) + str_len(tag) + 96
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, (usize)n, "https://github.com/%s/releases/download/%s/SHA256SUMS", repo, tag)
+    return (str)buf
+}
+
+func update_api_url(repo str) str {
+    var n i32 = str_len(repo) + 80
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, (usize)n, "https://api.github.com/repos/%s/releases/latest", repo)
+    return (str)buf
+}
+
+func update_asset_name(version str, arch str) str {
+    var n i32 = str_len(version) + str_len(arch) + 48
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, (usize)n, "zime-%s-linux-%s.tar.gz", version, arch)
+    return (str)buf
+}
+
+func update_sha256_of(path str) str {
+    var q str = project_shell_quote(path)
+    if q == nil {
+        return nil
+    }
+    var n i32 = str_len(q) + 64
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        return nil
+    }
+    snprintf(cmd, (usize)n, "sha256sum %s 2>/dev/null", q)
+    var raw str = update_capture((str)cmd)
+    free((*void)q)
+    free((*void)cmd)
+    if raw == nil {
+        return nil
+    }
+    if str_len(raw) < 64 {
+        free((*void)raw)
+        return nil
+    }
+    var out str = str_slice(raw, 0, 64)
+    free((*void)raw)
+    return out
+}
+
+func update_checksum_for_asset(manifest str, asset str) str {
+    if manifest == nil || asset == nil {
+        return nil
+    }
+    var asset_len i32 = str_len(asset)
+    var len i32 = str_len(manifest)
+    var pos i32 = 0
+    for pos < len {
+        var start i32 = pos
+        for pos < len && manifest[pos] != '\n' {
+            pos++
+        }
+        var end i32 = pos
+        if pos < len && manifest[pos] == '\n' {
+            pos++
+        }
+        if end > start && manifest[end - 1] == '\r' {
+            end--
+        }
+        if end - start >= 64 + 2 + asset_len {
+            if manifest[start + 64] == ' ' &&
+               (manifest[start + 65] == ' ' || manifest[start + 65] == '*') {
+                var name_pos i32 = start + 66
+                if end - name_pos == asset_len &&
+                   strncmp(manifest + name_pos, asset, (usize)asset_len) == 0 {
+                    return str_slice(manifest, start, start + 64)
+                }
+            }
+        }
+    }
+    return nil
+}
+
+func update_install_tree(root str, home str) i32 {
+    var qroot str = project_shell_quote(root)
+    var qhome str = project_shell_quote(home)
+    if qroot == nil || qhome == nil {
+        if qroot != nil {
+            free((*void)qroot)
+        }
+        if qhome != nil {
+            free((*void)qhome)
+        }
+        return 1
+    }
+    var fmt str = "set -eu\nhome=%s\nroot=%s\nnew=\"${home}.zime-update-new\"\nold=\"${home}.zime-update-old\"\nrm -rf \"$new\" \"$old\"\nmkdir -p \"$new\"\nfor d in bin std vendor docs assets LICENSE; do\n  if [ -e \"$root/$d\" ]; then cp -R \"$root/$d\" \"$new/$d\"; fi\ndone\n[ -x \"$new/bin/zime\" ] || { echo \"archive is missing bin/zime\" >&2; exit 1; }\n[ -x \"$new/bin/zime-ng\" ] || { echo \"archive is missing bin/zime-ng\" >&2; exit 1; }\nchmod +x \"$new/bin/zime\" \"$new/bin/zime-ng\"\nif [ -x \"$new/bin/zime-pkg\" ]; then chmod +x \"$new/bin/zime-pkg\"; fi\nmkdir -p \"$old\"\nfor d in bin std vendor docs assets LICENSE; do\n  if [ -e \"$home/$d\" ]; then mv \"$home/$d\" \"$old/$d\"; fi\ndone\nfor d in bin std vendor docs assets LICENSE; do\n  if [ -e \"$new/$d\" ]; then mv \"$new/$d\" \"$home/$d\"; fi\ndone\nrm -rf \"$new\" \"$old\"\n"
+    var n i32 = str_len(fmt) + str_len(qhome) + str_len(qroot) + 64
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)qroot)
+        free((*void)qhome)
+        return 1
+    }
+    snprintf(cmd, (usize)n, fmt, qhome, qroot)
+    var rc i32 = system((str)cmd)
+    free((*void)qroot)
+    free((*void)qhome)
+    free((*void)cmd)
+    return rc
+}
+
+func update_cleanup(dir str) {
+    if dir == nil {
+        return
+    }
+    var q str = project_shell_quote(dir)
+    if q == nil {
+        return
+    }
+    var n i32 = str_len(q) + 32
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd != nil {
+        snprintf(cmd, (usize)n, "rm -rf %s", q)
+        system((str)cmd)
+        free((*void)cmd)
+    }
+    free((*void)q)
+}
+
+func update_find_root(extract_dir str) str {
+    var q str = project_shell_quote(extract_dir)
+    if q == nil {
+        return nil
+    }
+    var n i32 = str_len(q) + 128
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        return nil
+    }
+    snprintf(cmd, (usize)n, "find %s -maxdepth 4 -type f -path '*/bin/zime' -print -quit 2>/dev/null | head -n 1", q)
+    var found str = update_capture_trimmed((str)cmd)
+    free((*void)q)
+    free((*void)cmd)
+    if found == nil || found[0] == 0 {
+        if found != nil {
+            free((*void)found)
+        }
+        return nil
+    }
+    var suffix str = "/bin/zime"
+    if ! str_ends_with(found, suffix) {
+        free((*void)found)
+        return nil
+    }
+    var root str = str_slice(found, 0, str_len(found) - 9)
+    free((*void)found)
+    return root
+}
+
+func update_make_temp() str {
+    var tmp str = update_capture_trimmed("mktemp -d \"${TMPDIR:-/tmp}/zime-update.XXXXXX\" 2>/dev/null")
+    if tmp == nil || tmp[0] == 0 {
+        if tmp != nil {
+            free((*void)tmp)
+        }
+        return nil
+    }
+    return tmp
+}
+
+func update_perform(repo str, tag str, asset str, home str) i32 {
+    var tmp str = update_make_temp()
+    if tmp == nil {
+        fprintf(stderr, "zime update: cannot create a temporary directory\n")
+        return 1
+    }
+    var archive str = ng_path_join(tmp, asset)
+    var url str = update_release_url(repo, tag, asset)
+    printf("Downloading %s...\n", asset)
+    if archive == nil || url == nil || ! update_download(url, archive) {
+        fprintf(stderr, "zime update: failed to download %s\n", asset)
+        if url != nil {
+            fprintf(stderr, "  URL: %s\n", url)
+        }
+        free((*void)archive)
+        free((*void)url)
+        update_cleanup(tmp)
+        free((*void)tmp)
+        return 1
+    }
+    free((*void)url)
+
+    var sums str = ng_path_join(tmp, "SHA256SUMS")
+    var sums_url str = update_checksums_url(repo, tag)
+    var have_sums bool = false
+    if sums != nil && sums_url != nil && update_download(sums_url, sums) && update_file_nonempty(sums) {
+        have_sums = true
+    } else if sums != nil {
+        unlink(sums)
+    }
+    free((*void)sums_url)
+    if have_sums {
+        var manifest str = ng_read_file(sums)
+        var expected str = update_checksum_for_asset(manifest, asset)
+        if manifest != nil {
+            free((*void)manifest)
+        }
+        if expected == nil {
+            fprintf(stderr, "zime update: SHA256SUMS has no entry for %s\n", asset)
+            free((*void)sums)
+            free((*void)archive)
+            update_cleanup(tmp)
+            free((*void)tmp)
+            return 1
+        }
+        var actual str = update_sha256_of(archive)
+        if actual == nil {
+            fprintf(stderr, "zime update: sha256sum is required to verify the release checksum\n")
+            free((*void)expected)
+            free((*void)sums)
+            free((*void)archive)
+            update_cleanup(tmp)
+            free((*void)tmp)
+            return 1
+        }
+        if strcmp(expected, actual) != 0 {
+            fprintf(stderr, "zime update: checksum mismatch for %s\n", asset)
+            free((*void)expected)
+            free((*void)actual)
+            free((*void)sums)
+            free((*void)archive)
+            update_cleanup(tmp)
+            free((*void)tmp)
+            return 1
+        }
+        free((*void)expected)
+        free((*void)actual)
+        printf("Checksum verified.\n")
+    } else {
+        fprintf(stderr, "zime update: warning: SHA256SUMS not available; skipping checksum verification\n")
+    }
+    if sums != nil {
+        free((*void)sums)
+    }
+
+    var extract_dir str = ng_path_join(tmp, "extract")
+    if extract_dir == nil {
+        free((*void)archive)
+        update_cleanup(tmp)
+        free((*void)tmp)
+        return 1
+    }
+    var qarchive str = project_shell_quote(archive)
+    var qextract str = project_shell_quote(extract_dir)
+    var ec i32 = 1
+    if qarchive != nil && qextract != nil {
+        var n i32 = str_len(qarchive) + str_len(qextract) + 96
+        var cmd *char = (*char)malloc((usize)n)
+        if cmd != nil {
+            snprintf(cmd, (usize)n, "mkdir -p %s && tar -xzf %s -C %s", qextract, qarchive, qextract)
+            ec = system((str)cmd)
+            free((*void)cmd)
+        }
+    }
+    if qarchive != nil {
+        free((*void)qarchive)
+    }
+    if qextract != nil {
+        free((*void)qextract)
+    }
+    free((*void)archive)
+    if ec != 0 {
+        fprintf(stderr, "zime update: failed to extract %s\n", asset)
+        free((*void)extract_dir)
+        update_cleanup(tmp)
+        free((*void)tmp)
+        return 1
+    }
+
+    var root str = update_find_root(extract_dir)
+    free((*void)extract_dir)
+    if root == nil {
+        fprintf(stderr, "zime update: archive does not contain bin/zime\n")
+        update_cleanup(tmp)
+        free((*void)tmp)
+        return 1
+    }
+    var ng_path str = ng_path_join(root, "bin/zime-ng")
+    if ng_path == nil || ! ng_file_exists(ng_path) {
+        fprintf(stderr, "zime update: archive does not contain bin/zime-ng\n")
+        if ng_path != nil {
+            free((*void)ng_path)
+        }
+        free((*void)root)
+        update_cleanup(tmp)
+        free((*void)tmp)
+        return 1
+    }
+    free((*void)ng_path)
+
+    var rc i32 = update_install_tree(root, home)
+    free((*void)root)
+    update_cleanup(tmp)
+    free((*void)tmp)
+    if rc != 0 {
+        fprintf(stderr, "zime update: failed to install files into %s\n", home)
+        return 1
+    }
+    return 0
+}
+
+func ng_update_command(argc i32, argv *str) i32 {
+    var check_only bool = false
+    var force bool = false
+    var version_arg str = nil
+    var repo_arg str = nil
+    var i i32 = 2
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--check") == 0 || strcmp(arg, "-c") == 0 {
+            check_only = true
+            i++
+            continue
+        }
+        if strcmp(arg, "--force") == 0 || strcmp(arg, "-f") == 0 {
+            force = true
+            i++
+            continue
+        }
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            ng_update_usage(argv[0])
+            return 0
+        }
+        if strcmp(arg, "--version") == 0 || strcmp(arg, "-v") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime update: --version needs a tag\n")
+                return 1
+            }
+            version_arg = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--version=") {
+            version_arg = arg + 10
+            i++
+            continue
+        }
+        if strcmp(arg, "--repo") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime update: --repo needs a value\n")
+                return 1
+            }
+            repo_arg = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--repo=") {
+            repo_arg = arg + 7
+            i++
+            continue
+        }
+        fprintf(stderr, "zime update: unknown option %s\n", arg)
+        ng_update_usage(argv[0])
+        return 1
+    }
+
+    var repo str = nil
+    if repo_arg != nil {
+        repo = ng_dup(repo_arg)
+    } else {
+        var env_repo str = getenv("ZIME_REPO")
+        if env_repo != nil && env_repo[0] != 0 {
+            repo = ng_dup(env_repo)
+        } else {
+            repo = ng_dup("bulba2280/zime")
+        }
+    }
+    if ! update_valid_repo(repo) {
+        fprintf(stderr, "zime update: invalid repository '%s'\n", repo)
+        free((*void)repo)
+        return 1
+    }
+
+    var tag str = nil
+    if version_arg != nil {
+        if ! update_valid_tag(version_arg) {
+            fprintf(stderr, "zime update: invalid release tag '%s'\n", version_arg)
+            free((*void)repo)
+            return 1
+        }
+        tag = ng_dup(version_arg)
+    } else {
+        var api_url str = update_api_url(repo)
+        if api_url == nil {
+            fprintf(stderr, "zime update: out of memory\n")
+            free((*void)repo)
+            return 1
+        }
+        var body str = update_http_get(api_url)
+        free((*void)api_url)
+        if body == nil {
+            fprintf(stderr, "zime update: cannot resolve the latest release from %s\n", repo)
+            free((*void)repo)
+            return 1
+        }
+        var root *Json = json_parse(body)
+        free((*void)body)
+        if root == nil {
+            fprintf(stderr, "zime update: invalid response from GitHub\n")
+            free((*void)repo)
+            return 1
+        }
+        tag = update_json_string(root, "tag_name")
+        json_free(root)
+        if tag == nil || tag[0] == 0 || ! update_valid_tag(tag) {
+            fprintf(stderr, "zime update: release has no valid tag_name\n")
+            if tag != nil {
+                free((*void)tag)
+            }
+            free((*void)repo)
+            return 1
+        }
+    }
+
+    var current str = ng_version_string()
+    var target str = update_strip_v(tag)
+    var cmp i32 = update_cmp_versions(target, current)
+    if ! force && cmp == 0 {
+        printf("Zime %s is already up to date.\n", current)
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 0
+    }
+    if check_only {
+        if cmp > 0 {
+            printf("Update available: %s -> %s\n", current, target)
+        } else if cmp < 0 {
+            printf("Installed Zime %s is newer than %s.\n", current, target)
+        } else {
+            printf("Zime %s is already up to date.\n", current)
+        }
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 0
+    }
+    if ! force && cmp < 0 {
+        printf("Installed Zime %s is newer than %s; use --force to install it.\n", current, target)
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 0
+    }
+
+    var os str = update_capture_trimmed("uname -s")
+    if os == nil || strcmp(os, "Linux") != 0 {
+        fprintf(stderr, "zime update: prebuilt releases are available for Linux only; use install.sh or build from source\n")
+        if os != nil {
+            free((*void)os)
+        }
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 1
+    }
+    free((*void)os)
+    var machine str = update_capture_trimmed("uname -m")
+    var arch str = nil
+    if machine != nil && (strcmp(machine, "x86_64") == 0 || strcmp(machine, "amd64") == 0) {
+        arch = ng_dup("x86_64")
+    } else if machine != nil && (strcmp(machine, "aarch64") == 0 || strcmp(machine, "arm64") == 0) {
+        arch = ng_dup("aarch64")
+    }
+    if arch == nil {
+        fprintf(stderr, "zime update: unsupported architecture '%s'\n", machine)
+        if machine != nil {
+            free((*void)machine)
+        }
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 1
+    }
+    free((*void)machine)
+
+    var home str = driver_home()
+    if home == nil || home[0] == 0 {
+        fprintf(stderr, "zime update: cannot determine the Zime install directory; set ZIME_HOME\n")
+        if home != nil {
+            free((*void)home)
+        }
+        free((*void)arch)
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 1
+    }
+    var check_bin str = ng_path_join(home, "bin/zime")
+    if check_bin == nil || ! ng_file_exists(check_bin) {
+        fprintf(stderr, "zime update: install directory has no bin/zime: %s\n", home)
+        if check_bin != nil {
+            free((*void)check_bin)
+        }
+        free((*void)home)
+        free((*void)arch)
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 1
+    }
+    free((*void)check_bin)
+
+    var asset str = update_asset_name(target, arch)
+    free((*void)arch)
+    if asset == nil {
+        fprintf(stderr, "zime update: out of memory\n")
+        free((*void)home)
+        free((*void)target)
+        free((*void)tag)
+        free((*void)repo)
+        return 1
+    }
+    printf("Updating Zime %s -> %s...\n", current, target)
+    var rc i32 = update_perform(repo, tag, asset, home)
+    if rc == 0 {
+        printf("Updated Zime to %s in %s.\n", tag, home)
+    }
+    free((*void)asset)
+    free((*void)home)
+    free((*void)target)
+    free((*void)tag)
+    free((*void)repo)
+    return rc
+}

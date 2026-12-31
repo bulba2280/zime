@@ -65,6 +65,28 @@ generated files:
 make clean
 ```
 
+### Updating Zime
+
+`zime update` replaces the installed compiler, standard library, vendored
+files, documentation and assets with a GitHub release for the current Linux
+architecture (`x86_64` or `aarch64`). It downloads the release archive,
+verifies its `SHA256SUMS` entry, stages the new files and swaps them into the
+install directory (`ZIME_HOME` when set).
+
+```bash
+zime update --check          # report whether a newer release exists
+zime update                  # install the latest release
+zime update --version v0.7.0 # install a specific release tag
+zime update --force          # reinstall or downgrade the selected version
+zime update --repo owner/repo
+```
+
+`--check` only prints the result, `--force` allows reinstalling the same
+version or installing an older one, and `--repo` (or `ZIME_REPO`) selects a
+fork. Existing `zime` and `zime-pkg` symlinks keep pointing at the same install
+directory. On other platforms or unsupported architectures, rerun `install.sh`
+or build from source.
+
 `make clean` removes only the generated directories `build/` and
 `src/ng/build/`.
 
@@ -77,6 +99,7 @@ make clean
 | `zime check [file.zime]` | check syntax and semantics without building |
 | `zime init [--force] [dir]` | create `main.zime` and `build.zime` |
 | `zime install [--force] [--name name] <path-or-url>` | legacy: add a dependency under `vendor/` |
+| `zime update [--check] [--force] [--version tag] [--repo owner/repo]` | update the compiler and standard library from a GitHub release |
 | `zime pkg <command>` | package manager: `init`, `add`, `remove`, `install`, `update`, `list`, `search`, `publish` |
 | `zime version` | print the compiler version |
 | `zime ng scan\|show\|verify` | manage NeiroG contracts |
@@ -1685,6 +1708,7 @@ src/ng/               self-hosted build and NG front end
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
   project.zime        zime init, legacy zime install and zime version
+  update.zime         zime update self-updater
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 

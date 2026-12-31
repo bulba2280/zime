@@ -67,6 +67,28 @@ make
 make clean
 ```
 
+### Обновление Zime
+
+`zime update` заменяет установленные компилятор, стандартную библиотеку,
+каталог `vendor`, документацию и ресурсы архивом релиза GitHub для текущей
+архитектуры Linux (`x86_64` или `aarch64`). Команда скачивает архив релиза,
+проверяет его запись в `SHA256SUMS`, подготавливает новые файлы во временном
+каталоге и заменяет ими файлы в каталоге установки (`ZIME_HOME`, если задан).
+
+```bash
+zime update --check          # проверить наличие нового релиза
+zime update                  # установить последний релиз
+zime update --version v0.7.0 # установить указанный тег релиза
+zime update --force          # переустановить или откатить выбранную версию
+zime update --repo owner/repo
+```
+
+`--check` только печатает результат, `--force` разрешает переустановку той же
+версии или установку более старой, а `--repo` (или `ZIME_REPO`) выбирает форк.
+Существующие символические ссылки `zime` и `zime-pkg` продолжают указывать на
+тот же каталог установки. На других платформах и неподдерживаемых архитектурах
+перезапустите `install.sh` или соберите проект из исходников.
+
 `make clean` удаляет только сгенерированные каталоги `build/` и
 `src/ng/build/`.
 
@@ -79,6 +101,7 @@ make clean
 | `zime check [файл.zime]` | проверить синтаксис и семантику без сборки |
 | `zime init [--force] [каталог]` | создать `main.zime` и `build.zime` |
 | `zime install [--force] [--name имя] <путь-или-url>` | устаревший способ: добавить зависимость в `vendor/` |
+| `zime update [--check] [--force] [--version тег] [--repo владелец/репо]` | обновить компилятор и стандартную библиотеку из релиза GitHub |
 | `zime pkg <команда>` | пакетный менеджер: `init`, `add`, `remove`, `install`, `update`, `list`, `search`, `publish` |
 | `zime version` | вывести версию компилятора |
 | `zime ng scan\|show\|verify` | управлять контрактами NeiroG |
@@ -1701,6 +1724,7 @@ src/ng/               self-hosted build and NG front end
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
   project.zime        zime init, legacy zime install and zime version
+  update.zime         zime update self-updater
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 
