@@ -27,8 +27,8 @@ curl -fsSL https://raw.githubusercontent.com/bulba2280/zime/main/install.sh | sh
 3. при отсутствии файла релиза переходит к сборке из архива исходников тега,
    используя `make` и `gcc`/`clang`, или к ветке `main`, если релиза нет;
 4. устанавливает в `~/.local/share/zime` или `$PREFIX/opt/zime` в Termux и
-   Android, а ссылки `zime` и `zime-ng` создаёт в `~/.local/bin` (или
-   `$PREFIX/bin`).
+   Android, а ссылки `zime`, `zime-ng` и `zime-pkg` создаёт в `~/.local/bin`
+   (или `$PREFIX/bin`).
 
 Если stdout является терминалом, установщик может показать `assets/zime.png`
 через протокол графики kitty, inline-изображения iTerm2/WezTerm или утилиты
@@ -60,8 +60,8 @@ make
 ./bin/zime check src/main.zime
 ```
 
-`make` собирает `bin/zime` и `bin/zime-ng`. Чтобы удалить сгенерированные
-файлы:
+`make` собирает `bin/zime`, `bin/zime-ng` и `bin/zime-pkg`. Чтобы удалить
+сгенерированные файлы:
 
 ```bash
 make clean
@@ -890,7 +890,8 @@ postbuild   "sh tools/sign.sh"
 
 ### Пакеты и zime pkg
 
-В `bin/zime-ng` встроен Git-ориентированный пакетный менеджер. Пакет — это
+Git-ориентированный пакетный менеджер поставляется отдельным бинарником
+`bin/zime-pkg`; команда `zime pkg ...` запускает его. Пакет — это
 Git-репозиторий с манифестом `build.zime`; версии задаются Git-тегами вроде
 `v1.2.3`. Пакет может содержать Zime-модули, C-исходники, заголовки в
 `include/` и статические библиотеки в `lib/` (файлы `.a` из `lib/`
@@ -1685,7 +1686,8 @@ src/                  compiler core in Zime
   paths.zime          ZIME_HOME and path resolution
   zng_plan.zime       NG plan representation for codegen
   ng_ast_bridge.zime  AST serialisation to S-expressions
-  main.zime           CLI: __check, __ast, __transpile, NG delegation
+  main.zime           CLI: __check, __ast, __transpile, tool delegation
+  pkg.zime            zime pkg package manager, lock file and index
 
 src/ng/               self-hosted build and NG front end
   main.zime           build/run/check/ng CLI
@@ -1699,7 +1701,6 @@ src/ng/               self-hosted build and NG front end
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
   project.zime        zime init, legacy zime install and zime version
-  pkg.zime            zime pkg package manager, lock file and index
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 
@@ -1712,7 +1713,7 @@ std/                  standard library in Zime
   collections.zime    IntVec, StrVec and StrMap
 editors/vscode/       VS Code extension and standalone lsp-server.js
 .github/workflows/    documentation deploy and release packaging
-bin/                  built zime and zime-ng binaries
+bin/                  built zime, zime-ng and zime-pkg binaries
 ```
 
 Конвейер программы:
@@ -1733,6 +1734,8 @@ bin/                  built zime and zime-ng binaries
 3. `bin/zime` собирается из `build/zime_main_gen.c`.
 4. `bin/zime` транспилирует `src/ng/main.zime` в `src/ng/build/out.c`, из
    которого собирается `bin/zime-ng`.
+5. `bin/zime` транспилирует `src/pkg.zime` в `build/zime_pkg_gen.c`, из
+   которого собирается `bin/zime-pkg`.
 
 Проверка self-hosting:
 
@@ -1746,8 +1749,8 @@ diff -u build/zime_main_gen.c build/self.c
 выводит; поэтому два сгенерированных C-файла различаются только директивами
 `#line` и собираются в эквивалентные программы.
 
-`bin/zime` обрабатывает `__check`, `__ast`, `__transpile` и делегирует
-`build`, `run`, `check` и `ng` в `bin/zime-ng`.
+`bin/zime` обрабатывает `__check`, `__ast`, `__transpile`, делегирует
+`build`, `run`, `check` и `ng` в `bin/zime-ng`, а `pkg` — в `bin/zime-pkg`.
 
 ## Решение проблем
 
@@ -1770,8 +1773,8 @@ diff -u build/zime_main_gen.c build/self.c
 * **Старые ключевые слова не разбираются**: этот выпуск использует `func`,
   `var`, `:=`, `else if`, фигурные скобки и `import c`; `fn`, `local`,
   `cimport`, `then`/`end` и `->` больше не являются синтаксисом Zime.
-* **`bin/zime-ng` отсутствует**: выполните `make` или установите через
-  `install.sh`.
+* **`bin/zime-ng` или `bin/zime-pkg` отсутствует**: выполните `make` или
+  установите через `install.sh`.
 * **`std/windows` не собирается на Linux**: модулю нужны заголовки MinGW и
   `target "windows"` или `build-windows.sh`.
 * **Основы сборки под Windows**: установите `mingw-w64`, задайте

@@ -26,8 +26,8 @@ status output. It:
 3. falls back to the tagged source archive, builds it with `make` and
    `gcc`/`clang`, or uses the `main` branch when no release is available;
 4. installs to `~/.local/share/zime`, or `$PREFIX/opt/zime` on Termux and
-   Android, and links `zime` and `zime-ng` into `~/.local/bin` (or
-   `$PREFIX/bin`).
+   Android, and links `zime`, `zime-ng` and `zime-pkg` into `~/.local/bin`
+   (or `$PREFIX/bin`).
 
 When stdout is a terminal, the installer can display `assets/zime.png` using
 the kitty graphics protocol, iTerm2/WezTerm inline images, or `chafa`, `viu`
@@ -58,7 +58,8 @@ make
 ./bin/zime check src/main.zime
 ```
 
-`make` builds `bin/zime` and `bin/zime-ng`. To clean generated files:
+`make` builds `bin/zime`, `bin/zime-ng` and `bin/zime-pkg`. To clean
+generated files:
 
 ```bash
 make clean
@@ -878,7 +879,8 @@ the C compiler succeeds. Both receive the shell command exactly as written.
 
 ### Packages and zime pkg
 
-Zime has a Git-based package manager built into `bin/zime-ng`. A package is a
+Zime has a Git-based package manager shipped as the separate `bin/zime-pkg`
+binary; the `zime pkg ...` command launches it. A package is a
 Git repository with a `build.zime` manifest; versions are Git tags such as
 `v1.2.3`. Packages may ship Zime modules, C sources, `include/` headers and
 static archives under `lib/` (`.a` files in `lib/` are linked automatically).
@@ -1668,7 +1670,8 @@ src/                  compiler core in Zime
   paths.zime          ZIME_HOME and path resolution
   zng_plan.zime       NG plan representation for codegen
   ng_ast_bridge.zime  AST serialisation to S-expressions
-  main.zime           CLI: __check, __ast, __transpile, NG delegation
+  main.zime           CLI: __check, __ast, __transpile, tool delegation
+  pkg.zime            zime pkg package manager, lock file and index
 
 src/ng/               self-hosted build and NG front end
   main.zime           build/run/check/ng CLI
@@ -1682,7 +1685,6 @@ src/ng/               self-hosted build and NG front end
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
   project.zime        zime init, legacy zime install and zime version
-  pkg.zime            zime pkg package manager, lock file and index
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 
@@ -1695,7 +1697,7 @@ std/                  standard library in Zime
   collections.zime    IntVec, StrVec and StrMap
 editors/vscode/       VS Code extension and standalone lsp-server.js
 .github/workflows/    documentation deploy and release packaging
-bin/                  built zime and zime-ng binaries
+bin/                  built zime, zime-ng and zime-pkg binaries
 ```
 
 Program pipeline:
@@ -1716,6 +1718,8 @@ Bootstrap build (`make`):
 3. `bin/zime` is built from `build/zime_main_gen.c`.
 4. `bin/zime` transpiles `src/ng/main.zime` into `src/ng/build/out.c`, which
    builds `bin/zime-ng`.
+5. `bin/zime` transpiles `src/pkg.zime` into `build/zime_pkg_gen.c`, which
+   builds `bin/zime-pkg`.
 
 Self-hosting check:
 
@@ -1729,8 +1733,8 @@ The compiler produced by the C seed does not emit `#line` markers, while the
 self-hosted compiler does; the two generated C files therefore differ only in
 `#line` directives and compile to equivalent programs.
 
-`bin/zime` handles `__check`, `__ast`, `__transpile`, and delegates `build`,
-`run`, `check`, and `ng` to `bin/zime-ng`.
+`bin/zime` handles `__check`, `__ast`, `__transpile`, delegates `build`, `run`,
+`check`, and `ng` to `bin/zime-ng`, and delegates `pkg` to `bin/zime-pkg`.
 
 ## Troubleshooting
 
@@ -1752,7 +1756,8 @@ self-hosted compiler does; the two generated C files therefore differ only in
 * **Old-style keywords fail to parse**: this release uses `func`, `var`,
   `:=`, `else if`, braces, and `import c`; `fn`, `local`, `cimport`,
   `then`/`end`, and `->` are no longer Zime source syntax.
-* **`bin/zime-ng` is missing**: run `make` or install with `install.sh`.
+* **`bin/zime-ng` or `bin/zime-pkg` is missing**: run `make` or install with
+  `install.sh`.
 * **`std/windows` does not build on Linux**: the module needs MinGW headers
   and `target "windows"` or `build-windows.sh`.
 * **Windows build basics**: install `mingw-w64`, set `target "windows"`, and

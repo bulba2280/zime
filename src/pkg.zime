@@ -8,8 +8,8 @@ import c "ctype.h"
 
 import "std/str"
 import "std/json"
-import "util"
-import "config"
+import "ng/util"
+import "ng/config"
 
 type PkgDep struct {
     name str
@@ -2177,18 +2177,22 @@ func pkg_usage(prog str) {
     if prog == nil || prog[0] == 0 {
         prog = "zime"
     }
+    var pfx str = " pkg"
+    if str_contains(prog, "zime-pkg") {
+        pfx = ""
+    }
     fprintf(stderr, "Usage:\n")
-    fprintf(stderr, "  %s pkg init [--force] [--name name] [dir]\n", prog)
-    fprintf(stderr, "  %s pkg add <name[@constraint]>\n", prog)
-    fprintf(stderr, "  %s pkg add [--name name] [--version constraint] <git-url-or-path>\n", prog)
-    fprintf(stderr, "  %s pkg remove <name>\n", prog)
-    fprintf(stderr, "  %s pkg install\n", prog)
-    fprintf(stderr, "  %s pkg update [name...]\n", prog)
-    fprintf(stderr, "  %s pkg list\n", prog)
-    fprintf(stderr, "  %s pkg search [query]\n", prog)
-    fprintf(stderr, "  %s pkg publish [--allow-dirty] [--create-tag]\n", prog)
-    fprintf(stderr, "      [--out file] [--index-dir dir]\n", prog)
-    fprintf(stderr, "  %s pkg version\n", prog)
+    fprintf(stderr, "  %s%s init [--force] [--name name] [dir]\n", prog, pfx)
+    fprintf(stderr, "  %s%s add <name[@constraint]>\n", prog, pfx)
+    fprintf(stderr, "  %s%s add [--name name] [--version constraint] <git-url-or-path>\n", prog, pfx)
+    fprintf(stderr, "  %s%s remove <name>\n", prog, pfx)
+    fprintf(stderr, "  %s%s install\n", prog, pfx)
+    fprintf(stderr, "  %s%s update [name...]\n", prog, pfx)
+    fprintf(stderr, "  %s%s list\n", prog, pfx)
+    fprintf(stderr, "  %s%s search [query]\n", prog, pfx)
+    fprintf(stderr, "  %s%s publish [--allow-dirty] [--create-tag]\n", prog, pfx)
+    fprintf(stderr, "      [--out file] [--index-dir dir]\n")
+    fprintf(stderr, "  %s%s version\n", prog, pfx)
 }
 
 func pkg_cwd_name() str {
@@ -3368,4 +3372,29 @@ func ng_pkg_command(argc i32, argv *str) i32 {
     fprintf(stderr, "zime pkg: unknown command %s\n", sub)
     pkg_usage(argv[0])
     return 1
+}
+
+func pkg_cli_main(argc i32, argv *str) i32 {
+    if argc >= 2 && strcmp(argv[1], "pkg") == 0 {
+        return ng_pkg_command(argc, argv)
+    }
+    var shifted *str = (*str)malloc((usize)(argc + 1) * sizeof(str))
+    if shifted == nil {
+        fprintf(stderr, "zime pkg: out of memory\n")
+        return 1
+    }
+    shifted[0] = argv[0]
+    shifted[1] = "pkg"
+    var i i32 = 1
+    for i < argc {
+        shifted[i + 1] = argv[i]
+        i++
+    }
+    var rc i32 = ng_pkg_command(argc + 1, shifted)
+    free((*void)shifted)
+    return rc
+}
+
+func main(argc i32, argv *str) i32 {
+    return pkg_cli_main(argc, argv)
 }

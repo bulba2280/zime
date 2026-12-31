@@ -7,6 +7,7 @@ FLIB_SRC = $(wildcard vendor/flib/src/*.c)
 FLIB_OBJ = $(patsubst vendor/flib/src/%.c,build/flib/%.o,$(FLIB_SRC))
 OUT    = bin/zime
 NG_OUT = bin/zime-ng
+PKG_OUT = bin/zime-pkg
 
 .PHONY: all clean docs
 
@@ -25,9 +26,10 @@ NG_ZIME_SRC = std/neural.zime src/ng/util.zime src/ng/config.zime \
               src/ng/neural_ng.zime src/ng/driver.zime \
               src/ng/contracts.zime src/ng/ast.zime src/ng/analyze.zime \
               src/ng/scan.zime src/ng/verify.zime src/ng/main.zime \
-              src/ng/project.zime src/ng/pkg.zime src/ng/build.zime
+              src/ng/project.zime src/ng/build.zime
+PKG_ZIME_SRC = src/pkg.zime src/ng/config.zime src/ng/util.zime
 
-all: $(LIB) $(OUT) $(NG_OUT)
+all: $(LIB) $(OUT) $(NG_OUT) $(PKG_OUT)
 
 build/flib/%.o: vendor/flib/src/%.c vendor/flib/include/flib.h vendor/flib/src/internal.h
 	@mkdir -p build/flib
@@ -52,6 +54,11 @@ $(NG_OUT): $(OUT) $(NG_ZIME_SRC)
 	@mkdir -p bin src/ng/build
 	./bin/zime __transpile src/ng/main.zime src/ng/build/out.c
 	$(CC) -std=$(CSTD) src/ng/build/out.c -lm -o $(NG_OUT)
+
+$(PKG_OUT): $(OUT) $(PKG_ZIME_SRC)
+	@mkdir -p bin build
+	./bin/zime __transpile src/pkg.zime build/zime_pkg_gen.c
+	$(CC) -std=$(CSTD) build/zime_pkg_gen.c -lm -o $(PKG_OUT)
 
 clean:
 	rm -rf build src/ng/build

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag, for example v0.6.0'
+        description: 'Release tag, for example v0.6.1'
         required: true
         type: string
 
@@ -40,6 +40,7 @@ jobs:
           make clean
           make -j2
           ./bin/zime version
+          ./bin/zime-pkg version
           ./bin/zime check src/main.zime
 
       - name: Package release asset
@@ -55,6 +56,7 @@ jobs:
           tar -tzf "dist/${name}.tar.gz" | head -20
           test -x "$stage/bin/zime"
           test -x "$stage/bin/zime-ng"
+          test -x "$stage/bin/zime-pkg"
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4

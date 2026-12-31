@@ -9,21 +9,27 @@ import "codegen"
 import "ng_ast_bridge"
 import "paths"
 
-func zm_find_zime_ng(out *char, out_size i32) {
+func zm_find_zime_tool(name str, out *char, out_size i32) {
     var home str = zime_home()
     if home != nil {
-        var n i32 = snprintf(out, (usize)out_size, "%s/bin/zime-ng", home)
+        var n i32 = snprintf(out, (usize)out_size, "%s/bin/%s", home, name)
         if n > 0 && n < out_size && access((str)out, 0) == 0 {
             free((*void)home)
             return
         }
         free((*void)home)
     }
-    if access("./bin/zime-ng", 0) == 0 {
-        snprintf(out, (usize)out_size, "%s", "./bin/zime-ng")
+    var local [4096]char
+    var ln i32 = snprintf(&local[0], 4096, "./bin/%s", name)
+    if ln > 0 && ln < 4096 && access((str)&local[0], 0) == 0 {
+        snprintf(out, (usize)out_size, "%s", (str)&local[0])
         return
     }
-    snprintf(out, (usize)out_size, "%s", "bin/zime-ng")
+    snprintf(out, (usize)out_size, "bin/%s", name)
+}
+
+func zm_find_zime_ng(out *char, out_size i32) {
+    zm_find_zime_tool("zime-ng", out, out_size)
 }
 
 func zm_run_tool(path str, args *str) i32 {
@@ -152,6 +158,10 @@ func main(argc i32, argv *str) i32 {
     }
 
     var path [4096]char
+    if argc >= 2 && strcmp(argv[1], "pkg") == 0 {
+        zm_find_zime_tool("zime-pkg", &path[0], 4096)
+        return zm_run_tool((str)&path[0], argv)
+    }
     zm_find_zime_ng(&path[0], 4096)
     if argc >= 2 && strcmp(argv[1], "ng") == 0 {
         return zm_run_tool((str)&path[0], argv + 1)

@@ -233,6 +233,10 @@ install_tree() {
     chmod +x "$INSTALL_DIR/bin/zime" "$INSTALL_DIR/bin/zime-ng"
     ln -sf "$INSTALL_DIR/bin/zime" "$BIN_DIR/zime"
     ln -sf "$INSTALL_DIR/bin/zime-ng" "$BIN_DIR/zime-ng"
+    if [ -x "$INSTALL_DIR/bin/zime-pkg" ]; then
+        chmod +x "$INSTALL_DIR/bin/zime-pkg"
+        ln -sf "$INSTALL_DIR/bin/zime-pkg" "$BIN_DIR/zime-pkg"
+    fi
 }
 
 if [ -z "${TERM:-}" ] && [ -t 1 ]; then
