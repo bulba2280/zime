@@ -50,8 +50,10 @@ zime run main.zime
 
 ### Сборка из исходников
 
-Требования: `gcc` с поддержкой `-std=c23`, `make`, `sh`. Библиотека
-`vendor/flib/lib/libflib.a` уже находится в репозитории.
+Требования: `gcc` с поддержкой C23/C2x, `make`, `sh`. Исходники flib в
+`vendor/flib/src` собираются через `make` под текущую архитектуру CPU;
+`vendor/flib/lib/libflib.a` обновляется автоматически. Если архивный сборщик
+называется не `ar`, задайте `AR`.
 
 ```bash
 make
@@ -76,7 +78,8 @@ make clean
 | `zime build [опции] [файл.zime]` | только собрать |
 | `zime check [файл.zime]` | проверить синтаксис и семантику без сборки |
 | `zime init [--force] [каталог]` | создать `main.zime` и `build.zime` |
-| `zime install [--force] [--name имя] <путь-или-url>` | добавить зависимость в `vendor/` |
+| `zime install [--force] [--name имя] <путь-или-url>` | устаревший способ: добавить зависимость в `vendor/` |
+| `zime pkg <команда>` | пакетный менеджер: `init`, `add`, `remove`, `install`, `update`, `list`, `search`, `publish` |
 | `zime version` | вывести версию компилятора |
 | `zime ng scan\|show\|verify` | управлять контрактами NeiroG |
 | `zime __check <файл\|->` | внутренняя проверка; `-` читает stdin |
@@ -885,6 +888,90 @@ postbuild   "sh tools/sign.sh"
 выполняется после успешного вызова C-компилятора. Оба получают shell-команду
 ровно в том виде, как она записана.
 
+### Пакеты и zime pkg
+
+В `bin/zime-ng` встроен Git-ориентированный пакетный менеджер. Пакет — это
+Git-репозиторий с манифестом `build.zime`; версии задаются Git-тегами вроде
+`v1.2.3`. Пакет может содержать Zime-модули, C-исходники, заголовки в
+`include/` и статические библиотеки в `lib/` (файлы `.a` из `lib/`
+подключаются к линковке автоматически).
+
+```bash
+zime pkg init mylib          # создать манифест пакета и стартовый проект
+zime pkg add math            # найти "math" в индексе пакетов
+zime pkg add 'math@^1.0.0'   # semver-ограничение
+zime pkg add ../local-lib --name local-lib
+zime pkg add https://github.com/user/lib --version '^2.1.0'
+zime pkg install             # восстановить зависимости по zime.lock
+zime pkg update [имя...]     # обновить выбранные пакеты (или все)
+zime pkg list
+zime pkg search math
+zime pkg remove math
+zime pkg publish             # проверить пакет и вывести запись индекса
+```
+
+| Команда | Назначение |
+| :--- | :--- |
+| `zime pkg init [--force] [--name имя] [каталог]` | инициализировать метаданные `build.zime`, при необходимости создав стартовый проект |
+| `zime pkg add <имя[@ограничение]>` | добавить пакет из индекса и обновить `build.zime`, `zime.lock`, `vendor/` |
+| `zime pkg add [--name имя] [--version ограничение] <git-url-или-путь>` | добавить пакет напрямую из Git URL или локального пути |
+| `zime pkg remove <имя>` | удалить прямую зависимость и вычистить недостижимые пакеты |
+| `zime pkg install` | доустановить недостающие пакеты, проверить контрольные суммы и восстановить `vendor/` |
+| `zime pkg update [имя...]` | игнорировать lock для выбранных пакетов и выбрать новейшую подходящую версию |
+| `zime pkg list` | показать прямые зависимости, версии из lock и совпадение `vendor/` с lock |
+| `zime pkg search [запрос]` | искать в индексе по имени или описанию |
+| `zime pkg publish` | проверить пакет и вывести/записать запись для индекса |
+
+Зависимости объявляются в `build.zime` строкой
+`dep "имя" "ограничение" ["git-url-или-путь"]`. Третий аргумент необязателен:
+если его нет, источник ищется в индексе пакетов. Ограничения поддерживают
+`*`/`latest`, точные версии, `^`, `~` и сравнения `>`/`>=`/`<`/`<=`. Если
+ограничение не является semver (например, `main` или хеш коммита), оно
+считается явной Git-ссылкой. Локальные каталоги копируются в `vendor/<имя>`;
+локальные Git-репозитории и удалённые URL клонируются и переключаются на
+выбранный тег или коммит.
+
+Индекс по умолчанию:
+`https://raw.githubusercontent.com/bulba2280/zime-packages/main/index.json`.
+Его можно переопределить через `ZIME_PKG_INDEX` (URL или локальный путь).
+Формат индекса — JSON:
+
+```json
+{
+  "packages": [
+    {
+      "name": "math",
+      "repo": "https://github.com/example/zime-math",
+      "version": "1.2.0",
+      "description": "Small math helpers"
+    }
+  ]
+}
+```
+
+`zime.lock` тоже JSON. Для каждого пакета в нём записаны имя, версия,
+источник, Git-коммит, SHA-256-контрольная сумма дерева исходников (без `.git`)
+и имена зависимостей. `zime pkg install` переиспользует подходящий `vendor/`
+или переустанавливает пакет с зафиксированного коммита и проверяет сумму;
+несовпадение останавливает установку. `zime pkg update` заново выбирает теги
+и перезаписывает lock. Зависимости зависимостей устанавливаются рекурсивно в
+`vendor/`, циклы отклоняются. Сборка транзитивно добавляет
+`vendor/<имя>/include`, компилирует `.c`-файлы зависимостей и линкует
+`vendor/<имя>/lib/*.a`.
+
+Публикация привязана к тегам. `zime pkg publish` проверяет, что рабочее
+дерево чистое, `name` — стабильная semver-версия, а `v<версия>` или
+`<версия>` указывает на `HEAD` (`--create-tag` создаёт `v<версия>`), затем
+проверяет манифест и исходники. Команда печатает JSON-запись для индекса
+`bulba2280/zime-packages`; `--out файл` сохраняет запись, а
+`--index-dir <каталог-индекса>` обновляет `index.json` в локальном клоне
+индекса, чтобы его можно было закоммитить и открыть pull request. Перед
+отправкой изменения индекса запушьте тег пакета.
+
+Старая команда `zime install` осталась для быстрой установки без версий и
+lock-файла: она копирует или клонирует пакет в `vendor/<имя>` и дописывает
+`dep "<имя>"`.
+
 ### build.zime
 
 `zime build` читает `build.zime` из текущего каталога. Формат: строки
@@ -894,12 +981,15 @@ postbuild   "sh tools/sign.sh"
 | :--- | :--- | :--- |
 | `entry` | главный `.zime`-файл | `main.zime` |
 | `out` | выходной бинарник | `build/zime_out` |
-| `version` | строка версии проекта | `0.1.0` |
-| `description` | описание проекта | - |
+| `name` | имя пакета для `zime pkg` | - |
+| `version` | строка версии проекта/пакета | `0.1.0` |
+| `description` | описание проекта/пакета | - |
+| `license` | идентификатор лицензии пакета | - |
+| `repo`, `repository` | URL публичного репозитория для `zime pkg publish` | Git `origin` |
 | `target` | `linux`, `windows` или `android` | `linux` |
 | `compiler`, `cc` | C-компилятор | `gcc`; `x86_64-w64-mingw32-gcc` для `windows`; `ANDROID_CC` или `aarch64-linux-android-clang` для `android` |
 | `std` | стандарт C | `c23` |
-| `dep`, `dependency` | зависимость, установленная в `vendor/` | - |
+| `dep`, `dependency` | `dep "имя" "ограничение" ["источник"]`; устанавливается в `vendor/` | - |
 | `prebuild`, `script` | shell-команда перед сборкой | - |
 | `postbuild` | shell-команда после успешной сборки | - |
 | `include` | путь `-I` | - |
@@ -1608,7 +1698,8 @@ src/ng/               self-hosted build and NG front end
   ast.zime            S-expression AST parser
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
-  project.zime        zime init, zime install and zime version
+  project.zime        zime init, legacy zime install and zime version
+  pkg.zime            zime pkg package manager, lock file and index
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 
@@ -1691,9 +1782,10 @@ diff -u build/zime_main_gen.c build/self.c
   `aarch64-linux-android26-clang`) и оставьте `target "android"` в
   `build.zime`. `zime run` только собирает под Android; для запуска
   используйте `adb push`.
-* **Сообщается об отсутствующей зависимости**: выполните
-  `zime install <путь-или-url> --name <имя>` или добавляйте `dep "<имя>"`
-  только когда каталог уже существует в `vendor/`.
+* **Сообщается об отсутствующей зависимости**: выполните `zime pkg install`
+  для проекта с lock-файлом или `zime pkg add <имя>` /
+  `zime pkg add <путь-или-url>`, чтобы объявить новую зависимость. Старая
+  команда `zime install` по-прежнему доступна.
 * **Ошибка C указывает на сгенерированный код**: сгенерированный файл содержит
   маркеры `#line`, поэтому большинство диагностик показывает исходную строку
   `.zime`; при сомнениях смотрите `build/out.c` в строке, указанной

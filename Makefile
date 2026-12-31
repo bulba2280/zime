@@ -1,6 +1,10 @@
 CC     = gcc
-CFLAGS = -std=c23 -Wall -Wextra -O2 -Ivendor/flib/include -Isrc
+AR     = ar
+CSTD  := $(shell printf 'int main(void){return 0;}\n' | $(CC) -std=c23 -x c - -o /dev/null >/dev/null 2>&1 && echo c23 || echo c2x)
+CFLAGS = -std=$(CSTD) -Wall -Wextra -O2 -Ivendor/flib/include -Isrc
 LIB    = vendor/flib/lib/libflib.a
+FLIB_SRC = $(wildcard vendor/flib/src/*.c)
+FLIB_OBJ = $(patsubst vendor/flib/src/%.c,build/flib/%.o,$(FLIB_SRC))
 OUT    = bin/zime
 NG_OUT = bin/zime-ng
 
@@ -21,25 +25,33 @@ NG_ZIME_SRC = std/neural.zime src/ng/util.zime src/ng/config.zime \
               src/ng/neural_ng.zime src/ng/driver.zime \
               src/ng/contracts.zime src/ng/ast.zime src/ng/analyze.zime \
               src/ng/scan.zime src/ng/verify.zime src/ng/main.zime \
-              src/ng/project.zime src/ng/build.zime
+              src/ng/project.zime src/ng/pkg.zime src/ng/build.zime
 
-all: $(OUT) $(NG_OUT)
+all: $(LIB) $(OUT) $(NG_OUT)
+
+build/flib/%.o: vendor/flib/src/%.c vendor/flib/include/flib.h vendor/flib/src/internal.h
+	@mkdir -p build/flib
+	$(CC) -std=c11 -O2 -fPIC -Ivendor/flib/include -Ivendor/flib/src -c $< -o $@
+
+$(LIB): $(FLIB_OBJ)
+	@mkdir -p vendor/flib/lib
+	$(AR) rcs $@ $^
 
 $(BOOT): $(BOOT_SRC) $(LIB)
 	@mkdir -p build
-	$(CC) -std=c23 -Wall -Wextra -O2 -Ivendor/flib/include -Ibootstrap $(BOOT_SRC) -o $(BOOT)
+	$(CC) -std=$(CSTD) -Wall -Wextra -O2 -Ivendor/flib/include -Ibootstrap $(BOOT_SRC) -o $(BOOT)
 
 $(ZMAIN_GEN): $(BOOT) $(ZIME_SRC)
 	$(BOOT) __transpile src/main.zime $(ZMAIN_GEN)
 
 $(OUT): $(ZMAIN_GEN)
 	@mkdir -p bin
-	$(CC) -std=c23 -Wall -Wextra -O2 $(ZMAIN_GEN) -o $(OUT)
+	$(CC) -std=$(CSTD) -Wall -Wextra -O2 $(ZMAIN_GEN) -o $(OUT)
 
 $(NG_OUT): $(OUT) $(NG_ZIME_SRC)
 	@mkdir -p bin src/ng/build
 	./bin/zime __transpile src/ng/main.zime src/ng/build/out.c
-	$(CC) -std=c23 src/ng/build/out.c -lm -o $(NG_OUT)
+	$(CC) -std=$(CSTD) src/ng/build/out.c -lm -o $(NG_OUT)
 
 clean:
 	rm -rf build src/ng/build

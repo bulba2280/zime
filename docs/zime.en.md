@@ -48,8 +48,10 @@ native Windows compilation of the compiler is not provided yet.
 
 ### Building from source
 
-Requirements: `gcc` with `-std=c23` support, `make`, `sh`. The
-`vendor/flib/lib/libflib.a` library is already in the repository.
+Requirements: `gcc` with `-std=c23` support, `make`, `sh`. The vendored flib
+sources in `vendor/flib/src` are compiled by `make` for the current CPU
+architecture; `vendor/flib/lib/libflib.a` is refreshed automatically. Set
+`AR` if the archive tool is not `ar`.
 
 ```bash
 make
@@ -73,7 +75,8 @@ make clean
 | `zime build [options] [file.zime]` | build only |
 | `zime check [file.zime]` | check syntax and semantics without building |
 | `zime init [--force] [dir]` | create `main.zime` and `build.zime` |
-| `zime install [--force] [--name name] <path-or-url>` | add a dependency under `vendor/` |
+| `zime install [--force] [--name name] <path-or-url>` | legacy: add a dependency under `vendor/` |
+| `zime pkg <command>` | package manager: `init`, `add`, `remove`, `install`, `update`, `list`, `search`, `publish` |
 | `zime version` | print the compiler version |
 | `zime ng scan\|show\|verify` | manage NeiroG contracts |
 | `zime __check <file\|->` | internal check; `-` reads stdin |
@@ -873,6 +876,87 @@ postbuild   "sh tools/sign.sh"
 `prebuild` (alias `script`) runs before code generation; `postbuild` runs after
 the C compiler succeeds. Both receive the shell command exactly as written.
 
+### Packages and zime pkg
+
+Zime has a Git-based package manager built into `bin/zime-ng`. A package is a
+Git repository with a `build.zime` manifest; versions are Git tags such as
+`v1.2.3`. Packages may ship Zime modules, C sources, `include/` headers and
+static archives under `lib/` (`.a` files in `lib/` are linked automatically).
+
+```bash
+zime pkg init mylib          # create a package manifest and starter project
+zime pkg add math            # resolve "math" from the package index
+zime pkg add 'math@^1.0.0'   # semver constraint
+zime pkg add ../local-lib --name local-lib
+zime pkg add https://github.com/user/lib --version '^2.1.0'
+zime pkg install             # restore dependencies from zime.lock
+zime pkg update [name...]    # refresh selected packages (or all)
+zime pkg list
+zime pkg search math
+zime pkg remove math
+zime pkg publish             # validate and emit an index entry
+```
+
+| Command | Purpose |
+| :--- | :--- |
+| `zime pkg init [--force] [--name name] [dir]` | initialise `build.zime` metadata, creating a starter project if needed |
+| `zime pkg add <name[@constraint]>` | add an indexed package and update `build.zime`, `zime.lock`, `vendor/` |
+| `zime pkg add [--name name] [--version constraint] <git-url-or-path>` | add a package directly from a Git URL or local path |
+| `zime pkg remove <name>` | remove a direct dependency and prune unreachable packages |
+| `zime pkg install` | resolve missing packages, verify locked checksums and restore `vendor/` |
+| `zime pkg update [name...]` | ignore the lock for selected packages and resolve the newest matching version |
+| `zime pkg list` | show direct dependencies, lock versions and whether `vendor/` matches the lock |
+| `zime pkg search [query]` | search the package index by name or description |
+| `zime pkg publish` | validate a package and print/write its index entry |
+
+Dependencies are declared in `build.zime` as
+`dep "name" "constraint" ["git-url-or-path"]`. The third value is optional:
+when omitted, the source is looked up in the package index. Constraints support
+`*`/`latest`, exact versions, `^`, `~`, and `>`/`>=`/`<`/`<=` comparisons. If a
+constraint is not semver (for example `main` or a commit hash), it is treated as
+an explicit Git ref. Local directories are copied into `vendor/<name>`; local
+Git repositories and remote URLs are cloned and exported at the selected tag or
+commit.
+
+The default index is
+`https://raw.githubusercontent.com/bulba2280/zime-packages/main/index.json`.
+Override it with `ZIME_PKG_INDEX` (a URL or local file path). The index is JSON:
+
+```json
+{
+  "packages": [
+    {
+      "name": "math",
+      "repo": "https://github.com/example/zime-math",
+      "version": "1.2.0",
+      "description": "Small math helpers"
+    }
+  ]
+}
+```
+
+`zime.lock` is JSON as well. Every resolved package records its name, version,
+source, Git commit, a SHA-256 checksum of the source tree (excluding `.git`) and
+the names of its dependencies. `zime pkg install` reuses a matching `vendor/`
+directory or reinstalls from the locked commit and checks the checksum; a
+mismatch stops the install. `zime pkg update` resolves new tags and writes a new
+lock. Dependencies of dependencies are installed recursively into `vendor/`,
+and cycles are rejected. The build includes `vendor/<name>/include`,
+compiles dependency `.c` files and links `vendor/<name>/lib/*.a` transitively.
+
+Package publication is tag-driven. `zime pkg publish` checks that the working
+tree is clean, that `name` is a stable semver and that either `v<version>` or
+`<version>` exists at `HEAD` (use `--create-tag` to create `v<version>`), then
+validates the manifest and source files. It prints the JSON entry to put into
+the `bulba2280/zime-packages` index; `--out file` writes the entry, and
+`--index-dir <checkout>` updates the local index checkout's `index.json` so it
+can be committed and opened as a pull request. Push the package tag before
+submitting the index change.
+
+The older `zime install` command remains available for quick ad-hoc installs;
+it copies or clones into `vendor/<name>` and appends `dep "<name>"` without
+resolution or a lock file.
+
 ### build.zime
 
 `zime build` reads `build.zime` from the current directory. The format is
@@ -882,12 +966,15 @@ the C compiler succeeds. Both receive the shell command exactly as written.
 | :--- | :--- | :--- |
 | `entry` | main `.zime` file | `main.zime` |
 | `out` | output binary | `build/zime_out` |
-| `version` | project version string | `0.1.0` |
-| `description` | project description | - |
+| `name` | package name used by `zime pkg` | - |
+| `version` | project/package version string | `0.1.0` |
+| `description` | project/package description | - |
+| `license` | package license identifier | - |
+| `repo`, `repository` | public repository URL for `zime pkg publish` | Git `origin` |
 | `target` | `linux`, `windows` or `android` | `linux` |
 | `compiler`, `cc` | C compiler | `gcc`; `x86_64-w64-mingw32-gcc` for `windows`; `ANDROID_CC` or `aarch64-linux-android-clang` for `android` |
 | `std` | C standard | `c23` |
-| `dep`, `dependency` | dependency installed under `vendor/` | - |
+| `dep`, `dependency` | `dep "name" "constraint" ["source"]`; installed under `vendor/` | - |
 | `prebuild`, `script` | shell command run before the build | - |
 | `postbuild` | shell command run after a successful build | - |
 | `include` | `-I` path | - |
@@ -1594,7 +1681,8 @@ src/ng/               self-hosted build and NG front end
   ast.zime            S-expression AST parser
   neural_ng.zime      applying neural predictions
   neural_train.zime   weight training
-  project.zime        zime init, zime install and zime version
+  project.zime        zime init, legacy zime install and zime version
+  pkg.zime            zime pkg package manager, lock file and index
   util.zime           string and file helpers
   build.zime          build configuration for bin/zime-ng
 
@@ -1674,9 +1762,9 @@ self-hosted compiler does; the two generated C files therefore differ only in
   Clang wrapper (for example `aarch64-linux-android26-clang`), and keep
   `target "android"` in `build.zime`. `zime run` only builds for Android; use
   `adb push` to run the binary.
-* **A missing dependency is reported**: run
-  `zime install <path-or-url> --name <name>` or add `dep "<name>"` only after
-  the directory exists under `vendor/`.
+* **A missing dependency is reported**: run `zime pkg install` for a locked
+  project, or `zime pkg add <name>` / `zime pkg add <path-or-url>` to declare a
+  new dependency. The legacy `zime install` command still exists.
 * **A C error points at generated code**: the generated file contains `#line`
   markers, so most diagnostics show the original `.zime` line; when in doubt,
   inspect `build/out.c` at the line reported by the compiler.

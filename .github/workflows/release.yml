@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag, for example v0.5.0'
+        description: 'Release tag, for example v0.6.0'
         required: true
         type: string
 
@@ -24,6 +24,8 @@ jobs:
         include:
           - os: ubuntu-latest
             arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
     steps:
       - name: Checkout
         uses: actions/checkout@v4

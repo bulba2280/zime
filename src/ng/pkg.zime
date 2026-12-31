@@ -1,0 +1,3371 @@
+import c "stdio.h"
+import c "stdlib.h"
+import c "string.h"
+import c "unistd.h"
+import c "sys/stat.h"
+import c "dirent.h"
+import c "ctype.h"
+
+import "std/str"
+import "std/json"
+import "util"
+import "config"
+
+type PkgDep struct {
+    name str
+    constraint str
+    source str
+}
+
+type PkgDepList struct {
+    items *PkgDep
+    count i32
+    cap i32
+}
+
+type PkgLockEntry struct {
+    name str
+    version str
+    source str
+    commit str
+    checksum str
+    deps StrList
+}
+
+type PkgLock struct {
+    entries *PkgLockEntry
+    count i32
+    cap i32
+}
+
+type PkgIndexEntry struct {
+    name str
+    repo str
+    version str
+    description str
+}
+
+type PkgIndex struct {
+    items *PkgIndexEntry
+    count i32
+    cap i32
+}
+
+func pkg_dep_free(dep *PkgDep) {
+    if dep == nil {
+        return
+    }
+    if dep.name != nil {
+        free((*void)dep.name)
+        dep.name = nil
+    }
+    if dep.constraint != nil {
+        free((*void)dep.constraint)
+        dep.constraint = nil
+    }
+    if dep.source != nil {
+        free((*void)dep.source)
+        dep.source = nil
+    }
+}
+
+func pkg_deps_init(list *PkgDepList) {
+    if list == nil {
+        return
+    }
+    list.items = nil
+    list.count = 0
+    list.cap = 0
+}
+
+func pkg_deps_free(list *PkgDepList) {
+    if list == nil {
+        return
+    }
+    var i i32 = 0
+    for i < list.count {
+        pkg_dep_free(&list.items[i])
+        i++
+    }
+    if list.items != nil {
+        free((*void)list.items)
+    }
+    list.items = nil
+    list.count = 0
+    list.cap = 0
+}
+
+func pkg_deps_add(list *PkgDepList, name str, constraint str, source str) {
+    if list == nil || name == nil {
+        return
+    }
+    if list.count == list.cap {
+        var cap i32 = 8
+        if list.cap > 0 {
+            cap = list.cap * 2
+        }
+        var items *PkgDep = (*PkgDep)realloc((*void)list.items, (usize)cap * sizeof(PkgDep))
+        if items == nil {
+            return
+        }
+        list.items = items
+        list.cap = cap
+    }
+    var idx i32 = list.count
+    list.count++
+    list.items[idx].name = ng_dup(name)
+    if constraint == nil || constraint[0] == 0 {
+        list.items[idx].constraint = ng_dup("*")
+    } else {
+        list.items[idx].constraint = ng_dup(constraint)
+    }
+    if source == nil {
+        list.items[idx].source = ng_dup("")
+    } else {
+        list.items[idx].source = ng_dup(source)
+    }
+}
+
+func pkg_deps_from_cfg(cfg *BuildConfig, out *PkgDepList) {
+    if cfg == nil || out == nil {
+        return
+    }
+    var i i32 = 0
+    for i < cfg.deps.count {
+        var ver str = "*"
+        var src str = ""
+        if i < cfg.dep_versions.count {
+            ver = cfg.dep_versions.items[i]
+        }
+        if i < cfg.dep_sources.count {
+            src = cfg.dep_sources.items[i]
+        }
+        pkg_deps_add(out, cfg.deps.items[i], ver, src)
+        i++
+    }
+}
+
+func pkg_deps_has(list *PkgDepList, name str) bool {
+    if list == nil || name == nil {
+        return false
+    }
+    var i i32 = 0
+    for i < list.count {
+        if strcmp(list.items[i].name, name) == 0 {
+            return true
+        }
+        i++
+    }
+    return false
+}
+
+func pkg_lock_entry_init(e *PkgLockEntry) {
+    if e == nil {
+        return
+    }
+    e.name = nil
+    e.version = nil
+    e.source = nil
+    e.commit = nil
+    e.checksum = nil
+    strlist_init(&e.deps)
+}
+
+func pkg_lock_entry_free(e *PkgLockEntry) {
+    if e == nil {
+        return
+    }
+    if e.name != nil {
+        free((*void)e.name)
+        e.name = nil
+    }
+    if e.version != nil {
+        free((*void)e.version)
+        e.version = nil
+    }
+    if e.source != nil {
+        free((*void)e.source)
+        e.source = nil
+    }
+    if e.commit != nil {
+        free((*void)e.commit)
+        e.commit = nil
+    }
+    if e.checksum != nil {
+        free((*void)e.checksum)
+        e.checksum = nil
+    }
+    strlist_free(&e.deps)
+}
+
+func pkg_lock_init(lock *PkgLock) {
+    if lock == nil {
+        return
+    }
+    lock.entries = nil
+    lock.count = 0
+    lock.cap = 0
+}
+
+func pkg_lock_free(lock *PkgLock) {
+    if lock == nil {
+        return
+    }
+    var i i32 = 0
+    for i < lock.count {
+        pkg_lock_entry_free(&lock.entries[i])
+        i++
+    }
+    if lock.entries != nil {
+        free((*void)lock.entries)
+    }
+    lock.entries = nil
+    lock.count = 0
+    lock.cap = 0
+}
+
+func pkg_lock_find(lock *PkgLock, name str) *PkgLockEntry {
+    if lock == nil || name == nil {
+        return nil
+    }
+    var i i32 = 0
+    for i < lock.count {
+        if lock.entries[i].name != nil && strcmp(lock.entries[i].name, name) == 0 {
+            return &lock.entries[i]
+        }
+        i++
+    }
+    return nil
+}
+
+func pkg_lock_add(lock *PkgLock, entry *PkgLockEntry) bool {
+    if lock == nil || entry == nil || entry.name == nil {
+        return false
+    }
+    var existing *PkgLockEntry = pkg_lock_find(lock, entry.name)
+    if existing != nil {
+        pkg_lock_entry_free(existing)
+        pkg_lock_entry_init(existing)
+        existing.name = ng_dup(entry.name)
+        existing.version = ng_dup(entry.version)
+        existing.source = ng_dup(entry.source)
+        existing.commit = ng_dup(entry.commit)
+        existing.checksum = ng_dup(entry.checksum)
+        var di i32 = 0
+        for di < entry.deps.count {
+            strlist_add(&existing.deps, entry.deps.items[di])
+            di++
+        }
+        return true
+    }
+    if lock.count == lock.cap {
+        var cap i32 = 8
+        if lock.cap > 0 {
+            cap = lock.cap * 2
+        }
+        var items *PkgLockEntry = (*PkgLockEntry)realloc((*void)lock.entries, (usize)cap * sizeof(PkgLockEntry))
+        if items == nil {
+            return false
+        }
+        lock.entries = items
+        lock.cap = cap
+    }
+    var idx i32 = lock.count
+    lock.count++
+    pkg_lock_entry_init(&lock.entries[idx])
+    lock.entries[idx].name = ng_dup(entry.name)
+    lock.entries[idx].version = ng_dup(entry.version)
+    lock.entries[idx].source = ng_dup(entry.source)
+    lock.entries[idx].commit = ng_dup(entry.commit)
+    lock.entries[idx].checksum = ng_dup(entry.checksum)
+    var di i32 = 0
+    for di < entry.deps.count {
+        strlist_add(&lock.entries[idx].deps, entry.deps.items[di])
+        di++
+    }
+    return true
+}
+
+func pkg_index_init(index *PkgIndex) {
+    if index == nil {
+        return
+    }
+    index.items = nil
+    index.count = 0
+    index.cap = 0
+}
+
+func pkg_index_free(index *PkgIndex) {
+    if index == nil {
+        return
+    }
+    var i i32 = 0
+    for i < index.count {
+        if index.items[i].name != nil {
+            free((*void)index.items[i].name)
+        }
+        if index.items[i].repo != nil {
+            free((*void)index.items[i].repo)
+        }
+        if index.items[i].version != nil {
+            free((*void)index.items[i].version)
+        }
+        if index.items[i].description != nil {
+            free((*void)index.items[i].description)
+        }
+        i++
+    }
+    if index.items != nil {
+        free((*void)index.items)
+    }
+    index.items = nil
+    index.count = 0
+    index.cap = 0
+}
+
+func pkg_index_add(index *PkgIndex, name str, repo str, version str, description str) {
+    if index == nil || name == nil || repo == nil {
+        return
+    }
+    if index.count == index.cap {
+        var cap i32 = 8
+        if index.cap > 0 {
+            cap = index.cap * 2
+        }
+        var items *PkgIndexEntry = (*PkgIndexEntry)realloc((*void)index.items, (usize)cap * sizeof(PkgIndexEntry))
+        if items == nil {
+            return
+        }
+        index.items = items
+        index.cap = cap
+    }
+    var idx i32 = index.count
+    index.count++
+    index.items[idx].name = ng_dup(name)
+    index.items[idx].repo = ng_dup(repo)
+    index.items[idx].version = ng_dup(version)
+    index.items[idx].description = ng_dup(description)
+}
+
+func pkg_shell_quote(s str) str {
+    if s == nil {
+        return ng_dup("''")
+    }
+    var n i32 = 0
+    var i i32 = 0
+    for s[i] != 0 {
+        if s[i] == '\'' {
+            n += 4
+        } else {
+            n++
+        }
+        i++
+    }
+    var buf *char = (*char)malloc((usize)(n + 3))
+    if buf == nil {
+        return nil
+    }
+    var w i32 = 0
+    buf[w] = '\''
+    w++
+    i = 0
+    for s[i] != 0 {
+        if s[i] == '\'' {
+            buf[w] = '\''
+            w++
+            buf[w] = '\\'
+            w++
+            buf[w] = '\''
+            w++
+            buf[w] = '\''
+            w++
+        } else {
+            buf[w] = s[i]
+            w++
+        }
+        i++
+    }
+    buf[w] = '\''
+    w++
+    buf[w] = 0
+    return (str)buf
+}
+
+func pkg_is_url(s str) bool {
+    if s == nil {
+        return false
+    }
+    return str_starts_with(s, "http://") ||
+           str_starts_with(s, "https://") ||
+           str_starts_with(s, "git@") ||
+           str_starts_with(s, "ssh://") ||
+           str_starts_with(s, "git://")
+}
+
+func pkg_is_dir(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    var st struct stat
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode)
+}
+
+func pkg_is_file(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    var st struct stat
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode)
+}
+
+func pkg_exists(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    return access(path, 0) == 0
+}
+
+func pkg_mkdir_p(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    if pkg_is_dir(path) {
+        return true
+    }
+    var len i32 = str_len(path)
+    var buf *char = (*char)malloc((usize)(len + 1))
+    if buf == nil {
+        return false
+    }
+    memcpy(buf, path, (usize)(len + 1))
+    var i i32 = 1
+    for i < len {
+        if buf[i] == '/' {
+            buf[i] = 0
+            if buf[0] != 0 {
+                mkdir(buf, 493)
+            }
+            buf[i] = '/'
+        }
+        i++
+    }
+    mkdir(buf, 493)
+    free((*void)buf)
+    return pkg_is_dir(path)
+}
+
+func pkg_capture(cmd str) str {
+    if cmd == nil {
+        return nil
+    }
+    var p *FILE = popen(cmd, "r")
+    if p == nil {
+        return nil
+    }
+    var cap i32 = 512
+    var len i32 = 0
+    var buf *char = (*char)malloc((usize)cap)
+    if buf == nil {
+        pclose(p)
+        return nil
+    }
+    buf[0] = 0
+    var chunk [512]char
+    for true {
+        var n i32 = (i32)fread(&chunk[0], 1, 511, p)
+        if n <= 0 {
+            break
+        }
+        if len + n + 1 > cap {
+            var next_cap i32 = cap
+            for next_cap < len + n + 1 {
+                next_cap = next_cap * 2
+            }
+            var next *char = (*char)realloc(buf, (usize)next_cap)
+            if next == nil {
+                free((*void)buf)
+                pclose(p)
+                return nil
+            }
+            buf = next
+            cap = next_cap
+        }
+        memcpy(buf + len, &chunk[0], (usize)n)
+        len += n
+        buf[len] = 0
+    }
+    pclose(p)
+    return (str)buf
+}
+
+func pkg_run(cmd str) i32 {
+    if cmd == nil {
+        return 1
+    }
+    return system(cmd)
+}
+
+func pkg_trim_dup(s str) str {
+    if s == nil {
+        return nil
+    }
+    var t str = str_trim(s)
+    if t == nil {
+        return nil
+    }
+    var out str = ng_dup(t)
+    free((*void)t)
+    return out
+}
+
+func pkg_basename(path str) str {
+    if path == nil || path[0] == 0 {
+        return nil
+    }
+    var stop i32 = str_len(path)
+    for stop > 0 {
+        var c char = path[stop - 1]
+        if c == '/' || c == '\\' {
+            stop--
+        } else {
+            break
+        }
+    }
+    var start i32 = stop
+    for start > 0 {
+        var c char = path[start - 1]
+        if c == '/' || c == '\\' {
+            break
+        }
+        start--
+    }
+    return ng_strndup(path + start, stop - start)
+}
+
+func pkg_valid_name(name str) bool {
+    if name == nil || name[0] == 0 {
+        return false
+    }
+    if strcmp(name, ".") == 0 || strcmp(name, "..") == 0 {
+        return false
+    }
+    var i i32 = 0
+    for name[i] != 0 {
+        var c char = name[i]
+        var ok bool = (c >= 'a' && c <= 'z') ||
+                      (c >= 'A' && c <= 'Z') ||
+                      (c >= '0' && c <= '9') ||
+                      c == '_' || c == '-' || c == '.'
+        if ! ok {
+            return false
+        }
+        i++
+    }
+    return true
+}
+
+func pkg_parse_ver(s str, out *i32) bool {
+    if s == nil || out == nil {
+        return false
+    }
+    out[0] = 0
+    out[1] = 0
+    out[2] = 0
+    var p str = s
+    if p[0] == 'v' || p[0] == 'V' {
+        p = p + 1
+    }
+    if p[0] < '0' || p[0] > '9' {
+        return false
+    }
+    var i i32 = 0
+    for i < 3 {
+        if p[0] < '0' || p[0] > '9' {
+            break
+        }
+        var value i32 = 0
+        for p[0] >= '0' && p[0] <= '9' {
+            value = value * 10 + ((i32)p[0] - 48)
+            p = p + 1
+        }
+        out[i] = value
+        i++
+        if p[0] != '.' {
+            break
+        }
+        p = p + 1
+    }
+    if p[0] != 0 && p[0] != '-' && p[0] != '+' {
+        return false
+    }
+    return true
+}
+
+func pkg_tag_is_stable(tag str) bool {
+    if tag == nil || str_contains(tag, "-") || str_contains(tag, "+") {
+        return false
+    }
+    var v [3]i32
+    return pkg_parse_ver(tag, &v[0])
+}
+
+func pkg_ver_cmp_arrays(a *i32, b *i32) i32 {
+    var i i32 = 0
+    for i < 3 {
+        if a[i] < b[i] {
+            return -1
+        }
+        if a[i] > b[i] {
+            return 1
+        }
+        i++
+    }
+    return 0
+}
+
+func pkg_normalize_version(tag str) str {
+    if tag == nil {
+        return ng_dup("")
+    }
+    if (tag[0] == 'v' || tag[0] == 'V') && tag[1] >= '0' && tag[1] <= '9' {
+        return ng_dup(tag + 1)
+    }
+    return ng_dup(tag)
+}
+
+func pkg_version_satisfies(version str, constraint str) bool {
+    if constraint == nil || constraint[0] == 0 ||
+       strcmp(constraint, "*") == 0 || strcmp(constraint, "latest") == 0 {
+        return true
+    }
+    var c str = constraint
+    var op i32 = 0
+    if c[0] == '^' {
+        op = 1
+        c = c + 1
+    } else if c[0] == '~' {
+        op = 2
+        c = c + 1
+    } else if c[0] == '>' && c[1] == '=' {
+        op = 3
+        c = c + 2
+    } else if c[0] == '<' && c[1] == '=' {
+        op = 4
+        c = c + 2
+    } else if c[0] == '>' {
+        op = 5
+        c = c + 1
+    } else if c[0] == '<' {
+        op = 6
+        c = c + 1
+    } else if c[0] == '=' && c[1] == '=' {
+        op = 7
+        c = c + 2
+    } else if c[0] == '=' {
+        op = 7
+        c = c + 1
+    }
+    var a [3]i32
+    var b [3]i32
+    if ! pkg_parse_ver(version, &a[0]) || ! pkg_parse_ver(c, &b[0]) {
+        return strcmp(version, c) == 0
+    }
+    var cmp i32 = pkg_ver_cmp_arrays(&a[0], &b[0])
+    if op == 0 || op == 7 {
+        return cmp == 0
+    }
+    if op == 3 {
+        return cmp >= 0
+    }
+    if op == 4 {
+        return cmp <= 0
+    }
+    if op == 5 {
+        return cmp > 0
+    }
+    if op == 6 {
+        return cmp < 0
+    }
+    if op == 1 {
+        if cmp < 0 {
+            return false
+        }
+        if b[0] > 0 {
+            return a[0] == b[0]
+        }
+        if b[1] > 0 {
+            return a[0] == 0 && a[1] == b[1]
+        }
+        return a[0] == 0 && a[1] == 0 && a[2] == b[2]
+    }
+    if op == 2 {
+        return cmp >= 0 && a[0] == b[0] && a[1] == b[1]
+    }
+    return false
+}
+
+func pkg_fetch_text(src str) str {
+    if src == nil || src[0] == 0 {
+        return nil
+    }
+    if str_starts_with(src, "file://") {
+        return ng_read_file(src + 7)
+    }
+    if str_starts_with(src, "http://") || str_starts_with(src, "https://") {
+        var q str = pkg_shell_quote(src)
+        if q == nil {
+            return nil
+        }
+        var n i32 = str_len(q) * 2 + 128
+        var cmd *char = (*char)malloc((usize)n)
+        if cmd == nil {
+            free((*void)q)
+            return nil
+        }
+        snprintf(cmd, (usize)n, "(curl -fsSL --max-time 30 %s 2>/dev/null || wget -qO- --timeout=30 %s 2>/dev/null)", q, q)
+        var out str = pkg_capture((str)cmd)
+        free((*void)q)
+        free((*void)cmd)
+        if out == nil || out[0] == 0 {
+            if out != nil {
+                free((*void)out)
+            }
+            return nil
+        }
+        return out
+    }
+    return ng_read_file(src)
+}
+
+func pkg_index_source() str {
+    var env str = getenv("ZIME_PKG_INDEX")
+    if env != nil && env[0] != 0 {
+        return ng_dup(env)
+    }
+    return ng_dup("https://raw.githubusercontent.com/bulba2280/zime-packages/main/index.json")
+}
+
+func pkg_json_get_str(obj *Json, key str, fallback str) str {
+    var j *Json = json_get(obj, key)
+    if j == nil || strcmp(json_type(j), "string") != 0 {
+        return ng_dup(fallback)
+    }
+    return ng_dup(j.string)
+}
+
+func pkg_index_parse(text str, index *PkgIndex) i32 {
+    if text == nil || index == nil {
+        return -1
+    }
+    var root *Json = json_parse(text)
+    if root == nil {
+        return -1
+    }
+    var arr *Json = json_get(root, "packages")
+    if arr == nil || strcmp(json_type(arr), "array") != 0 {
+        json_free(root)
+        return -1
+    }
+    var i i32 = 0
+    for i < arr.count {
+        var obj *Json = arr.items[i]
+        if obj != nil && strcmp(json_type(obj), "object") == 0 {
+            var name str = pkg_json_get_str(obj, "name", "")
+            var repo str = pkg_json_get_str(obj, "repo", "")
+            var version str = pkg_json_get_str(obj, "version", "0.0.0")
+            var desc str = pkg_json_get_str(obj, "description", "")
+            if name[0] != 0 && repo[0] != 0 {
+                pkg_index_add(index, name, repo, version, desc)
+            }
+            free((*void)name)
+            free((*void)repo)
+            free((*void)version)
+            free((*void)desc)
+        }
+        i++
+    }
+    json_free(root)
+    return 0
+}
+
+func pkg_index_fetch(src str, index *PkgIndex) i32 {
+    if index == nil {
+        return -1
+    }
+    var text str = pkg_fetch_text(src)
+    if text == nil {
+        return -1
+    }
+    var rc i32 = pkg_index_parse(text, index)
+    free((*void)text)
+    return rc
+}
+
+func pkg_index_lookup(index *PkgIndex, name str, out_repo *str, out_version *str) bool {
+    if index == nil || name == nil {
+        return false
+    }
+    var i i32 = 0
+    for i < index.count {
+        if strcmp(index.items[i].name, name) == 0 {
+            if out_repo != nil {
+                out_repo[0] = ng_dup(index.items[i].repo)
+            }
+            if out_version != nil {
+                out_version[0] = ng_dup(index.items[i].version)
+            }
+            return true
+        }
+        i++
+    }
+    return false
+}
+
+func pkg_index_upsert_file(path str, name str, repo str, version str, description str) i32 {
+    if path == nil || path[0] == 0 || name == nil || repo == nil {
+        return 1
+    }
+    var root *Json = nil
+    if pkg_exists(path) {
+        var text str = ng_read_file(path)
+        if text == nil {
+            return 1
+        }
+        root = json_parse(text)
+        free((*void)text)
+        if root == nil || strcmp(json_type(root), "object") != 0 {
+            if root != nil {
+                json_free(root)
+            }
+            return 1
+        }
+    } else {
+        root = json_new_object()
+        if root == nil {
+            return 1
+        }
+    }
+    var arr *Json = json_get(root, "packages")
+    if arr == nil || strcmp(json_type(arr), "array") != 0 {
+        arr = json_new_array()
+        if arr == nil || ! json_object_set(root, "packages", arr) {
+            if arr != nil && json_get(root, "packages") != arr {
+                json_free(arr)
+            }
+            json_free(root)
+            return 1
+        }
+    }
+    var found bool = false
+    var i i32 = 0
+    for i < arr.count {
+        var obj *Json = arr.items[i]
+        if obj != nil && strcmp(json_type(obj), "object") == 0 {
+            var n str = pkg_json_get_str(obj, "name", "")
+            if strcmp(n, name) == 0 {
+                found = true
+                json_object_set(obj, "repo", json_new_string(repo))
+                json_object_set(obj, "version", json_new_string(version))
+                json_object_set(obj, "description", json_new_string(description))
+            }
+            free((*void)n)
+        }
+        i++
+    }
+    if ! found {
+        var obj *Json = json_new_object()
+        if obj == nil {
+            json_free(root)
+            return 1
+        }
+        json_object_set(obj, "name", json_new_string(name))
+        json_object_set(obj, "repo", json_new_string(repo))
+        json_object_set(obj, "version", json_new_string(version))
+        json_object_set(obj, "description", json_new_string(description))
+        if ! json_array_push(arr, obj) {
+            json_free(root)
+            return 1
+        }
+    }
+    var out str = json_stringify(root)
+    json_free(root)
+    if out == nil {
+        return 1
+    }
+    var n i32 = str_len(out) + 2
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        free((*void)out)
+        return 1
+    }
+    snprintf(buf, (usize)n, "%s\n", out)
+    free((*void)out)
+    var ok bool = ng_write_file(path, (str)buf)
+    free((*void)buf)
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+func pkg_lock_load(path str, lock *PkgLock) i32 {
+    if lock == nil || path == nil {
+        return -1
+    }
+    if ! pkg_exists(path) {
+        return 0
+    }
+    var text str = ng_read_file(path)
+    if text == nil {
+        return -1
+    }
+    var root *Json = json_parse(text)
+    free((*void)text)
+    if root == nil {
+        return -1
+    }
+    var arr *Json = json_get(root, "packages")
+    if arr == nil || strcmp(json_type(arr), "array") != 0 {
+        json_free(root)
+        return -1
+    }
+    var i i32 = 0
+    for i < arr.count {
+        var obj *Json = arr.items[i]
+        if obj != nil && strcmp(json_type(obj), "object") == 0 {
+            var entry PkgLockEntry
+            pkg_lock_entry_init(&entry)
+            entry.name = pkg_json_get_str(obj, "name", "")
+            entry.version = pkg_json_get_str(obj, "version", "0.0.0")
+            entry.source = pkg_json_get_str(obj, "source", "")
+            entry.commit = pkg_json_get_str(obj, "commit", "")
+            entry.checksum = pkg_json_get_str(obj, "checksum", "")
+            var deps *Json = json_get(obj, "deps")
+            if deps != nil && strcmp(json_type(deps), "array") == 0 {
+                var di i32 = 0
+                for di < deps.count {
+                    var d *Json = deps.items[di]
+                    if d != nil && strcmp(json_type(d), "string") == 0 {
+                        strlist_add(&entry.deps, d.string)
+                    }
+                    di++
+                }
+            }
+            if entry.name[0] != 0 {
+                pkg_lock_add(lock, &entry)
+            }
+            pkg_lock_entry_free(&entry)
+        }
+        i++
+    }
+    json_free(root)
+    return 0
+}
+
+func pkg_lock_save(path str, lock *PkgLock) i32 {
+    if path == nil || lock == nil {
+        return 1
+    }
+    var root *Json = json_new_object()
+    if root == nil {
+        return 1
+    }
+    json_object_set(root, "lockVersion", json_new_number(1.0))
+    var arr *Json = json_new_array()
+    if arr == nil {
+        json_free(root)
+        return 1
+    }
+    json_object_set(root, "packages", arr)
+    var i i32 = 0
+    for i < lock.count {
+        var e *PkgLockEntry = &lock.entries[i]
+        var obj *Json = json_new_object()
+        if obj == nil {
+            json_free(root)
+            return 1
+        }
+        json_object_set(obj, "name", json_new_string(e.name))
+        json_object_set(obj, "version", json_new_string(e.version))
+        json_object_set(obj, "source", json_new_string(e.source))
+        json_object_set(obj, "commit", json_new_string(e.commit))
+        json_object_set(obj, "checksum", json_new_string(e.checksum))
+        var deps *Json = json_new_array()
+        if deps != nil {
+            var di i32 = 0
+            for di < e.deps.count {
+                json_array_push(deps, json_new_string(e.deps.items[di]))
+                di++
+            }
+            json_object_set(obj, "deps", deps)
+        }
+        json_array_push(arr, obj)
+        i++
+    }
+    var out str = json_stringify(root)
+    json_free(root)
+    if out == nil {
+        return 1
+    }
+    var n i32 = str_len(out) + 2
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        free((*void)out)
+        return 1
+    }
+    snprintf(buf, (usize)n, "%s\n", out)
+    free((*void)out)
+    var ok bool = ng_write_file(path, (str)buf)
+    free((*void)buf)
+    if ok {
+        return 0
+    }
+    return 1
+}
+
+func pkg_manifest_append_dep(name str, constraint str, source str) bool {
+    if name == nil || ! pkg_exists("build.zime") {
+        return false
+    }
+    var ver str = constraint
+    if ver == nil || ver[0] == 0 {
+        ver = "*"
+    }
+    var text str = ng_read_file("build.zime")
+    var f *FILE = fopen("build.zime", "a")
+    if f == nil {
+        if text != nil {
+            free((*void)text)
+        }
+        return false
+    }
+    if text != nil && text[0] != 0 {
+        var n i32 = str_len(text)
+        if text[n - 1] != '\n' {
+            fputc('\n', f)
+        }
+    }
+    if source != nil && source[0] != 0 {
+        fprintf(f, "dep \"%s\" \"%s\" \"%s\"\n", name, ver, source)
+    } else {
+        fprintf(f, "dep \"%s\" \"%s\"\n", name, ver)
+    }
+    fclose(f)
+    if text != nil {
+        free((*void)text)
+    }
+    return true
+}
+
+func pkg_line_is_dep(line str, name str) bool {
+    if line == nil || name == nil {
+        return false
+    }
+    var copy str = ng_dup(line)
+    if copy == nil {
+        return false
+    }
+    var text *char = ng_trim_inplace((*char)copy)
+    var vals [2]str
+    var count i32 = build_cfg_scan_quotes((str)text, &vals[0], 2)
+    var matched bool = false
+    if count >= 1 && (build_cfg_key((str)text, "dep") || build_cfg_key((str)text, "dependency")) {
+        if strcmp(vals[0], name) == 0 {
+            matched = true
+        }
+    }
+    free((*void)copy)
+    return matched
+}
+
+func pkg_manifest_remove_dep(name str) bool {
+    if name == nil || ! pkg_exists("build.zime") {
+        return false
+    }
+    var in *FILE = fopen("build.zime", "r")
+    if in == nil {
+        return false
+    }
+    var tmp_path str = "build.zime.pkgtmp"
+    var out *FILE = fopen(tmp_path, "w")
+    if out == nil {
+        fclose(in)
+        return false
+    }
+    var line [8192]char
+    var found bool = false
+    for fgets(&line[0], 8192, in) != nil {
+        if pkg_line_is_dep((str)&line[0], name) {
+            found = true
+        } else {
+            fputs(&line[0], out)
+        }
+    }
+    fclose(in)
+    fclose(out)
+    if ! found {
+        remove("build.zime.pkgtmp")
+        return false
+    }
+    if rename("build.zime.pkgtmp", "build.zime") != 0 {
+        remove("build.zime.pkgtmp")
+        return false
+    }
+    return true
+}
+
+func pkg_remove_tree(path str) bool {
+    if path == nil || path[0] == 0 {
+        return false
+    }
+    var q str = pkg_shell_quote(path)
+    if q == nil {
+        return false
+    }
+    var n i32 = str_len(q) + 32
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        return false
+    }
+    snprintf(cmd, (usize)n, "rm -rf -- %s", q)
+    var rc i32 = system((str)cmd)
+    free((*void)cmd)
+    free((*void)q)
+    return rc == 0 && ! pkg_exists(path)
+}
+
+func pkg_git_head(dir str) str {
+    if dir == nil {
+        return nil
+    }
+    var q str = pkg_shell_quote(dir)
+    if q == nil {
+        return nil
+    }
+    var n i32 = str_len(q) + 64
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        return nil
+    }
+    snprintf(cmd, (usize)n, "git -C %s rev-parse HEAD 2>/dev/null", q)
+    var out str = pkg_capture((str)cmd)
+    free((*void)cmd)
+    free((*void)q)
+    if out == nil {
+        return nil
+    }
+    var t str = pkg_trim_dup(out)
+    free((*void)out)
+    if t == nil || t[0] == 0 {
+        if t != nil {
+            free((*void)t)
+        }
+        return nil
+    }
+    return t
+}
+
+func pkg_tree_checksum(dir str) str {
+    if dir == nil {
+        return nil
+    }
+    var q str = pkg_shell_quote(dir)
+    if q == nil {
+        return nil
+    }
+    var n i32 = str_len(q) + 220
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        return nil
+    }
+    snprintf(cmd, (usize)n,
+             "(cd %s && find . -path ./.git -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1) 2>/dev/null",
+             q)
+    var out str = pkg_capture((str)cmd)
+    free((*void)cmd)
+    free((*void)q)
+    if out == nil {
+        return nil
+    }
+    var t str = pkg_trim_dup(out)
+    free((*void)out)
+    if t == nil || t[0] == 0 {
+        if t != nil {
+            free((*void)t)
+        }
+        return nil
+    }
+    return t
+}
+
+func pkg_git_has_ref(source str, ref str) bool {
+    if source == nil || ref == nil || ref[0] == 0 {
+        return false
+    }
+    var qsrc str = pkg_shell_quote(source)
+    var qref str = pkg_shell_quote(ref)
+    if qsrc == nil || qref == nil {
+        if qsrc != nil {
+            free((*void)qsrc)
+        }
+        if qref != nil {
+            free((*void)qref)
+        }
+        return false
+    }
+    var n i32 = str_len(qsrc) + str_len(qref) + 80
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)qsrc)
+        free((*void)qref)
+        return false
+    }
+    snprintf(cmd, (usize)n, "git ls-remote --quiet %s %s 2>/dev/null", qsrc, qref)
+    var out str = pkg_capture((str)cmd)
+    free((*void)cmd)
+    free((*void)qsrc)
+    free((*void)qref)
+    if out == nil {
+        return false
+    }
+    var t str = pkg_trim_dup(out)
+    free((*void)out)
+    if t == nil {
+        return false
+    }
+    var ok bool = t[0] != 0
+    free((*void)t)
+    return ok
+}
+
+func pkg_is_git_source(source str) bool {
+    if source == nil || source[0] == 0 {
+        return false
+    }
+    if pkg_is_url(source) {
+        return true
+    }
+    if str_ends_with(source, ".git") {
+        return true
+    }
+    if pkg_is_dir(source) {
+        var git_path str = ng_path_join(source, ".git")
+        var found bool = git_path != nil && pkg_exists(git_path)
+        if git_path != nil {
+            free((*void)git_path)
+        }
+        return found
+    }
+    return false
+}
+
+func pkg_constraint_is_semver(constraint str) bool {
+    if constraint == nil || constraint[0] == 0 ||
+       strcmp(constraint, "*") == 0 || strcmp(constraint, "latest") == 0 {
+        return true
+    }
+    var c str = constraint
+    for c[0] == '^' || c[0] == '~' || c[0] == '>' || c[0] == '<' || c[0] == '=' {
+        c = c + 1
+    }
+    var v [3]i32
+    return pkg_parse_ver(c, &v[0])
+}
+
+func pkg_git_select_tag(source str, constraint str, out_ref *str, out_ver *str) bool {
+    if source == nil || out_ref == nil || out_ver == nil {
+        return false
+    }
+    var q str = pkg_shell_quote(source)
+    if q == nil {
+        return false
+    }
+    var n i32 = str_len(q) + 80
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        return false
+    }
+    snprintf(cmd, (usize)n, "git ls-remote --tags --refs %s 2>/dev/null", q)
+    var out str = pkg_capture((str)cmd)
+    free((*void)cmd)
+    free((*void)q)
+    if out == nil {
+        return false
+    }
+    var best_ref str = nil
+    var best_ver str = nil
+    var best [3]i32
+    var have bool = false
+    var p *char = (*char)out
+    for p[0] != 0 {
+        var next *char = (*char)strchr((str)p, '\n')
+        if next != nil {
+            next[0] = 0
+        }
+        var len i32 = (i32)strlen((str)p)
+        if len > 0 && p[len - 1] == '\r' {
+            p[len - 1] = 0
+        }
+        var tagp *char = (*char)strstr((str)p, "refs/tags/")
+        if tagp != nil {
+            var tag str = (str)(tagp + 10)
+            if pkg_tag_is_stable(tag) && pkg_version_satisfies(tag, constraint) {
+                var v [3]i32
+                pkg_parse_ver(tag, &v[0])
+                var better bool = ! have
+                if have && pkg_ver_cmp_arrays(&v[0], &best[0]) > 0 {
+                    better = true
+                }
+                if better {
+                    if best_ref != nil {
+                        free((*void)best_ref)
+                    }
+                    if best_ver != nil {
+                        free((*void)best_ver)
+                    }
+                    best_ref = ng_dup(tag)
+                    best_ver = pkg_normalize_version(tag)
+                    best[0] = v[0]
+                    best[1] = v[1]
+                    best[2] = v[2]
+                    have = true
+                }
+            }
+        }
+        if next == nil {
+            break
+        }
+        p = next + 1
+    }
+    free((*void)out)
+    if ! have {
+        return false
+    }
+    out_ref[0] = best_ref
+    out_ver[0] = best_ver
+    return true
+}
+
+func pkg_temp_dir(name str) str {
+    if name == nil {
+        return nil
+    }
+    var n i32 = str_len(name) + 32
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        return nil
+    }
+    snprintf(buf, (usize)n, "vendor/.pkg-tmp-%s", name)
+    return (str)buf
+}
+
+func pkg_prepare_tree(name str, source str, ref str, constraint str, resolved_version str,
+                      expected_checksum str, out_version *str, out_commit *str,
+                      out_checksum *str) i32 {
+    if name == nil || source == nil || out_version == nil || out_commit == nil || out_checksum == nil {
+        return 1
+    }
+    if ! pkg_mkdir_p("vendor") {
+        fprintf(stderr, "pkg: cannot create vendor directory\n")
+        return 1
+    }
+    var dest str = ng_path_join("vendor", name)
+    var tmp_path str = pkg_temp_dir(name)
+    if dest == nil || tmp_path == nil {
+        if dest != nil {
+            free((*void)dest)
+        }
+        if tmp_path != nil {
+            free((*void)tmp_path)
+        }
+        return 1
+    }
+    if pkg_exists(tmp_path) {
+        pkg_remove_tree(tmp_path)
+    }
+
+    var is_git bool = pkg_is_git_source(source)
+    var rc i32 = 1
+    if is_git {
+        var qsrc str = pkg_shell_quote(source)
+        var qdst str = pkg_shell_quote(tmp_path)
+        if qsrc == nil || qdst == nil {
+            if qsrc != nil {
+                free((*void)qsrc)
+            }
+            if qdst != nil {
+                free((*void)qdst)
+            }
+            free((*void)dest)
+            free((*void)tmp_path)
+            return 1
+        }
+        var n i32 = str_len(qsrc) + str_len(qdst) + 64
+        var cmd *char = (*char)malloc((usize)n)
+        if cmd != nil {
+            snprintf(cmd, (usize)n, "git clone --quiet -- %s %s", qsrc, qdst)
+            if system((str)cmd) == 0 {
+                rc = 0
+            }
+            free((*void)cmd)
+        }
+        free((*void)qsrc)
+        free((*void)qdst)
+        if rc == 0 && ref != nil && ref[0] != 0 {
+            var qtmp str = pkg_shell_quote(tmp_path)
+            var qref str = pkg_shell_quote(ref)
+            if qtmp != nil && qref != nil {
+                var cn i32 = str_len(qtmp) + str_len(qref) + 80
+                var ccmd *char = (*char)malloc((usize)cn)
+                if ccmd != nil {
+                    snprintf(ccmd, (usize)cn, "git -C %s checkout --quiet %s", qtmp, qref)
+                    if system((str)ccmd) != 0 {
+                        rc = 1
+                    }
+                    free((*void)ccmd)
+                } else {
+                    rc = 1
+                }
+            } else {
+                rc = 1
+            }
+            if qtmp != nil {
+                free((*void)qtmp)
+            }
+            if qref != nil {
+                free((*void)qref)
+            }
+        }
+    } else if pkg_is_dir(source) {
+        var qsrc str = pkg_shell_quote(source)
+        var qdst str = pkg_shell_quote(tmp_path)
+        if qsrc != nil && qdst != nil {
+            var n i32 = str_len(qsrc) + str_len(qdst) + 48
+            var cmd *char = (*char)malloc((usize)n)
+            if cmd != nil {
+                snprintf(cmd, (usize)n, "cp -R -- %s %s", qsrc, qdst)
+                if system((str)cmd) == 0 {
+                    rc = 0
+                }
+                free((*void)cmd)
+            }
+        }
+        if qsrc != nil {
+            free((*void)qsrc)
+        }
+        if qdst != nil {
+            free((*void)qdst)
+        }
+    } else {
+        fprintf(stderr, "pkg: source not found: %s\n", source)
+    }
+    if rc != 0 {
+        if pkg_exists(tmp_path) {
+            pkg_remove_tree(tmp_path)
+        }
+        free((*void)dest)
+        free((*void)tmp_path)
+        return 1
+    }
+
+    var manifest_path str = ng_path_join(tmp_path, "build.zime")
+    var cfg_name str = nil
+    var cfg_version str = nil
+    if manifest_path != nil && pkg_exists(manifest_path) {
+        var cfg BuildConfig
+        build_cfg_init(&cfg)
+        if build_cfg_load(manifest_path, &cfg) == 0 {
+            if cfg.name != nil && cfg.name[0] != 0 && strcmp(cfg.name, name) != 0 {
+                fprintf(stderr, "pkg: package name mismatch: manifest has '%s', expected '%s'\n",
+                        cfg.name, name)
+                build_cfg_free(&cfg)
+                pkg_remove_tree(tmp_path)
+                free((*void)manifest_path)
+                free((*void)dest)
+                free((*void)tmp_path)
+                return 1
+            }
+            if cfg.version != nil && cfg.version[0] != 0 {
+                cfg_version = ng_dup(cfg.version)
+            }
+        }
+        build_cfg_free(&cfg)
+    }
+    if manifest_path != nil {
+        free((*void)manifest_path)
+    }
+
+    var version str = nil
+    if resolved_version != nil && resolved_version[0] != 0 && strcmp(resolved_version, "0.0.0") != 0 {
+        version = ng_dup(resolved_version)
+    } else if cfg_version != nil && cfg_version[0] != 0 {
+        version = ng_dup(cfg_version)
+    } else {
+        version = ng_dup("0.0.0")
+    }
+    if cfg_version != nil {
+        free((*void)cfg_version)
+    }
+    if ! is_git && ! pkg_version_satisfies(version, constraint) {
+        fprintf(stderr, "pkg: %s version %s does not satisfy %s\n", name, version, constraint)
+        free((*void)version)
+        pkg_remove_tree(tmp_path)
+        free((*void)dest)
+        free((*void)tmp_path)
+        return 1
+    }
+
+    var commit str = nil
+    if is_git {
+        commit = pkg_git_head(tmp_path)
+        if commit == nil {
+            fprintf(stderr, "pkg: failed to read git commit for %s\n", name)
+            free((*void)version)
+            pkg_remove_tree(tmp_path)
+            free((*void)dest)
+            free((*void)tmp_path)
+            return 1
+        }
+    } else {
+        commit = ng_dup("")
+    }
+
+    var sum str = pkg_tree_checksum(tmp_path)
+    if sum == nil {
+        fprintf(stderr, "pkg: failed to checksum %s (sha256sum/find are required)\n", name)
+        free((*void)commit)
+        free((*void)version)
+        pkg_remove_tree(tmp_path)
+        free((*void)dest)
+        free((*void)tmp_path)
+        return 1
+    }
+    if expected_checksum != nil && expected_checksum[0] != 0 && strcmp(sum, expected_checksum) != 0 {
+        fprintf(stderr, "pkg: checksum mismatch for %s (lock has %s, got %s)\n",
+                name, expected_checksum, sum)
+        free((*void)sum)
+        free((*void)commit)
+        free((*void)version)
+        pkg_remove_tree(tmp_path)
+        free((*void)dest)
+        free((*void)tmp_path)
+        return 1
+    }
+
+    if pkg_exists(dest) && ! pkg_remove_tree(dest) {
+        fprintf(stderr, "pkg: cannot remove existing %s\n", dest)
+        free((*void)sum)
+        free((*void)commit)
+        free((*void)version)
+        pkg_remove_tree(tmp_path)
+        free((*void)dest)
+        free((*void)tmp_path)
+        return 1
+    }
+    if rename(tmp_path, dest) != 0 {
+        fprintf(stderr, "pkg: cannot move package into %s\n", dest)
+        free((*void)sum)
+        free((*void)commit)
+        free((*void)version)
+        pkg_remove_tree(tmp_path)
+        free((*void)dest)
+        free((*void)tmp_path)
+        return 1
+    }
+    free((*void)dest)
+    free((*void)tmp_path)
+    out_version[0] = version
+    out_commit[0] = commit
+    out_checksum[0] = sum
+    return 0
+}
+
+type PkgCtx struct {
+    old_lock PkgLock
+    new_lock PkgLock
+    update_all bool
+    update_names StrList
+    index PkgIndex
+    index_loaded bool
+    index_failed bool
+    index_src str
+}
+
+func pkg_ctx_init(ctx *PkgCtx) {
+    if ctx == nil {
+        return
+    }
+    pkg_lock_init(&ctx.old_lock)
+    pkg_lock_init(&ctx.new_lock)
+    ctx.update_all = false
+    strlist_init(&ctx.update_names)
+    pkg_index_init(&ctx.index)
+    ctx.index_loaded = false
+    ctx.index_failed = false
+    ctx.index_src = pkg_index_source()
+}
+
+func pkg_ctx_free(ctx *PkgCtx) {
+    if ctx == nil {
+        return
+    }
+    pkg_lock_free(&ctx.old_lock)
+    pkg_lock_free(&ctx.new_lock)
+    strlist_free(&ctx.update_names)
+    pkg_index_free(&ctx.index)
+    if ctx.index_src != nil {
+        free((*void)ctx.index_src)
+        ctx.index_src = nil
+    }
+}
+
+func pkg_ctx_should_update(ctx *PkgCtx, name str) bool {
+    if ctx == nil || name == nil {
+        return false
+    }
+    if ctx.update_all {
+        return true
+    }
+    return strlist_contains(&ctx.update_names, name)
+}
+
+func pkg_ctx_ensure_index(ctx *PkgCtx) {
+    if ctx == nil || ctx.index_loaded {
+        return
+    }
+    ctx.index_loaded = true
+    if pkg_index_fetch(ctx.index_src, &ctx.index) != 0 {
+        ctx.index_failed = true
+        fprintf(stderr, "pkg: cannot read package index: %s\n", ctx.index_src)
+    }
+}
+
+func pkg_ctx_source_for(ctx *PkgCtx, name str, explicit_source str,
+                        hint *PkgLockEntry, out_source *str) bool {
+    if ctx == nil || name == nil || out_source == nil {
+        return false
+    }
+    if explicit_source != nil && explicit_source[0] != 0 {
+        out_source[0] = ng_dup(explicit_source)
+        return true
+    }
+    var should_update bool = pkg_ctx_should_update(ctx, name)
+    if ! should_update && hint != nil && hint.source != nil && hint.source[0] != 0 {
+        out_source[0] = ng_dup(hint.source)
+        return true
+    }
+    pkg_ctx_ensure_index(ctx)
+    if ! ctx.index_failed {
+        var repo str = nil
+        var ver str = nil
+        if pkg_index_lookup(&ctx.index, name, &repo, &ver) {
+            if ver != nil {
+                free((*void)ver)
+            }
+            out_source[0] = repo
+            return true
+        }
+    }
+    if hint != nil && hint.source != nil && hint.source[0] != 0 {
+        out_source[0] = ng_dup(hint.source)
+        return true
+    }
+    fprintf(stderr, "pkg: package '%s' not found in index\n", name)
+    return false
+}
+
+func pkg_vendor_matches(dest str, hint *PkgLockEntry) bool {
+    if dest == nil || hint == nil || ! pkg_is_dir(dest) {
+        return false
+    }
+    if hint.commit != nil && hint.commit[0] != 0 {
+        var head str = pkg_git_head(dest)
+        if head == nil {
+            return false
+        }
+        var same bool = strcmp(head, hint.commit) == 0
+        free((*void)head)
+        if ! same {
+            return false
+        }
+    } else if hint.checksum == nil || hint.checksum[0] == 0 {
+        return false
+    }
+    if hint.checksum != nil && hint.checksum[0] != 0 {
+        var sum str = pkg_tree_checksum(dest)
+        if sum == nil {
+            return false
+        }
+        var same bool = strcmp(sum, hint.checksum) == 0
+        free((*void)sum)
+        if ! same {
+            return false
+        }
+    }
+    return true
+}
+
+func pkg_read_manifest_for(name str, dir str, out_deps *PkgDepList) i32 {
+    if name == nil || dir == nil || out_deps == nil {
+        return 1
+    }
+    var path str = ng_path_join(dir, "build.zime")
+    if path == nil {
+        return 1
+    }
+    if ! pkg_exists(path) {
+        free((*void)path)
+        return 0
+    }
+    var cfg BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load(path, &cfg) != 0 {
+        build_cfg_free(&cfg)
+        free((*void)path)
+        return 0
+    }
+    free((*void)path)
+    var rc i32 = 0
+    if cfg.name != nil && cfg.name[0] != 0 && strcmp(cfg.name, name) != 0 {
+        fprintf(stderr, "pkg: package name mismatch: manifest has '%s', expected '%s'\n",
+                cfg.name, name)
+        rc = 1
+    }
+    if rc == 0 {
+        pkg_deps_from_cfg(&cfg, out_deps)
+    }
+    build_cfg_free(&cfg)
+    return rc
+}
+
+func pkg_cleanup_orphans(old_lock *PkgLock, new_lock *PkgLock) {
+    if old_lock == nil || new_lock == nil {
+        return
+    }
+    var i i32 = 0
+    for i < old_lock.count {
+        var e *PkgLockEntry = &old_lock.entries[i]
+        if pkg_lock_find(new_lock, e.name) == nil {
+            var dest str = ng_path_join("vendor", e.name)
+            if dest != nil {
+                if pkg_exists(dest) {
+                    pkg_remove_tree(dest)
+                }
+                free((*void)dest)
+            }
+        }
+        i++
+    }
+}
+
+func pkg_install_node(ctx *PkgCtx, name str, constraint str, source str, depth i32) i32 {
+    if ctx == nil || name == nil {
+        return 1
+    }
+    if depth > 32 {
+        fprintf(stderr, "pkg: dependency graph is too deep (cycle?)\n")
+        return 1
+    }
+    if ! pkg_valid_name(name) {
+        fprintf(stderr, "pkg: invalid package name '%s'\n", name)
+        return 1
+    }
+    var existing *PkgLockEntry = pkg_lock_find(&ctx.new_lock, name)
+    if existing != nil {
+        if ! pkg_version_satisfies(existing.version, constraint) {
+            fprintf(stderr, "pkg: version conflict for %s: %s does not satisfy %s\n",
+                    name, existing.version, constraint)
+            return 1
+        }
+        return 0
+    }
+
+    var hint *PkgLockEntry = pkg_lock_find(&ctx.old_lock, name)
+    var should_update bool = pkg_ctx_should_update(ctx, name)
+    var use_lock bool = false
+    if hint != nil && ! should_update && pkg_version_satisfies(hint.version, constraint) {
+        use_lock = true
+        if source != nil && source[0] != 0 && hint.source != nil &&
+           hint.source[0] != 0 && strcmp(source, hint.source) != 0 {
+            use_lock = false
+        }
+    }
+
+    var eff_source str = nil
+    if ! pkg_ctx_source_for(ctx, name, source, hint, &eff_source) {
+        return 1
+    }
+    if eff_source == nil {
+        fprintf(stderr, "pkg: no source for %s\n", name)
+        return 1
+    }
+
+    var entry PkgLockEntry
+    pkg_lock_entry_init(&entry)
+    entry.name = ng_dup(name)
+    entry.version = ng_dup("")
+    entry.source = ng_dup(eff_source)
+    entry.commit = ng_dup("")
+    entry.checksum = ng_dup("")
+    var rc i32 = 1
+    var reused bool = false
+
+    if use_lock {
+        var dest str = ng_path_join("vendor", name)
+        if dest != nil && pkg_vendor_matches(dest, hint) {
+            reused = true
+            if entry.version != nil {
+                free((*void)entry.version)
+            }
+            entry.version = ng_dup(hint.version)
+            if entry.commit != nil {
+                free((*void)entry.commit)
+            }
+            entry.commit = ng_dup(hint.commit)
+            if entry.checksum != nil {
+                free((*void)entry.checksum)
+            }
+            entry.checksum = ng_dup(hint.checksum)
+            rc = 0
+        }
+        if dest != nil {
+            free((*void)dest)
+        }
+        if ! reused {
+            var ref str = nil
+            if hint.commit != nil && hint.commit[0] != 0 {
+                ref = hint.commit
+            } else {
+                ref = hint.version
+            }
+            if entry.version != nil {
+                free((*void)entry.version)
+            }
+            if entry.commit != nil {
+                free((*void)entry.commit)
+            }
+            if entry.checksum != nil {
+                free((*void)entry.checksum)
+            }
+            entry.version = nil
+            entry.commit = nil
+            entry.checksum = nil
+            rc = pkg_prepare_tree(name, eff_source, ref, constraint, hint.version,
+                                  hint.checksum, &entry.version, &entry.commit,
+                                  &entry.checksum)
+        }
+    } else if pkg_is_git_source(eff_source) {
+        var ref str = nil
+        var rver str = nil
+        if pkg_constraint_is_semver(constraint) {
+            if pkg_git_select_tag(eff_source, constraint, &ref, &rver) {
+                rc = pkg_prepare_tree(name, eff_source, ref, constraint, rver, "",
+                                      &entry.version, &entry.commit, &entry.checksum)
+            } else if constraint == nil || constraint[0] == 0 ||
+                      strcmp(constraint, "*") == 0 || strcmp(constraint, "latest") == 0 {
+                ref = ng_dup("")
+                rver = ng_dup("0.0.0")
+                rc = pkg_prepare_tree(name, eff_source, ref, constraint, rver, "",
+                                      &entry.version, &entry.commit, &entry.checksum)
+            } else {
+                fprintf(stderr, "pkg: no tag of %s matches '%s'\n", name, constraint)
+                rc = 1
+            }
+        } else {
+            if ! pkg_git_has_ref(eff_source, constraint) {
+                fprintf(stderr, "pkg: git ref '%s' not found in %s\n", constraint, eff_source)
+                rc = 1
+            } else {
+                ref = ng_dup(constraint)
+                rver = ng_dup("0.0.0")
+                rc = pkg_prepare_tree(name, eff_source, ref, constraint, rver, "",
+                                      &entry.version, &entry.commit, &entry.checksum)
+            }
+        }
+        if ref != nil {
+            free((*void)ref)
+        }
+        if rver != nil {
+            free((*void)rver)
+        }
+    } else if pkg_is_dir(eff_source) {
+        rc = pkg_prepare_tree(name, eff_source, "", constraint, "", "",
+                              &entry.version, &entry.commit, &entry.checksum)
+    } else {
+        fprintf(stderr, "pkg: source not found: %s\n", eff_source)
+        rc = 1
+    }
+
+    free((*void)eff_source)
+    if rc != 0 {
+        pkg_lock_entry_free(&entry)
+        return 1
+    }
+
+    var dest2 str = ng_path_join("vendor", name)
+    var deps PkgDepList
+    pkg_deps_init(&deps)
+    if dest2 == nil || pkg_read_manifest_for(name, dest2, &deps) != 0 {
+        if dest2 != nil {
+            free((*void)dest2)
+        }
+        pkg_deps_free(&deps)
+        pkg_lock_entry_free(&entry)
+        return 1
+    }
+    free((*void)dest2)
+
+    var di i32 = 0
+    for di < deps.count {
+        strlist_add(&entry.deps, deps.items[di].name)
+        di++
+    }
+    if ! pkg_lock_add(&ctx.new_lock, &entry) {
+        pkg_deps_free(&deps)
+        pkg_lock_entry_free(&entry)
+        return 1
+    }
+    rc = 0
+    di = 0
+    for di < deps.count {
+        if pkg_install_node(ctx, deps.items[di].name, deps.items[di].constraint,
+                            deps.items[di].source, depth + 1) != 0 {
+            rc = 1
+            break
+        }
+        di++
+    }
+    pkg_deps_free(&deps)
+    pkg_lock_entry_free(&entry)
+    return rc
+}
+
+func pkg_resolve_graph(ctx *PkgCtx, direct *PkgDepList) i32 {
+    if ctx == nil || direct == nil {
+        return 1
+    }
+    var i i32 = 0
+    for i < direct.count {
+        if pkg_install_node(ctx, direct.items[i].name, direct.items[i].constraint,
+                            direct.items[i].source, 0) != 0 {
+            return 1
+        }
+        i++
+    }
+    return 0
+}
+
+func pkg_char_lower(c char) char {
+    if c >= 'A' && c <= 'Z' {
+        return (char)(c + 32)
+    }
+    return c
+}
+
+func pkg_contains_ci(hay str, needle str) bool {
+    if hay == nil || needle == nil {
+        return false
+    }
+    var nlen i32 = str_len(needle)
+    if nlen == 0 {
+        return true
+    }
+    var i i32 = 0
+    for hay[i] != 0 {
+        var j i32 = 0
+        for j < nlen && hay[i + j] != 0 {
+            if pkg_char_lower(hay[i + j]) != pkg_char_lower(needle[j]) {
+                break
+            }
+            j++
+        }
+        if j == nlen {
+            return true
+        }
+        i++
+    }
+    return false
+}
+
+func pkg_dir_has_zime(dir str, depth i32) bool {
+    if dir == nil || depth > 2 {
+        return false
+    }
+    var d *DIR = opendir(dir)
+    if d == nil {
+        return false
+    }
+    var found bool = false
+    var ent *struct dirent = readdir(d)
+    for ent != nil && ! found {
+        var name str = (str)&ent.d_name[0]
+        if strcmp(name, ".") != 0 && strcmp(name, "..") != 0 &&
+           strcmp(name, ".git") != 0 && strcmp(name, "vendor") != 0 &&
+           strcmp(name, "build") != 0 && strcmp(name, "dist") != 0 {
+            var full str = ng_path_join(dir, name)
+            if full != nil {
+                if str_ends_with(name, ".zime") && pkg_is_file(full) {
+                    found = true
+                } else if pkg_is_dir(full) {
+                    found = pkg_dir_has_zime(full, depth + 1)
+                }
+                free((*void)full)
+            }
+        }
+        ent = readdir(d)
+    }
+    closedir(d)
+    return found
+}
+
+func pkg_git_remote_origin() str {
+    var out str = pkg_capture("git remote get-url origin 2>/dev/null")
+    if out == nil {
+        return nil
+    }
+    var t str = pkg_trim_dup(out)
+    free((*void)out)
+    if t == nil || t[0] == 0 {
+        if t != nil {
+            free((*void)t)
+        }
+        return nil
+    }
+    return t
+}
+
+func pkg_normalize_repo(url_in str) str {
+    if url_in == nil {
+        return nil
+    }
+    var url str = nil
+    if str_starts_with(url_in, "git@github.com:") {
+        var rest str = url_in + 15
+        var n i32 = str_len(rest) + 32
+        var buf *char = (*char)malloc((usize)n)
+        if buf == nil {
+            return nil
+        }
+        snprintf(buf, (usize)n, "https://github.com/%s", rest)
+        url = (str)buf
+    } else {
+        url = ng_dup(url_in)
+    }
+    if url != nil && str_ends_with(url, ".git") {
+        var len i32 = str_len(url)
+        var up *char = (*char)url
+        up[len - 4] = 0
+    }
+    return url
+}
+
+func pkg_git_tag_exists(tag str) bool {
+    if tag == nil || tag[0] == 0 {
+        return false
+    }
+    var n i32 = str_len(tag) + 80
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        return false
+    }
+    snprintf(cmd, (usize)n, "git rev-parse -q --verify refs/tags/%s >/dev/null 2>&1", tag)
+    var rc i32 = system((str)cmd)
+    free((*void)cmd)
+    return rc == 0
+}
+
+func pkg_git_tag_at_head(tag str) bool {
+    if tag == nil || tag[0] == 0 {
+        return false
+    }
+    var head str = pkg_git_head(".")
+    if head == nil {
+        return false
+    }
+    var q str = pkg_shell_quote(tag)
+    if q == nil {
+        free((*void)head)
+        return false
+    }
+    var n i32 = str_len(q) + 80
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        free((*void)q)
+        free((*void)head)
+        return false
+    }
+    snprintf(cmd, (usize)n, "git rev-parse -q --verify %s^{commit} 2>/dev/null", q)
+    var out str = pkg_capture((str)cmd)
+    free((*void)cmd)
+    free((*void)q)
+    if out == nil {
+        free((*void)head)
+        return false
+    }
+    var t str = pkg_trim_dup(out)
+    free((*void)out)
+    if t == nil || t[0] == 0 {
+        if t != nil {
+            free((*void)t)
+        }
+        free((*void)head)
+        return false
+    }
+    var same bool = strcmp(t, head) == 0
+    free((*void)t)
+    free((*void)head)
+    return same
+}
+
+func pkg_make_entry_json(name str, repo str, version str, description str) str {
+    var obj *Json = json_new_object()
+    if obj == nil {
+        return nil
+    }
+    json_object_set(obj, "name", json_new_string(name))
+    json_object_set(obj, "repo", json_new_string(repo))
+    json_object_set(obj, "version", json_new_string(version))
+    json_object_set(obj, "description", json_new_string(description))
+    var out str = json_stringify(obj)
+    json_free(obj)
+    return out
+}
+
+func pkg_save_lock_and_prune(ctx *PkgCtx) i32 {
+    if ctx == nil {
+        return 1
+    }
+    pkg_cleanup_orphans(&ctx.old_lock, &ctx.new_lock)
+    if pkg_lock_save("zime.lock", &ctx.new_lock) != 0 {
+        fprintf(stderr, "pkg: cannot write zime.lock\n")
+        return 1
+    }
+    return 0
+}
+
+func pkg_sync_from_cfg(cfg *BuildConfig, ctx *PkgCtx) i32 {
+    if cfg == nil || ctx == nil {
+        return 1
+    }
+    var deps PkgDepList
+    pkg_deps_init(&deps)
+    pkg_deps_from_cfg(cfg, &deps)
+    var rc i32 = pkg_resolve_graph(ctx, &deps)
+    pkg_deps_free(&deps)
+    if rc != 0 {
+        return 1
+    }
+    return pkg_save_lock_and_prune(ctx)
+}
+
+func pkg_load_ctx(ctx *PkgCtx) i32 {
+    if ctx == nil {
+        return 1
+    }
+    if pkg_lock_load("zime.lock", &ctx.old_lock) != 0 {
+        fprintf(stderr, "pkg: cannot parse zime.lock\n")
+        return 1
+    }
+    return 0
+}
+
+func pkg_usage(prog str) {
+    if prog == nil || prog[0] == 0 {
+        prog = "zime"
+    }
+    fprintf(stderr, "Usage:\n")
+    fprintf(stderr, "  %s pkg init [--force] [--name name] [dir]\n", prog)
+    fprintf(stderr, "  %s pkg add <name[@constraint]>\n", prog)
+    fprintf(stderr, "  %s pkg add [--name name] [--version constraint] <git-url-or-path>\n", prog)
+    fprintf(stderr, "  %s pkg remove <name>\n", prog)
+    fprintf(stderr, "  %s pkg install\n", prog)
+    fprintf(stderr, "  %s pkg update [name...]\n", prog)
+    fprintf(stderr, "  %s pkg list\n", prog)
+    fprintf(stderr, "  %s pkg search [query]\n", prog)
+    fprintf(stderr, "  %s pkg publish [--allow-dirty] [--create-tag]\n", prog)
+    fprintf(stderr, "      [--out file] [--index-dir dir]\n", prog)
+    fprintf(stderr, "  %s pkg version\n", prog)
+}
+
+func pkg_cwd_name() str {
+    var buf [4096]char
+    if getcwd(&buf[0], 4096) == nil {
+        return nil
+    }
+    return pkg_basename((str)&buf[0])
+}
+
+func pkg_append_text_line(path str, text str) bool {
+    if path == nil || text == nil {
+        return false
+    }
+    var n i32 = str_len(text) + 2
+    var buf *char = (*char)malloc((usize)n)
+    if buf == nil {
+        return false
+    }
+    snprintf(buf, (usize)n, "%s\n", text)
+    var ok bool = ng_write_file(path, (str)buf)
+    free((*void)buf)
+    return ok
+}
+
+func pkg_init_command(argc i32, argv *str) i32 {
+    var dir str = "."
+    var requested_name str = nil
+    var force bool = false
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--name") == 0 || strcmp(arg, "-n") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg init: --name needs a value\n")
+                return 1
+            }
+            requested_name = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--name=") {
+            requested_name = arg + 7
+            i++
+            continue
+        }
+        if strcmp(arg, "--force") == 0 || strcmp(arg, "-f") == 0 {
+            force = true
+            i++
+            continue
+        }
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            pkg_usage(argv[0])
+            return 0
+        }
+        if arg[0] == '-' {
+            fprintf(stderr, "zime pkg init: unknown option %s\n", arg)
+            return 1
+        }
+        dir = arg
+        i++
+    }
+
+    var name str = nil
+    if requested_name != nil {
+        name = ng_dup(requested_name)
+    } else if strcmp(dir, ".") == 0 {
+        name = pkg_cwd_name()
+    } else {
+        name = pkg_basename(dir)
+    }
+    if ! pkg_valid_name(name) {
+        var shown str = name
+        if shown == nil {
+            shown = ""
+        }
+        fprintf(stderr, "zime pkg init: invalid package name '%s' (use --name)\n", shown)
+        if name != nil {
+            free((*void)name)
+        }
+        return 1
+    }
+
+    var build_path str = ng_path_join(dir, "build.zime")
+    var main_path str = ng_path_join(dir, "main.zime")
+    if build_path == nil || main_path == nil {
+        if name != nil {
+            free((*void)name)
+        }
+        if build_path != nil {
+            free((*void)build_path)
+        }
+        if main_path != nil {
+            free((*void)main_path)
+        }
+        return 1
+    }
+
+    if pkg_exists(build_path) {
+        var cfg BuildConfig
+        build_cfg_init(&cfg)
+        if build_cfg_load(build_path, &cfg) != 0 {
+            fprintf(stderr, "zime pkg init: cannot read %s\n", build_path)
+            build_cfg_free(&cfg)
+            free((*void)name)
+            free((*void)build_path)
+            free((*void)main_path)
+            return 1
+        }
+        if cfg.name != nil && cfg.name[0] != 0 {
+            if strcmp(cfg.name, name) == 0 {
+                printf("Package '%s' already initialized in %s\n", cfg.name, dir)
+                build_cfg_free(&cfg)
+                free((*void)name)
+                free((*void)build_path)
+                free((*void)main_path)
+                return 0
+            }
+            if ! force {
+                fprintf(stderr, "zime pkg init: %s already declares package '%s' (use --force)\n",
+                        build_path, cfg.name)
+                build_cfg_free(&cfg)
+                free((*void)name)
+                free((*void)build_path)
+                free((*void)main_path)
+                return 1
+            }
+        }
+        build_cfg_free(&cfg)
+        var f *FILE = fopen(build_path, "a")
+        if f == nil {
+            fprintf(stderr, "zime pkg init: cannot write %s\n", build_path)
+            free((*void)name)
+            free((*void)build_path)
+            free((*void)main_path)
+            return 1
+        }
+        fprintf(f, "name \"%s\"\n", name)
+        fclose(f)
+        printf("Updated package name in %s\n", build_path)
+        free((*void)name)
+        free((*void)build_path)
+        free((*void)main_path)
+        return 0
+    }
+
+    if ! pkg_mkdir_p(dir) {
+        fprintf(stderr, "zime pkg init: cannot create %s\n", dir)
+        free((*void)name)
+        free((*void)build_path)
+        free((*void)main_path)
+        return 1
+    }
+    if ! pkg_exists(main_path) {
+        var main_text str = "package main\n\nimport \"std/io\"\n\nfunc main() i32 {\n    io_println(\"Hello from Zime\")\n    return 0\n}\n"
+        if ! ng_write_file(main_path, main_text) {
+            fprintf(stderr, "zime pkg init: cannot write %s\n", main_path)
+            free((*void)name)
+            free((*void)build_path)
+            free((*void)main_path)
+            return 1
+        }
+    }
+    var build_text str = nil
+    var n i32 = str_len(name) * 2 + 320
+    var buf *char = (*char)malloc((usize)n)
+    if buf != nil {
+        snprintf(buf, (usize)n,
+                 "# Zime package manifest.\nname \"%s\"\nversion \"0.1.0\"\ndescription \"Zime package %s\"\nentry \"main.zime\"\nout \"build/app\"\ntarget \"linux\"\nstd \"c23\"\nng \"auto\"\n",
+                 name, name)
+        build_text = (str)buf
+    }
+    if build_text == nil || ! ng_write_file(build_path, build_text) {
+        fprintf(stderr, "zime pkg init: cannot write %s\n", build_path)
+        if build_text != nil {
+            free((*void)build_text)
+        }
+        free((*void)name)
+        free((*void)build_path)
+        free((*void)main_path)
+        return 1
+    }
+    free((*void)build_text)
+    printf("Initialized Zime package '%s' in %s\n", name, dir)
+    free((*void)name)
+    free((*void)build_path)
+    free((*void)main_path)
+    return 0
+}
+
+func pkg_add_command(argc i32, argv *str) i32 {
+    var spec str = nil
+    var opt_name str = nil
+    var opt_version str = nil
+    var opt_source str = nil
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--name") == 0 || strcmp(arg, "-n") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg add: --name needs a value\n")
+                return 1
+            }
+            opt_name = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--name=") {
+            opt_name = arg + 7
+            i++
+            continue
+        }
+        if strcmp(arg, "--version") == 0 || strcmp(arg, "-v") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg add: --version needs a value\n")
+                return 1
+            }
+            opt_version = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--version=") {
+            opt_version = arg + 10
+            i++
+            continue
+        }
+        if strcmp(arg, "--source") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg add: --source needs a value\n")
+                return 1
+            }
+            opt_source = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--source=") {
+            opt_source = arg + 9
+            i++
+            continue
+        }
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            pkg_usage(argv[0])
+            return 0
+        }
+        if arg[0] == '-' {
+            fprintf(stderr, "zime pkg add: unknown option %s\n", arg)
+            return 1
+        }
+        if spec != nil {
+            fprintf(stderr, "zime pkg add: unexpected argument %s\n", arg)
+            return 1
+        }
+        spec = arg
+        i++
+    }
+    if spec == nil {
+        fprintf(stderr, "zime pkg add: missing package name, Git URL or path\n")
+        return 1
+    }
+    if ! pkg_exists("build.zime") {
+        fprintf(stderr, "zime pkg add: build.zime not found (run: zime init or zime pkg init)\n")
+        return 1
+    }
+
+    var dep_name str = nil
+    var constraint str = nil
+    var source str = nil
+    if opt_source != nil {
+        source = ng_dup(opt_source)
+        var at_src *char = (*char)strchr(spec, '@')
+        if at_src != nil {
+            dep_name = ng_strndup(spec, (i32)(at_src - spec))
+        } else {
+            dep_name = ng_dup(spec)
+        }
+        if opt_version != nil {
+            constraint = ng_dup(opt_version)
+        } else if at_src != nil {
+            constraint = ng_dup((str)(at_src + 1))
+        } else {
+            constraint = ng_dup("*")
+        }
+    } else if pkg_is_url(spec) || pkg_is_dir(spec) || str_ends_with(spec, ".git") {
+        source = ng_dup(spec)
+        if opt_name != nil {
+            dep_name = ng_dup(opt_name)
+        } else {
+            dep_name = pkg_basename(spec)
+            if dep_name != nil && str_ends_with(dep_name, ".git") {
+                var len i32 = str_len(dep_name)
+                var np *char = (*char)dep_name
+                np[len - 4] = 0
+            }
+        }
+        if opt_version != nil {
+            constraint = ng_dup(opt_version)
+        } else {
+            constraint = ng_dup("*")
+        }
+    } else {
+        var at *char = (*char)strchr(spec, '@')
+        if at != nil {
+            dep_name = ng_strndup(spec, (i32)(at - spec))
+            constraint = ng_dup((str)(at + 1))
+        } else {
+            dep_name = ng_dup(spec)
+            constraint = ng_dup("*")
+        }
+        if opt_name != nil {
+            free((*void)dep_name)
+            dep_name = ng_dup(opt_name)
+        }
+        if opt_version != nil {
+            free((*void)constraint)
+            constraint = ng_dup(opt_version)
+        }
+    }
+    if opt_name != nil && ! pkg_valid_name(dep_name) {
+        var shown str = dep_name
+        if shown == nil {
+            shown = ""
+        }
+        fprintf(stderr, "zime pkg add: invalid package name '%s'\n", shown)
+        free((*void)dep_name)
+        free((*void)constraint)
+        if (source != nil) {
+            free((*void)source)
+        }
+        return 1
+    }
+    if ! pkg_valid_name(dep_name) {
+        var shown str = dep_name
+        if shown == nil {
+            shown = ""
+        }
+        fprintf(stderr, "zime pkg add: invalid package name '%s'\n", shown)
+        if (dep_name != nil) {
+            free((*void)dep_name)
+        }
+        if (constraint != nil) {
+            free((*void)constraint)
+        }
+        if (source != nil) {
+            free((*void)source)
+        }
+        return 1
+    }
+    if constraint == nil || constraint[0] == 0 {
+        if (constraint != nil) {
+            free((*void)constraint)
+        }
+        constraint = ng_dup("*")
+    }
+    if source != nil && strchr(source, '"') != nil {
+        fprintf(stderr, "zime pkg add: source must not contain quotes\n")
+        if (dep_name != nil) {
+            free((*void)dep_name)
+        }
+        if (constraint != nil) {
+            free((*void)constraint)
+        }
+        if (source != nil) {
+            free((*void)source)
+        }
+        return 1
+    }
+
+    var cfg BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg add: cannot read build.zime\n")
+        build_cfg_free(&cfg)
+        if (dep_name != nil) {
+            free((*void)dep_name)
+        }
+        if (constraint != nil) {
+            free((*void)constraint)
+        }
+        if (source != nil) {
+            free((*void)source)
+        }
+        return 1
+    }
+    if strlist_contains(&cfg.deps, dep_name) {
+        fprintf(stderr, "zime pkg add: dependency '%s' is already declared (use: zime pkg update %s)\n",
+                dep_name, dep_name)
+        build_cfg_free(&cfg)
+        if (dep_name != nil) {
+            free((*void)dep_name)
+        }
+        if (constraint != nil) {
+            free((*void)constraint)
+        }
+        if (source != nil) {
+            free((*void)source)
+        }
+        return 1
+    }
+    build_cfg_free(&cfg)
+
+    if ! pkg_manifest_append_dep(dep_name, constraint, source) {
+        fprintf(stderr, "zime pkg add: cannot update build.zime\n")
+        if (dep_name != nil) {
+            free((*void)dep_name)
+        }
+        if (constraint != nil) {
+            free((*void)constraint)
+        }
+        if (source != nil) {
+            free((*void)source)
+        }
+        return 1
+    }
+
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg add: cannot reload build.zime\n")
+        build_cfg_free(&cfg)
+        if (dep_name != nil) {
+            free((*void)dep_name)
+        }
+        if (constraint != nil) {
+            free((*void)constraint)
+        }
+        if (source != nil) {
+            free((*void)source)
+        }
+        return 1
+    }
+    var ctx PkgCtx
+    pkg_ctx_init(&ctx)
+    var rc i32 = pkg_load_ctx(&ctx)
+    if rc == 0 {
+        rc = pkg_sync_from_cfg(&cfg, &ctx)
+    }
+    if rc != 0 {
+        pkg_manifest_remove_dep(dep_name)
+        fprintf(stderr, "zime pkg add: failed to add %s\n", dep_name)
+    } else {
+        var added *PkgLockEntry = pkg_lock_find(&ctx.new_lock, dep_name)
+        if added != nil {
+            printf("Added %s %s\n", added.name, added.version)
+        } else {
+            printf("Added %s\n", dep_name)
+        }
+    }
+    pkg_ctx_free(&ctx)
+    build_cfg_free(&cfg)
+    if (dep_name != nil) {
+        free((*void)dep_name)
+    }
+    if (constraint != nil) {
+        free((*void)constraint)
+    }
+    if (source != nil) {
+        free((*void)source)
+    }
+    return rc
+}
+
+func pkg_remove_command(argc i32, argv *str) i32 {
+    var name str = nil
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            pkg_usage(argv[0])
+            return 0
+        }
+        if arg[0] == '-' {
+            fprintf(stderr, "zime pkg remove: unknown option %s\n", arg)
+            return 1
+        }
+        if name != nil {
+            fprintf(stderr, "zime pkg remove: unexpected argument %s\n", arg)
+            return 1
+        }
+        name = arg
+        i++
+    }
+    if name == nil {
+        fprintf(stderr, "zime pkg remove: missing package name\n")
+        return 1
+    }
+    if ! pkg_exists("build.zime") {
+        fprintf(stderr, "zime pkg remove: build.zime not found\n")
+        return 1
+    }
+    var cfg BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg remove: cannot read build.zime\n")
+        build_cfg_free(&cfg)
+        return 1
+    }
+    if ! strlist_contains(&cfg.deps, name) {
+        fprintf(stderr, "zime pkg remove: dependency '%s' is not declared in build.zime\n", name)
+        build_cfg_free(&cfg)
+        return 1
+    }
+    build_cfg_free(&cfg)
+    if ! pkg_manifest_remove_dep(name) {
+        fprintf(stderr, "zime pkg remove: cannot update build.zime\n")
+        return 1
+    }
+
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg remove: cannot reload build.zime\n")
+        build_cfg_free(&cfg)
+        return 1
+    }
+    var ctx PkgCtx
+    pkg_ctx_init(&ctx)
+    var rc i32 = pkg_load_ctx(&ctx)
+    if rc == 0 {
+        rc = pkg_sync_from_cfg(&cfg, &ctx)
+    }
+    if rc == 0 {
+        var dest str = ng_path_join("vendor", name)
+        if dest != nil {
+            if pkg_exists(dest) {
+                pkg_remove_tree(dest)
+            }
+            free((*void)dest)
+        }
+        printf("Removed %s\n", name)
+    } else {
+        fprintf(stderr, "zime pkg remove: failed to refresh dependencies\n")
+    }
+    pkg_ctx_free(&ctx)
+    build_cfg_free(&cfg)
+    return rc
+}
+
+func pkg_print_lock_summary(lock *PkgLock) {
+    if lock == nil {
+        return
+    }
+    var i i32 = 0
+    for i < lock.count {
+        printf("  %s %s\n", lock.entries[i].name, lock.entries[i].version)
+        i++
+    }
+}
+
+func pkg_install_command(argc i32, argv *str) i32 {
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            pkg_usage(argv[0])
+            return 0
+        }
+        fprintf(stderr, "zime pkg install: unexpected argument %s\n", arg)
+        return 1
+    }
+    if ! pkg_exists("build.zime") {
+        fprintf(stderr, "zime pkg install: build.zime not found\n")
+        return 1
+    }
+    var cfg BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg install: cannot read build.zime\n")
+        build_cfg_free(&cfg)
+        return 1
+    }
+    var ctx PkgCtx
+    pkg_ctx_init(&ctx)
+    var rc i32 = pkg_load_ctx(&ctx)
+    if rc == 0 {
+        rc = pkg_sync_from_cfg(&cfg, &ctx)
+    }
+    if rc != 0 {
+        fprintf(stderr, "zime pkg install: failed\n")
+    } else {
+        printf("Installed %d package(s):\n", ctx.new_lock.count)
+        pkg_print_lock_summary(&ctx.new_lock)
+    }
+    pkg_ctx_free(&ctx)
+    build_cfg_free(&cfg)
+    return rc
+}
+
+func pkg_update_command(argc i32, argv *str) i32 {
+    var names StrList
+    strlist_init(&names)
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            strlist_free(&names)
+            pkg_usage(argv[0])
+            return 0
+        }
+        if arg[0] == '-' {
+            fprintf(stderr, "zime pkg update: unknown option %s\n", arg)
+            strlist_free(&names)
+            return 1
+        }
+        strlist_add(&names, arg)
+        i++
+    }
+    if ! pkg_exists("build.zime") {
+        fprintf(stderr, "zime pkg update: build.zime not found\n")
+        strlist_free(&names)
+        return 1
+    }
+    var cfg BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg update: cannot read build.zime\n")
+        build_cfg_free(&cfg)
+        strlist_free(&names)
+        return 1
+    }
+    var ctx PkgCtx
+    pkg_ctx_init(&ctx)
+    var rc i32 = pkg_load_ctx(&ctx)
+    if rc == 0 {
+        if names.count == 0 {
+            ctx.update_all = true
+        } else {
+            var ni i32 = 0
+            for ni < names.count {
+                var nm str = names.items[ni]
+                if ! strlist_contains(&cfg.deps, nm) && pkg_lock_find(&ctx.old_lock, nm) == nil {
+                    fprintf(stderr, "zime pkg update: package '%s' is not declared or locked\n", nm)
+                    rc = 1
+                    break
+                }
+                strlist_add(&ctx.update_names, nm)
+                ni++
+            }
+        }
+    }
+    if rc == 0 {
+        rc = pkg_sync_from_cfg(&cfg, &ctx)
+    }
+    if rc != 0 {
+        fprintf(stderr, "zime pkg update: failed\n")
+    } else {
+        printf("Updated %d package(s):\n", ctx.new_lock.count)
+        pkg_print_lock_summary(&ctx.new_lock)
+    }
+    pkg_ctx_free(&ctx)
+    build_cfg_free(&cfg)
+    strlist_free(&names)
+    return rc
+}
+
+func pkg_list_command(argc i32, argv *str) i32 {
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            pkg_usage(argv[0])
+            return 0
+        }
+        fprintf(stderr, "zime pkg list: unexpected argument %s\n", arg)
+        return 1
+    }
+    if ! pkg_exists("build.zime") {
+        fprintf(stderr, "zime pkg list: build.zime not found\n")
+        return 1
+    }
+    var cfg BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg list: cannot read build.zime\n")
+        build_cfg_free(&cfg)
+        return 1
+    }
+    var lock PkgLock
+    pkg_lock_init(&lock)
+    if pkg_lock_load("zime.lock", &lock) != 0 {
+        fprintf(stderr, "zime pkg list: cannot parse zime.lock\n")
+        pkg_lock_free(&lock)
+        build_cfg_free(&cfg)
+        return 1
+    }
+    if cfg.deps.count == 0 {
+        printf("No dependencies declared.\n")
+    } else {
+        printf("Direct dependencies:\n")
+        var di i32 = 0
+        for di < cfg.deps.count {
+            var dname str = cfg.deps.items[di]
+            var dver str = "*"
+            var dsrc str = ""
+            if di < cfg.dep_versions.count {
+                dver = cfg.dep_versions.items[di]
+            }
+            if di < cfg.dep_sources.count {
+                dsrc = cfg.dep_sources.items[di]
+            }
+            var e *PkgLockEntry = pkg_lock_find(&lock, dname)
+            if e != nil {
+                var dest str = ng_path_join("vendor", dname)
+                var ok bool = dest != nil && pkg_vendor_matches(dest, e)
+                if dest != nil {
+                    free((*void)dest)
+                }
+                var status str = "stale"
+                if ok {
+                    status = "ok"
+                }
+                if dsrc != nil && dsrc[0] != 0 {
+                    printf("  %s %s  constraint=%s  source=%s  %s\n",
+                           dname, e.version, dver, dsrc, status)
+                } else {
+                    printf("  %s %s  constraint=%s  %s\n",
+                           dname, e.version, dver, status)
+                }
+            } else {
+                if dsrc != nil && dsrc[0] != 0 {
+                    printf("  %s  constraint=%s  source=%s  unresolved\n",
+                           dname, dver, dsrc)
+                } else {
+                    printf("  %s  constraint=%s  unresolved\n", dname, dver)
+                }
+            }
+            di++
+        }
+    }
+    if lock.count > 0 {
+        printf("Locked packages:\n")
+        pkg_print_lock_summary(&lock)
+    }
+    pkg_lock_free(&lock)
+    build_cfg_free(&cfg)
+    return 0
+}
+
+func pkg_search_command(argc i32, argv *str) i32 {
+    var index_src str = nil
+    var query [2048]char
+    query[0] = 0
+    var qpos i32 = 0
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            if index_src != nil {
+                free((*void)index_src)
+            }
+            pkg_usage(argv[0])
+            return 0
+        }
+        if strcmp(arg, "--index") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg search: --index needs a value\n")
+                if index_src != nil {
+                    free((*void)index_src)
+                }
+                return 1
+            }
+            if index_src != nil {
+                free((*void)index_src)
+            }
+            index_src = ng_dup(argv[i + 1])
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--index=") {
+            if index_src != nil {
+                free((*void)index_src)
+            }
+            index_src = ng_dup(arg + 8)
+            i++
+            continue
+        }
+        var alen i32 = str_len(arg)
+        if qpos > 0 && qpos + 1 < 2048 {
+            query[qpos] = ' '
+            qpos++
+        }
+        var k i32 = 0
+        for k < alen && qpos + 1 < 2048 {
+            query[qpos] = arg[k]
+            qpos++
+            k++
+        }
+        query[qpos] = 0
+        i++
+    }
+    var src str = index_src
+    if src == nil {
+        src = pkg_index_source()
+    }
+    var index PkgIndex
+    pkg_index_init(&index)
+    if pkg_index_fetch(src, &index) != 0 {
+        fprintf(stderr, "zime pkg search: cannot read package index: %s\n", src)
+        if index_src == nil {
+            free((*void)src)
+        } else {
+            free((*void)index_src)
+        }
+        pkg_index_free(&index)
+        return 1
+    }
+    var found i32 = 0
+    var j i32 = 0
+    for j < index.count {
+        var e *PkgIndexEntry = &index.items[j]
+        if query[0] == 0 || pkg_contains_ci(e.name, (str)&query[0]) ||
+           pkg_contains_ci(e.description, (str)&query[0]) {
+            printf("%s %s - %s <%s>\n", e.name, e.version, e.description, e.repo)
+            found++
+        }
+        j++
+    }
+    if found == 0 {
+        if query[0] != 0 {
+            printf("No packages matching '%s'.\n", (str)&query[0])
+        } else {
+            printf("Package index is empty.\n")
+        }
+    }
+    pkg_index_free(&index)
+    if index_src == nil {
+        free((*void)src)
+    } else {
+        free((*void)index_src)
+    }
+    return 0
+}
+
+func pkg_publish_command(argc i32, argv *str) i32 {
+    var allow_dirty bool = false
+    var create_tag bool = false
+    var out_path str = nil
+    var index_arg str = nil
+    var opt_repo str = nil
+    var i i32 = 3
+    for i < argc {
+        var arg str = argv[i]
+        if strcmp(arg, "--allow-dirty") == 0 {
+            allow_dirty = true
+            i++
+            continue
+        }
+        if strcmp(arg, "--create-tag") == 0 {
+            create_tag = true
+            i++
+            continue
+        }
+        if strcmp(arg, "--out") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg publish: --out needs a value\n")
+                return 1
+            }
+            out_path = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--out=") {
+            out_path = arg + 6
+            i++
+            continue
+        }
+        if strcmp(arg, "--index-dir") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg publish: --index-dir needs a value\n")
+                return 1
+            }
+            index_arg = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--index-dir=") {
+            index_arg = arg + 12
+            i++
+            continue
+        }
+        if strcmp(arg, "--repo") == 0 {
+            if i + 1 >= argc {
+                fprintf(stderr, "zime pkg publish: --repo needs a value\n")
+                return 1
+            }
+            opt_repo = argv[i + 1]
+            i += 2
+            continue
+        }
+        if str_starts_with(arg, "--repo=") {
+            opt_repo = arg + 7
+            i++
+            continue
+        }
+        if strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0 {
+            pkg_usage(argv[0])
+            return 0
+        }
+        fprintf(stderr, "zime pkg publish: unknown argument %s\n", arg)
+        return 1
+    }
+    if ! pkg_exists("build.zime") {
+        fprintf(stderr, "zime pkg publish: build.zime not found\n")
+        return 1
+    }
+    var cfg BuildConfig
+    build_cfg_init(&cfg)
+    if build_cfg_load("build.zime", &cfg) != 0 {
+        fprintf(stderr, "zime pkg publish: cannot read build.zime\n")
+        build_cfg_free(&cfg)
+        return 1
+    }
+    if cfg.name == nil || cfg.name[0] == 0 {
+        fprintf(stderr, "zime pkg publish: build.zime needs a name \"...\" line\n")
+        build_cfg_free(&cfg)
+        return 1
+    }
+    if ! pkg_valid_name(cfg.name) {
+        fprintf(stderr, "zime pkg publish: invalid package name '%s'\n", cfg.name)
+        build_cfg_free(&cfg)
+        return 1
+    }
+    if cfg.version == nil || cfg.version[0] == 0 || ! pkg_tag_is_stable(cfg.version) {
+        fprintf(stderr, "zime pkg publish: version must be a stable semver like 1.2.3\n")
+        build_cfg_free(&cfg)
+        return 1
+    }
+
+    var repo str = nil
+    if opt_repo != nil {
+        repo = pkg_normalize_repo(opt_repo)
+    } else if cfg.repository != nil && cfg.repository[0] != 0 {
+        repo = pkg_normalize_repo(cfg.repository)
+    } else {
+        var remote str = pkg_git_remote_origin()
+        if remote != nil {
+            repo = pkg_normalize_repo(remote)
+            free((*void)remote)
+        }
+    }
+    if repo == nil || repo[0] == 0 {
+        fprintf(stderr, "zime pkg publish: repository URL not found (set repo \"...\" in build.zime or origin remote)\n")
+        if repo != nil {
+            free((*void)repo)
+        }
+        build_cfg_free(&cfg)
+        return 1
+    }
+
+    var top_out str = pkg_capture("git rev-parse --is-inside-work-tree 2>/dev/null")
+    var top str = nil
+    if top_out != nil {
+        top = pkg_trim_dup(top_out)
+        free((*void)top_out)
+    }
+    if top == nil || strcmp(top, "true") != 0 {
+        fprintf(stderr, "zime pkg publish: not inside a git repository\n")
+        if top != nil {
+            free((*void)top)
+        }
+        free((*void)repo)
+        build_cfg_free(&cfg)
+        return 1
+    }
+    free((*void)top)
+
+    if ! allow_dirty {
+        var dirty_out str = pkg_capture("git status --porcelain 2>/dev/null")
+        if dirty_out != nil {
+            var dirty str = pkg_trim_dup(dirty_out)
+            free((*void)dirty_out)
+            if dirty != nil && dirty[0] != 0 {
+                fprintf(stderr, "zime pkg publish: working tree is dirty (commit or use --allow-dirty)\n")
+                free((*void)dirty)
+                free((*void)repo)
+                build_cfg_free(&cfg)
+                return 1
+            }
+            if dirty != nil {
+                free((*void)dirty)
+            }
+        }
+    }
+
+    var vlen i32 = str_len(cfg.version)
+    var tag1 *char = (*char)malloc((usize)(vlen + 2))
+    if tag1 == nil {
+        free((*void)repo)
+        build_cfg_free(&cfg)
+        return 1
+    }
+    snprintf(tag1, (usize)(vlen + 2), "v%s", cfg.version)
+    var tag2 str = ng_dup(cfg.version)
+    var tag str = nil
+    var rc i32 = 0
+    if pkg_git_tag_exists((str)tag1) {
+        if ! pkg_git_tag_at_head((str)tag1) {
+            fprintf(stderr, "zime pkg publish: tag %s exists but does not point at HEAD\n", (str)tag1)
+            rc = 1
+        } else {
+            tag = ng_dup((str)tag1)
+        }
+    } else if pkg_git_tag_exists(tag2) {
+        if ! pkg_git_tag_at_head(tag2) {
+            fprintf(stderr, "zime pkg publish: tag %s exists but does not point at HEAD\n", tag2)
+            rc = 1
+        } else {
+            tag = ng_dup(tag2)
+        }
+    } else if create_tag {
+        var qtag str = pkg_shell_quote((str)tag1)
+        if qtag == nil {
+            rc = 1
+        } else {
+            var n i32 = str_len(qtag) + 32
+            var cmd *char = (*char)malloc((usize)n)
+            if cmd == nil {
+                rc = 1
+            } else {
+                snprintf(cmd, (usize)n, "git tag %s", qtag)
+                if system((str)cmd) != 0 || ! pkg_git_tag_at_head((str)tag1) {
+                    fprintf(stderr, "zime pkg publish: cannot create tag %s\n", (str)tag1)
+                    rc = 1
+                } else {
+                    tag = ng_dup((str)tag1)
+                }
+                free((*void)cmd)
+            }
+            free((*void)qtag)
+        }
+    } else {
+        fprintf(stderr, "zime pkg publish: tag %s (or %s) not found at HEAD (create and push it, or use --create-tag)\n",
+                (str)tag1, tag2)
+        rc = 1
+    }
+    if rc != 0 {
+        if tag != nil {
+            free((*void)tag)
+        }
+        free((*void)tag1)
+        free((*void)tag2)
+        free((*void)repo)
+        build_cfg_free(&cfg)
+        return 1
+    }
+
+    var ci i32 = 0
+    for ci < cfg.c_sources.count {
+        if ! pkg_exists(cfg.c_sources.items[ci]) {
+            fprintf(stderr, "zime pkg publish: csrc file not found: %s\n", cfg.c_sources.items[ci])
+            rc = 1
+            break
+        }
+        ci++
+    }
+    if rc == 0 && ! pkg_dir_has_zime(".", 0) {
+        fprintf(stderr, "zime pkg publish: no .zime source files found\n")
+        rc = 1
+    }
+    if rc != 0 {
+        free((*void)tag)
+        free((*void)tag1)
+        free((*void)tag2)
+        free((*void)repo)
+        build_cfg_free(&cfg)
+        return 1
+    }
+
+    var desc str = ""
+    if cfg.description != nil {
+        desc = cfg.description
+    }
+    var entry_json str = pkg_make_entry_json(cfg.name, repo, cfg.version, desc)
+    if entry_json == nil {
+        fprintf(stderr, "zime pkg publish: out of memory\n")
+        free((*void)tag)
+        free((*void)tag1)
+        free((*void)tag2)
+        free((*void)repo)
+        build_cfg_free(&cfg)
+        return 1
+    }
+
+    if out_path != nil {
+        if ! pkg_append_text_line(out_path, entry_json) {
+            fprintf(stderr, "zime pkg publish: cannot write %s\n", out_path)
+            rc = 1
+        }
+    }
+    var updated_index str = nil
+    if rc == 0 && index_arg != nil {
+        if pkg_is_url(index_arg) {
+            fprintf(stderr, "zime pkg publish: --index-dir expects a local checkout directory\n")
+            rc = 1
+        } else {
+            if str_ends_with(index_arg, ".json") {
+                updated_index = ng_dup(index_arg)
+            } else {
+                if ! pkg_mkdir_p(index_arg) {
+                    fprintf(stderr, "zime pkg publish: cannot create %s\n", index_arg)
+                    rc = 1
+                } else {
+                    updated_index = ng_path_join(index_arg, "index.json")
+                }
+            }
+            if rc == 0 && updated_index != nil {
+                if pkg_index_upsert_file(updated_index, cfg.name, repo, cfg.version, desc) != 0 {
+                    fprintf(stderr, "zime pkg publish: cannot update %s\n", updated_index)
+                    rc = 1
+                }
+            }
+        }
+    }
+
+    if rc == 0 {
+        printf("Publish ready: %s %s\n", cfg.name, cfg.version)
+        printf("Repository: %s\n", repo)
+        printf("Tag: %s\n", tag)
+        printf("Index entry:\n%s\n", entry_json)
+        if out_path != nil {
+            printf("Wrote entry: %s\n", out_path)
+        }
+        if updated_index != nil {
+            printf("Updated index: %s\n", updated_index)
+            printf("Commit the index change and open a pull request to bulba2280/zime-packages.\n")
+        } else {
+            printf("Submit this entry to bulba2280/zime-packages/index.json via pull request, or use --index-dir <checkout>.\n")
+        }
+    }
+    if updated_index != nil {
+        free((*void)updated_index)
+    }
+    free((*void)entry_json)
+    free((*void)tag)
+    free((*void)tag1)
+    free((*void)tag2)
+    free((*void)repo)
+    build_cfg_free(&cfg)
+    return rc
+}
+
+func ng_pkg_command(argc i32, argv *str) i32 {
+    if argc < 3 {
+        pkg_usage(argv[0])
+        return 1
+    }
+    var sub str = argv[2]
+    if strcmp(sub, "-h") == 0 || strcmp(sub, "--help") == 0 || strcmp(sub, "help") == 0 {
+        pkg_usage(argv[0])
+        return 0
+    }
+    if strcmp(sub, "init") == 0 {
+        return pkg_init_command(argc, argv)
+    }
+    if strcmp(sub, "add") == 0 {
+        return pkg_add_command(argc, argv)
+    }
+    if strcmp(sub, "remove") == 0 || strcmp(sub, "rm") == 0 {
+        return pkg_remove_command(argc, argv)
+    }
+    if strcmp(sub, "install") == 0 || strcmp(sub, "i") == 0 {
+        return pkg_install_command(argc, argv)
+    }
+    if strcmp(sub, "update") == 0 || strcmp(sub, "up") == 0 {
+        return pkg_update_command(argc, argv)
+    }
+    if strcmp(sub, "list") == 0 || strcmp(sub, "ls") == 0 {
+        return pkg_list_command(argc, argv)
+    }
+    if strcmp(sub, "search") == 0 {
+        return pkg_search_command(argc, argv)
+    }
+    if strcmp(sub, "publish") == 0 {
+        return pkg_publish_command(argc, argv)
+    }
+    if strcmp(sub, "version") == 0 || strcmp(sub, "--version") == 0 {
+        printf("zime pkg 1.0 (manifest: build.zime, lock: zime.lock)\n")
+        return 0
+    }
+    fprintf(stderr, "zime pkg: unknown command %s\n", sub)
+    pkg_usage(argv[0])
+    return 1
+}

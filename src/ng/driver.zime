@@ -304,33 +304,106 @@ func driver_add_dep_sources(cfg *BuildConfig, dir str, depth i32) {
     closedir(d)
 }
 
+func driver_add_dep_libs(cfg *BuildConfig, dir str) {
+    if cfg == nil || dir == nil {
+        return
+    }
+    var lib_dir str = ng_path_join(dir, "lib")
+    if lib_dir == nil {
+        return
+    }
+    var d *DIR = opendir(lib_dir)
+    if d == nil {
+        free((*void)lib_dir)
+        return
+    }
+    var ent *struct dirent = readdir(d)
+    for ent != nil {
+        var name str = (str)&ent.d_name[0]
+        if strcmp(name, ".") != 0 && strcmp(name, "..") != 0 && str_ends_with(name, ".a") {
+            var full str = ng_path_join(lib_dir, name)
+            if full != nil {
+                if driver_is_file(full) && ! strlist_contains(&cfg.libs, full) {
+                    strlist_add(&cfg.libs, full)
+                }
+                free((*void)full)
+            }
+        }
+        ent = readdir(d)
+    }
+    closedir(d)
+    free((*void)lib_dir)
+}
+
+func driver_prepare_dep_one(cfg *BuildConfig, name str, visited *StrList) i32 {
+    if cfg == nil || name == nil || visited == nil {
+        return 1
+    }
+    if strlist_contains(visited, name) {
+        return 0
+    }
+    strlist_add(visited, name)
+    var dir str = ng_path_join("vendor", name)
+    if dir == nil || ! ng_file_exists(dir) {
+        fprintf(stderr, "NeiroG: missing dependency '%s'; run: zime pkg install or zime pkg add %s\n", name, name)
+        if dir != nil {
+            free((*void)dir)
+        }
+        return 1
+    }
+    var inc str = ng_path_join(dir, "include")
+    if inc != nil && driver_is_dir(inc) && ! strlist_contains(&cfg.includes, inc) {
+        strlist_add(&cfg.includes, inc)
+    }
+    if inc != nil {
+        free((*void)inc)
+    }
+    driver_add_dep_sources(cfg, dir, 0)
+    driver_add_dep_libs(cfg, dir)
+    var manifest str = ng_path_join(dir, "build.zime")
+    if manifest != nil && ng_file_exists(manifest) {
+        var dep_cfg BuildConfig
+        build_cfg_init(&dep_cfg)
+        if build_cfg_load(manifest, &dep_cfg) == 0 {
+            var i i32 = 0
+            for i < dep_cfg.deps.count {
+                if driver_prepare_dep_one(cfg, dep_cfg.deps.items[i], visited) != 0 {
+                    build_cfg_free(&dep_cfg)
+                    if manifest != nil {
+                        free((*void)manifest)
+                    }
+                    free((*void)dir)
+                    return 1
+                }
+                i++
+            }
+        }
+        build_cfg_free(&dep_cfg)
+    }
+    if manifest != nil {
+        free((*void)manifest)
+    }
+    free((*void)dir)
+    return 0
+}
+
 func driver_prepare_dependencies(cfg *BuildConfig) i32 {
     if cfg == nil {
         return 1
     }
+    var visited StrList
+    strlist_init(&visited)
+    var rc i32 = 0
     var i i32 = 0
     for i < cfg.deps.count {
-        var name str = cfg.deps.items[i]
-        var dir str = ng_path_join("vendor", name)
-        if dir == nil || ! ng_file_exists(dir) {
-            fprintf(stderr, "NeiroG: missing dependency '%s'; run: zime install <url> --name %s\n", name, name)
-            if dir != nil {
-                free((*void)dir)
-            }
-            return 1
+        if driver_prepare_dep_one(cfg, cfg.deps.items[i], &visited) != 0 {
+            rc = 1
+            break
         }
-        var inc str = ng_path_join(dir, "include")
-        if inc != nil && driver_is_dir(inc) && ! strlist_contains(&cfg.includes, inc) {
-            strlist_add(&cfg.includes, inc)
-        }
-        if inc != nil {
-            free((*void)inc)
-        }
-        driver_add_dep_sources(cfg, dir, 0)
-        free((*void)dir)
         i++
     }
-    return 0
+    strlist_free(&visited)
+    return rc
 }
 
 func driver_build_project(cfg *BuildConfig, ng_enabled bool, ng_strict bool) i32 {

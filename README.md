@@ -41,7 +41,7 @@ zime run
 
 ## Build
 
-Requirements: `gcc` with `-std=c23` support, `make`, `sh`.
+Requirements: `gcc` with C23/C2x support, `make`, `sh`.
 
 ```bash
 make

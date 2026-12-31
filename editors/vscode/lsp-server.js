@@ -696,7 +696,7 @@ function handleMessage(message) {
                 documentSymbolProvider: true,
                 definitionProvider: true
             },
-            serverInfo: { name: 'zime-lsp', version: '0.5.0' }
+            serverInfo: { name: 'zime-lsp', version: '0.6.0' }
         });
         return;
     }

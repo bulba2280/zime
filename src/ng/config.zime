@@ -93,8 +93,13 @@ type BuildConfig struct {
     ng_mode str
     version str
     description str
+    name str
+    license str
+    repository str
     prebuild str
     postbuild str
+    dep_versions StrList
+    dep_sources StrList
 }
 
 func build_cfg_set_str(slot *str, value str) {
@@ -128,8 +133,13 @@ func build_cfg_init(cfg *BuildConfig) {
     cfg.ng_mode = ng_dup("off")
     cfg.version = ng_dup("0.1.0")
     cfg.description = nil
+    cfg.name = nil
+    cfg.license = nil
+    cfg.repository = nil
     cfg.prebuild = nil
     cfg.postbuild = nil
+    strlist_init(&cfg.dep_versions)
+    strlist_init(&cfg.dep_sources)
 }
 
 func build_cfg_free(cfg *BuildConfig) {
@@ -180,6 +190,20 @@ func build_cfg_free(cfg *BuildConfig) {
         free((*void)cfg.description)
         cfg.description = nil
     }
+    if cfg.name != nil {
+        free((*void)cfg.name)
+        cfg.name = nil
+    }
+    if cfg.license != nil {
+        free((*void)cfg.license)
+        cfg.license = nil
+    }
+    if cfg.repository != nil {
+        free((*void)cfg.repository)
+        cfg.repository = nil
+    }
+    strlist_free(&cfg.dep_versions)
+    strlist_free(&cfg.dep_sources)
     if cfg.prebuild != nil {
         free((*void)cfg.prebuild)
         cfg.prebuild = nil
@@ -202,6 +226,46 @@ func build_cfg_key(p str, key str) bool {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0
 }
 
+func build_cfg_scan_quotes(text str, out *str, max i32) i32 {
+    if text == nil || out == nil || max <= 0 {
+        return 0
+    }
+    var count i32 = 0
+    var p str = text
+    for p[0] != 0 && count < max {
+        var open *char = (*char)strchr(p, '"')
+        if open == nil {
+            break
+        }
+        var close *char = (*char)strchr(open + 1, '"')
+        if close == nil {
+            break
+        }
+        close[0] = 0
+        out[count] = (str)(open + 1)
+        count++
+        p = (str)(close + 1)
+    }
+    return count
+}
+
+func build_cfg_dep_add(cfg *BuildConfig, name str, version str, source str) {
+    if cfg == nil || name == nil {
+        return
+    }
+    strlist_add(&cfg.deps, name)
+    if version == nil || version[0] == 0 {
+        strlist_add(&cfg.dep_versions, "*")
+    } else {
+        strlist_add(&cfg.dep_versions, version)
+    }
+    if source == nil {
+        strlist_add(&cfg.dep_sources, "")
+    } else {
+        strlist_add(&cfg.dep_sources, source)
+    }
+}
+
 func build_cfg_load(path str, cfg *BuildConfig) i32 {
     if cfg == nil || path == nil {
         return -1
@@ -220,17 +284,13 @@ func build_cfg_load(path str, cfg *BuildConfig) i32 {
            (text[0] == '/' && text[1] == '/') || text[0] == '#' {
             continue
         }
-        var open *char = (*char)strchr((str)text, '"')
-        if open == nil {
+        var vals [4]str
+        var val_count i32 = build_cfg_scan_quotes((str)text, &vals[0], 4)
+        if val_count < 1 {
             continue
         }
-        var close *char = (*char)strchr(open + 1, '"')
-        if close == nil {
-            continue
-        }
-        close[0] = 0
         var key str = (str)text
-        var val str = (str)(open + 1)
+        var val str = vals[0]
         if build_cfg_key(key, "entry") {
             build_cfg_set_str(&cfg.entry, val)
         } else if build_cfg_key(key, "out") {
@@ -263,12 +323,26 @@ func build_cfg_load(path str, cfg *BuildConfig) i32 {
             build_cfg_set_str(&cfg.version, val)
         } else if build_cfg_key(key, "description") {
             build_cfg_set_str(&cfg.description, val)
+        } else if build_cfg_key(key, "name") || build_cfg_key(key, "package") {
+            build_cfg_set_str(&cfg.name, val)
+        } else if build_cfg_key(key, "license") {
+            build_cfg_set_str(&cfg.license, val)
+        } else if build_cfg_key(key, "repo") || build_cfg_key(key, "repository") {
+            build_cfg_set_str(&cfg.repository, val)
         } else if build_cfg_key(key, "prebuild") || build_cfg_key(key, "script") {
             build_cfg_set_str(&cfg.prebuild, val)
         } else if build_cfg_key(key, "postbuild") {
             build_cfg_set_str(&cfg.postbuild, val)
         } else if build_cfg_key(key, "dep") || build_cfg_key(key, "dependency") {
-            strlist_add(&cfg.deps, val)
+            var dep_ver str = "*"
+            var dep_src str = ""
+            if val_count > 1 {
+                dep_ver = vals[1]
+            }
+            if val_count > 2 {
+                dep_src = vals[2]
+            }
+            build_cfg_dep_add(cfg, val, dep_ver, dep_src)
         }
     }
     fclose(f)
@@ -339,15 +413,35 @@ func build_cfg_compiler(cfg *BuildConfig) str {
     return "gcc"
 }
 
+func build_cfg_supports_c23(compiler str) bool {
+    if compiler == nil || compiler[0] == 0 {
+        return false
+    }
+    var n i32 = str_len(compiler) + 64
+    var cmd *char = (*char)malloc((usize)n)
+    if cmd == nil {
+        return false
+    }
+    snprintf(cmd, (usize)n, "%s -std=c23 -E -x c /dev/null >/dev/null 2>&1", compiler)
+    var rc i32 = system((str)cmd)
+    free((*void)cmd)
+    return rc == 0
+}
+
 func build_cfg_make_cmd(cfg *BuildConfig, gen_c str) str {
     if cfg == nil || gen_c == nil {
         return nil
     }
+    var cc str = build_cfg_compiler(cfg)
     var b StrBuf = strbuf_new()
-    strbuf_append(&b, build_cfg_compiler(cfg))
+    strbuf_append(&b, cc)
     strbuf_append(&b, " -std=")
     if cfg.c_std != nil && cfg.c_std[0] != 0 {
-        strbuf_append(&b, cfg.c_std)
+        if strcmp(cfg.c_std, "c23") == 0 && ! build_cfg_supports_c23(cc) {
+            strbuf_append(&b, "c2x")
+        } else {
+            strbuf_append(&b, cfg.c_std)
+        }
     } else {
         strbuf_append(&b, "c23")
     }
