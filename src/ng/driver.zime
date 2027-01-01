@@ -365,6 +365,13 @@ func driver_prepare_dep_one(cfg *BuildConfig, name str, visited *StrList) i32 {
         var dep_cfg BuildConfig
         build_cfg_init(&dep_cfg)
         if build_cfg_load(manifest, &dep_cfg) == 0 {
+            var pi i32 = 0
+            for pi < dep_cfg.pkgs.count {
+                if ! strlist_contains(&cfg.pkgs, dep_cfg.pkgs.items[pi]) {
+                    strlist_add(&cfg.pkgs, dep_cfg.pkgs.items[pi])
+                }
+                pi++
+            }
             var i i32 = 0
             for i < dep_cfg.deps.count {
                 if driver_prepare_dep_one(cfg, dep_cfg.deps.items[i], visited) != 0 {

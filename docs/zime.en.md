@@ -968,6 +968,8 @@ mismatch stops the install. `zime pkg update` resolves new tags and writes a new
 lock. Dependencies of dependencies are installed recursively into `vendor/`,
 and cycles are rejected. The build includes `vendor/<name>/include`,
 compiles dependency `.c` files and links `vendor/<name>/lib/*.a` transitively.
+`pkg` entries from dependency manifests are merged into the consumer's
+pkg-config flags.
 
 Package publication is tag-driven. `zime pkg publish` checks that the working
 tree is clean, that `name` is a stable semver and that either `v<version>` or
